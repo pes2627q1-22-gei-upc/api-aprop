@@ -174,5 +174,6 @@ func signedUpEventToModel(row sqlc.ListUserSignedUpEventsRow) event_model.Event 
 		Rating:		  row.Rating,
 		Creator:	  row.Creator,
 		Datecreated:  row.Datecreated,
+		Code:		  row.Code,
 	}, []string{})
 }
