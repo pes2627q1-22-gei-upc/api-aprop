@@ -322,7 +322,7 @@ func mapGetUserRowToUser(row sqlc.GetUserByUUIDRow) user_model.User {
 }
 
 func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
-	return toModel(sqlc.Event{
+	return toModelExtended(sqlc.GetEventRow{
 		ID:           row.ID,
 		Title:        row.Title,
 		Subtitle:     row.Subtitle,
@@ -350,7 +350,11 @@ func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
 		Activityurl:  row.Activityurl,
 		Startdate:    row.Startdate,
 		Enddate:      row.Enddate,
-	}, 0)
+		Rating:		  row.Rating,
+		State:		  sqlc.NullUnofficialeventstate{Valid: true, Unofficialeventstate: row.State},
+		Creator:	  row.Creator,
+		Datecreated:  row.Datecreated,
+	}, []string{})
 }
 
 func toFriendRequest(row sqlc.Friendrequest) user_model.FriendRequest {
