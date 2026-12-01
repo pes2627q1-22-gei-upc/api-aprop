@@ -143,7 +143,7 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 
 // signedUpEventToModel reuses toModel so both queries map events the same way.
 func signedUpEventToModel(row sqlc.ListUserSignedUpEventsRow) event_model.Event {
-	return toModel(sqlc.Event{
+	return toModelExtended(sqlc.GetEventRow{
 		ID:           row.ID,
 		Title:        row.Title,
 		Subtitle:     row.Subtitle,
@@ -171,5 +171,8 @@ func signedUpEventToModel(row sqlc.ListUserSignedUpEventsRow) event_model.Event 
 		Activityurl:  row.Activityurl,
 		Startdate:    row.Startdate,
 		Enddate:      row.Enddate,
-	}, 0)
+		Rating:		  row.Rating,
+		Creator:	  row.Creator,
+		Datecreated:  row.Datecreated,
+	}, []string{})
 }
