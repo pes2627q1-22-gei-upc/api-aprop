@@ -350,9 +350,9 @@ func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
 		Activityurl:  row.Activityurl,
 		Startdate:    row.Startdate,
 		Enddate:      row.Enddate,
-		Rating:		  row.Rating,
-		State:		  sqlc.NullUnofficialeventstate{Valid: true, Unofficialeventstate: row.State},
-		Creator:	  row.Creator,
+		Rating:       row.Rating,
+		State:        sqlc.NullUnofficialeventstate{Valid: true, Unofficialeventstate: row.State},
+		Creator:      row.Creator,
 		Datecreated:  row.Datecreated,
 	}, []string{})
 }
