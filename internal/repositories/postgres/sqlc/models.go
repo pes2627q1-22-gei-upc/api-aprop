@@ -370,6 +370,7 @@ type User struct {
 	Name                 pgtype.Text
 	ID                   pgtype.UUID
 	Interesttestprompted bool
+	Activebadge          pgtype.Int4
 }
 
 type Userlevel struct {

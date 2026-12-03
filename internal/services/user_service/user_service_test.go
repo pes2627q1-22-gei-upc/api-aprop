@@ -65,6 +65,11 @@ type mockUserRepo struct {
 	searchQuery     string
 	searchLimit     int
 	searchOffset    int
+
+	setActiveBadgeErr   error
+	setActiveBadgeCalls int
+	gotActiveBadgeID    pgtype.UUID
+	gotActiveBadgeLevel *int
 }
 
 func newMockUserRepo() *mockUserRepo {
@@ -239,6 +244,43 @@ func (m *mockUserRepo) UnblockUser(_ context.Context, blocker, blocked pgtype.UU
 func (m *mockUserRepo) ListBlockedUsers(_ context.Context, blocker pgtype.UUID) ([]user_model.BlockedUser, error) {
 	m.gotBlocker = blocker
 	return m.blockedList, m.blockedErr
+}
+
+func (m *mockUserRepo) SetActiveBadge(_ context.Context, id pgtype.UUID, level *int) error {
+	m.setActiveBadgeCalls++
+	m.gotActiveBadgeID = id
+	if level != nil {
+		v := *level
+		m.gotActiveBadgeLevel = &v
+	} else {
+		m.gotActiveBadgeLevel = nil
+	}
+	if m.setActiveBadgeErr != nil {
+		return m.setActiveBadgeErr
+	}
+	u, ok := m.usersByID[id]
+	if !ok {
+		return user_repository.ErrUserNotFound
+	}
+	if level != nil {
+		v := *level
+		u.ActiveBadge = &v
+	} else {
+		u.ActiveBadge = nil
+	}
+	return nil
+}
+
+func (m *mockUserRepo) GetActiveBadge(_ context.Context, id pgtype.UUID) (*int, error) {
+	u, ok := m.usersByID[id]
+	if !ok {
+		return nil, user_repository.ErrUserNotFound
+	}
+	if u.ActiveBadge == nil {
+		return nil, nil
+	}
+	v := *u.ActiveBadge
+	return &v, nil
 }
 
 // DeleteUser simulates the transaction: the user is only removed if beforeCommit succeeds.

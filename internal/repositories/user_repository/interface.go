@@ -55,4 +55,8 @@ type Repository interface {
 	UnblockUser(ctx context.Context, blocker, blocked pgtype.UUID) (bool, error)
 	// ListBlockedUsers returns the users blocked by the blocker, the most recent first.
 	ListBlockedUsers(ctx context.Context, blocker pgtype.UUID) ([]user_model.BlockedUser, error)
+	// SetActiveBadge persists the active badge level (1..5) for the user, or clears it when level is nil.
+	SetActiveBadge(ctx context.Context, id pgtype.UUID, level *int) error
+	// GetActiveBadge returns the stored position-based badge (1..5), or nil when none is selected.
+	GetActiveBadge(ctx context.Context, id pgtype.UUID) (*int, error)
 }

@@ -1223,6 +1223,50 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /users/me/active-badge:
+    put:
+      tags: [users]
+      operationId: setActiveBadge
+      summary: Selecciona o treu el distintiu actiu del perfil
+      description: |
+        Permet a l'usuari autenticat escollir el distintiu de nivell (`1..5`) que vol mostrar al seu perfil
+        sempre que ja l'hagi desbloquejat (nivell actual >= nivell sol·licitat), o enviar `null` per treure'l (US #67, #217).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetActiveBadgeRequest'
+      responses:
+        '200':
+          description: Distintiu actiu actualitzat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveBadgeResponse'
+        '400':
+          description: Cos invàlid o nivell fora del rang 1..5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: 'invalid input: level must be between 1 and 5'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El nivell sol·licitat encara no està desbloquejat per l'usuari
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: level not unlocked
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /users/me/avatar:
     post:
       tags: [users]
@@ -2992,6 +3036,12 @@ components:
           type: integer
           nullable: true
           description: '`null` fins que arriba al primer nivell'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3029,7 +3079,7 @@ components:
 
     UserProfile:
       type: object
-      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
+      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, active-badge, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
       properties:
         id:
           type: string
@@ -3081,6 +3131,12 @@ components:
           description: Les 5 insignies de nivell, de la més baixa a la més alta. `unlocked` és cert quan `experience` arriba al llindar.
           items:
             $ref: '#/components/schemas/LevelBadge'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3110,6 +3166,28 @@ components:
           description: Només al perfil d'un altre usuari
         plans-visible:
           type: boolean
+
+    SetActiveBadgeRequest:
+      type: object
+      required: [level]
+      properties:
+        level:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Nivell desbloquejat (`1..5`) a mostrar com a distintiu, o `null` per treure'l
+
+    ActiveBadgeResponse:
+      type: object
+      required: [active-badge]
+      properties:
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu actual (`1..5`), o `null` si s'ha tret
 
     UpdateProfileRequest:
       type: object

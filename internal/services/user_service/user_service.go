@@ -59,7 +59,8 @@ func NewUserService(userRepo user_repository.Repository, notificationRepo notifi
 	}
 }
 
-// WithXPService sets the service that resolves level, total XP and badges for a profile (Tasca #213).
+// WithXPService sets the service that resolves level, total XP and badges for a profile (Tasca #213)
+// and checks that a selected active badge is unlocked (Tasca #217).
 func (s *UserService) WithXPService(service xp_service.Service) *UserService {
 	s.xp = service
 	return s
@@ -231,6 +232,12 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 		PlansVisible:        plansVisible,
 	}
 	applyXP(&profile, summary)
+	badge, err := s.userRepo.GetActiveBadge(ctx, target.ID)
+	if err != nil {
+		return user_model.UserProfile{}, err
+	}
+	// DP-054 (resolta): levels never drop, so a previously selected badge stays valid.
+	profile.ActiveBadge = badge
 
 	if isSelf {
 		profile.Email = target.Email

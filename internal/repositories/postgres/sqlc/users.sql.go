@@ -602,7 +602,7 @@ UPDATE Users SET
     Biography = COALESCE($3::varchar, Biography),
     ProfilePicture = COALESCE($4::varchar, ProfilePicture)
 WHERE ID = $5::uuid
-RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted
+RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge
 `
 
 type UpdateUserProfileParams struct {
@@ -637,6 +637,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.Name,
 		&i.ID,
 		&i.Interesttestprompted,
+		&i.Activebadge,
 	)
 	return i, err
 }

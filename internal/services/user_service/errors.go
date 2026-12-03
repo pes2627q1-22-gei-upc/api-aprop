@@ -25,4 +25,6 @@ var (
 	ErrStorageUnavailable = errors.New("avatar storage is not available")
 	// ErrStorageFailed means the avatar storage answered with an error.
 	ErrStorageFailed = errors.New("could not store the profile picture")
+	// ErrBadgeLocked means the user has not unlocked the requested level badge yet.
+	ErrBadgeLocked = errors.New("level not unlocked")
 )

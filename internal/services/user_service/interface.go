@@ -45,4 +45,6 @@ type Service interface {
 	UnblockUser(ctx context.Context, requesterID, targetID string) error
 	// ListBlockedUsers returns the users blocked by the requester, the most recent first.
 	ListBlockedUsers(ctx context.Context, requesterID string) ([]user_model.BlockedUser, error)
+	// SetActiveBadge selects an unlocked level badge (1..5) for the requester, or clears it when level is nil.
+	SetActiveBadge(ctx context.Context, requesterID string, level *int) (*int, error)
 }

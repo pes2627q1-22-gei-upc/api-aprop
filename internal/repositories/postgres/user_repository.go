@@ -61,8 +61,7 @@ func (r *UserRepository) GetByID(ctx context.Context, uid pgtype.UUID) (user_mod
 	if err != nil {
 		return user_model.User{}, fmt.Errorf("get user by uuid %q: %w", uid, err)
 	}
-	u := mapGetUserRowToUser(row)
-	return u, nil
+	return mapGetUserRowToUser(row), nil
 }
 
 func (r *UserRepository) CountFriends(ctx context.Context, uid pgtype.UUID) (int, error) {

@@ -20,8 +20,9 @@ type User struct {
 	DateRegistered time.Time   `json:"date-registered"`
 	AccountState   int         `json:"account-state"`
 	Experience     int         `json:"experience"`
-	Level          *int        `json:"level"`  // nil until the user reaches the first level
-	Rating         *float32    `json:"rating"` // nil until the user is rated
+	Level          *int        `json:"level"`        // nil until the user reaches the first level
+	ActiveBadge    *int        `json:"active-badge"` // nil when no badge is selected
+	Rating         *float32    `json:"rating"`       // nil until the user is rated
 	Settings       int         `json:"settings"`
 }
 
@@ -42,6 +43,7 @@ type UserProfile struct {
 	CurrentLevelExperience int              `json:"current-level-experience"`
 	NextLevelExperience    *int             `json:"next-level-experience"`
 	Badges                 []xp_model.Badge `json:"badges"`
+	ActiveBadge            *int             `json:"active-badge"`
 	Reliability            *float32         `json:"reliability"`
 	FriendsCount           int              `json:"friends-count"`
 	PlansCount             int              `json:"plans-count"`

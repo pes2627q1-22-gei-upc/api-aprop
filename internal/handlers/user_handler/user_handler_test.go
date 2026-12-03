@@ -53,6 +53,11 @@ type fakeUserService struct {
 	listCalls    int
 	gotRequester string
 	gotTarget    string
+
+	activeBadgeResult *int
+	activeBadgeErr    error
+	activeBadgeCalls  int
+	gotBadgeLevel     *int
 }
 
 func (f *fakeUserService) SearchUsers(_ context.Context, requesterID, query string, pageNum, pageSize int) (user_model.UserSearchResult, error) {
@@ -178,6 +183,24 @@ func (f *fakeUserService) ListBlockedUsers(_ context.Context, requesterID string
 	f.listCalls++
 	f.gotRequester = requesterID
 	return f.blockedList, f.blockErr
+}
+func (f *fakeUserService) SetActiveBadge(_ context.Context, requesterID string, level *int) (*int, error) {
+	f.activeBadgeCalls++
+	f.gotRequester = requesterID
+	if level != nil {
+		v := *level
+		f.gotBadgeLevel = &v
+	} else {
+		f.gotBadgeLevel = nil
+	}
+	if f.activeBadgeErr != nil {
+		return nil, f.activeBadgeErr
+	}
+	if f.activeBadgeResult != nil {
+		v := *f.activeBadgeResult
+		return &v, nil
+	}
+	return f.gotBadgeLevel, nil
 }
 func (f *fakeUserService) Unfriend(ctx context.Context, userid string, targetid string) error {
 	return nil
