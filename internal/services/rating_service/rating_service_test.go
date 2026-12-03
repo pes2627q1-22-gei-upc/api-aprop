@@ -9,6 +9,7 @@ import (
 
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/rating_repository"
 )
 
@@ -32,15 +33,17 @@ type fakeRatings struct {
 	createErr   error
 	createCalls int
 	gotScore    int
+	gotAward    *xp_model.Award
 	updated     bool
 	deleted     bool
 	writeErr    error
 	writeCalls  int
 }
 
-func (f *fakeRatings) Create(_ context.Context, _ string, _ int, score int) (bool, error) {
+func (f *fakeRatings) Create(_ context.Context, _ string, _ int, score int, award *xp_model.Award) (bool, error) {
 	f.createCalls++
 	f.gotScore = score
+	f.gotAward = award
 	return f.created, f.createErr
 }
 
@@ -107,6 +110,17 @@ func TestRate_Duplicate(t *testing.T) {
 	_, err := NewRatingService(&fakeRatings{attended: true, created: false}, fakeEvents{true}, fakeUsers{}).Rate(context.Background(), validUserID, 7, 4)
 	if !errors.Is(err, ErrAlreadyRated) {
 		t.Fatalf("err = %v, want ErrAlreadyRated", err)
+	}
+}
+
+func TestRatePassesAtomicXPAward(t *testing.T) {
+	repo := &fakeRatings{attended: true, created: true}
+	svc := NewRatingService(repo, fakeEvents{exists: true}, fakeUsers{})
+	if _, err := svc.Rate(context.Background(), validUserID, 7, 4); err != nil {
+		t.Fatal(err)
+	}
+	if repo.gotAward == nil || repo.gotAward.Action != "event_rated" || repo.gotAward.Points != xp_model.PointsEventRated {
+		t.Fatalf("unexpected XP award: %+v", repo.gotAward)
 	}
 }
 

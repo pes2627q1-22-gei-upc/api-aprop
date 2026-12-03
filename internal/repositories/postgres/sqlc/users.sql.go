@@ -195,7 +195,7 @@ func (q *Queries) GetFriendRequests(ctx context.Context, receiver pgtype.UUID) (
 }
 
 const getSettings = `-- name: GetSettings :many
-SELECT s.id, s.showplans, s.notificationbefore, s.language, COALESCE(an.notificationtype, -1) from settings s left join allowednotifications an on an.settings=s.id where id=$1
+SELECT s.id, s.showplans, s.notificationbefore, s.language, s.pushenabled, COALESCE(an.notificationtype, -1) from settings s left join allowednotifications an on an.settings=s.id where id=$1
 `
 
 type GetSettingsRow struct {
@@ -203,6 +203,7 @@ type GetSettingsRow struct {
 	Showplans          bool
 	Notificationbefore pgtype.Interval
 	Language           string
+	Pushenabled        bool
 	Notificationtype   int32
 }
 
@@ -220,6 +221,7 @@ func (q *Queries) GetSettings(ctx context.Context, id int32) ([]GetSettingsRow, 
 			&i.Showplans,
 			&i.Notificationbefore,
 			&i.Language,
+			&i.Pushenabled,
 			&i.Notificationtype,
 		); err != nil {
 			return nil, err
@@ -644,7 +646,7 @@ UPDATE Settings SET
     ShowPlans = $1::boolean,
     NotificationBefore = ($2::varchar)::interval
 WHERE ID = $3::integer
-RETURNING id, showplans, notificationbefore, language
+RETURNING id, showplans, notificationbefore, language, pushenabled
 `
 
 type UpdateUserSettingsParams struct {
@@ -661,6 +663,7 @@ func (q *Queries) UpdateUserSettings(ctx context.Context, arg UpdateUserSettings
 		&i.Showplans,
 		&i.Notificationbefore,
 		&i.Language,
+		&i.Pushenabled,
 	)
 	return i, err
 }

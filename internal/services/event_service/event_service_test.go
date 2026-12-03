@@ -14,6 +14,7 @@ import (
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
 	"api-aprop/internal/repositories/user_repository"
 )
@@ -26,6 +27,7 @@ type fakeEventRepository struct {
 	mapCalls          int
 	gotFilter         event_model.MapFilter
 	created           event_model.Event
+	gotAward          *xp_model.Award
 	createErr         error
 	getEvent          event_model.Event
 	getErr            error
@@ -76,7 +78,11 @@ func (f *fakeEventRepository) GetUnofficialState(_ context.Context, _ int) (stri
 	return f.state, nil
 }
 
-func (f *fakeEventRepository) Create(e event_model.Event, _ bool) (event_model.Event, error) {
+func (f *fakeEventRepository) Create(e event_model.Event, _ bool, award *xp_model.Award) (event_model.Event, error) {
+	f.gotAward = award
+	if f.created.ID != 0 {
+		e.ID = f.created.ID
+	}
 	f.created = e
 	return e, f.createErr
 }
@@ -324,6 +330,19 @@ func TestCreateUnofficialEvent(t *testing.T) {
 				t.Errorf("created event DateCreated is zero")
 			}
 		})
+	}
+}
+
+func TestCreateUnofficialEventPassesAtomicXPAward(t *testing.T) {
+	start := time.Now().UTC().Add(24 * time.Hour)
+	repo := &fakeEventRepository{created: event_model.Event{ID: 99}}
+	svc := NewEventService(repo, nil, nil, nil, nil)
+	e := event_model.Event{Title: "Community event", Description: "A cultural event", Categories: []string{"Music"}, StartDate: start}
+	if _, err := svc.CreateUnofficialEvent(context.Background(), validUserID, e); err != nil {
+		t.Fatal(err)
+	}
+	if repo.gotAward == nil || repo.gotAward.Action != "event_created" || repo.gotAward.Points != xp_model.PointsEventCreated {
+		t.Fatalf("unexpected XP award: %+v", repo.gotAward)
 	}
 }
 

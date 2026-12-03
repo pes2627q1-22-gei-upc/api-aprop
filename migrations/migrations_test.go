@@ -119,6 +119,23 @@ func TestMigrationsInSyncWithSupabase(t *testing.T) {
 	}
 }
 
+func TestXPGainDedupeIndexes(t *testing.T) {
+	b, err := fs.ReadFile(migrations.EmbedFS, "000029_xp_gains.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(b)
+	for _, index := range []string{
+		"ON xp_gains (userid, action, date) WHERE entity_id IS NULL",
+		"ON xp_gains (userid, action, entity_id) WHERE entity_id IS NOT NULL",
+		"ON xp_gains (userid, action) WHERE action = 'interest_test_completed' AND entity_id IS NULL",
+	} {
+		if !strings.Contains(sql, index) {
+			t.Errorf("XP deduplication index definition missing: %s", index)
+		}
+	}
+}
+
 func normalizeSQL(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	return strings.TrimSpace(s)

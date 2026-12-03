@@ -9,6 +9,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/signup_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
 	"api-aprop/internal/repositories/notification_repository"
 	"api-aprop/internal/repositories/signup_repository"
@@ -132,7 +133,11 @@ func (s *SignUpService) SetAttendance(ctx context.Context, userID string, eventI
 			return signup_model.Attendance{}, fmt.Errorf("set attendance for event %d: %w", eventID, ErrEventNotStarted)
 		}
 	}
-	updated, err := s.signUpRepository.SetAttendance(ctx, userID, eventID, attendance)
+	var award *xp_model.Award
+	if attendance != nil && *attendance {
+		award = &xp_model.Award{Action: "attendance_confirmed", Points: xp_model.PointsAttendanceConfirmed}
+	}
+	updated, err := s.signUpRepository.SetAttendance(ctx, userID, eventID, attendance, award)
 	if err != nil {
 		return signup_model.Attendance{}, err
 	}

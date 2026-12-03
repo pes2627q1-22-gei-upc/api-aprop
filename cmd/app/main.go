@@ -246,7 +246,7 @@ func main() {
 	if os.Getenv("SUPABASE_URL") == "" || os.Getenv("SUPABASE_SECRET_KEY") == "" {
 		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar uploads answer 503 and stored avatars are hidden")
 	}
-  talaiaClient := talaia_client.NewTalaiaClient(httpClient, talaiaEventsURL, talaiaAPIKey)
+	talaiaClient := talaia_client.NewTalaiaClient(httpClient, talaiaEventsURL, talaiaAPIKey)
 
 	// CORS: it wraps the auth middleware (see router.NewRouter) because browsers send the preflight without the token.
 	// Requests without an Origin header (mobile app, curl) are not affected.
@@ -283,16 +283,16 @@ func main() {
 	}
 
 	// Repositories
-	eventRepository := postgres_repository.NewEventRepository(postgresDriver.Pool())
+	eventRepository := postgres_repository.NewEventRepository(postgresDriver.Pool(), location)
 	chatbotRepository := postgres_repository.NewChatbotRepository(postgresDriver.Pool())
 	catalogueRepository := postgres_repository.NewCatalogueRepository(postgresDriver.Pool())
-	signUpRepository := postgres_repository.NewSignUpRepository(postgresDriver.Pool())
-	ratingRepository := postgres_repository.NewRatingRepository(postgresDriver.Pool())
+	signUpRepository := postgres_repository.NewSignUpRepository(postgresDriver.Pool(), location)
+	ratingRepository := postgres_repository.NewRatingRepository(postgresDriver.Pool(), location)
 	messageRepository := postgres_repository.NewMessageRepository(postgresDriver.Pool())
 	authRepository := postgres_repository.NewAuthRepository(postgresDriver.Pool())
 	userRepository := postgres_repository.NewUserRepository(postgresDriver.Pool())
 	notificationRepository := postgres_repository.NewNotificationRepository(postgresDriver.Pool())
-	preferenceRepository := postgres_repository.NewPreferenceRepository(postgresDriver.Pool())
+	preferenceRepository := postgres_repository.NewPreferenceRepository(postgresDriver.Pool(), location)
 	congestionRepository := postgres_repository.NewCongestionRepository(postgresDriver.Pool())
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
