@@ -110,7 +110,7 @@ SELECT
 FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
-    WHERE s.Event = e.id AND s.UserID = $1::uuid
+    WHERE s.Event = e.id AND s.UserID = $1::uuid AND s.attendance=true
 )
 AND ($2::timestamptz IS NULL OR e.EndDate >= $2)
 AND ($3::timestamptz IS NULL OR e.StartDate <= $3)

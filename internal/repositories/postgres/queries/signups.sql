@@ -34,7 +34,7 @@ SELECT
 FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
-    WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid
+    WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid AND s.attendance=true
 )
 AND (sqlc.narg(from_date)::timestamptz IS NULL OR e.EndDate >= sqlc.narg(from_date))
 AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate <= sqlc.narg(to_date))
