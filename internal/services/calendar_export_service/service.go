@@ -2,7 +2,7 @@ package calendar_export_service
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -92,7 +92,7 @@ func (s *ExportService) ExportToGoogle(ctx context.Context, userID, accessToken 
 }
 
 func deterministicEventID(userID string, eventID int) string {
-	digest := sha1.Sum([]byte(fmt.Sprintf("%s:%d", userID, eventID)))
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", userID, eventID)))
 	return "aprop" + hex.EncodeToString(digest[:])
 }
 
