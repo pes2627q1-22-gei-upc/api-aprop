@@ -202,6 +202,13 @@ type Chatbotrecommendation struct {
 	Position              int32
 }
 
+type Devicetoken struct {
+	Token     string
+	Userid    pgtype.UUID
+	Platform  string
+	Updatedat pgtype.Timestamp
+}
+
 type Event struct {
 	ID           int32
 	Title        string
@@ -294,6 +301,7 @@ type Notification struct {
 	Userid           pgtype.UUID
 	Friend           pgtype.UUID
 	Text             string
+	Pushedat         pgtype.Timestamp
 }
 
 type Notificationtype struct {
@@ -330,13 +338,15 @@ type Setting struct {
 	Showplans          bool
 	Notificationbefore pgtype.Interval
 	Language           string
+	Pushenabled        bool
 }
 
 type Signup struct {
-	Userid     pgtype.UUID
-	Event      int32
-	Signupdate pgtype.Timestamp
-	Attendance pgtype.Bool
+	Userid         pgtype.UUID
+	Event          int32
+	Signupdate     pgtype.Timestamp
+	Attendance     pgtype.Bool
+	Exportedgoogle bool
 }
 
 type Unofficialevent struct {
