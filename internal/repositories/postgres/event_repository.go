@@ -612,6 +612,8 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 		Creator:      r.Creator,
 		Datecreated:  r.Datecreated,
 		Category:     r.Category,
+		Rating:       r.Rating,
+		State:        r.State,
 	}
 }
 

@@ -30,11 +30,11 @@ func (q *Queries) CountSearchEvents(ctx context.Context, query string) (int64, e
 }
 
 const searchEventsWithRelevance = `-- name: SearchEventsWithRelevance :many
-SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule, evlst.tickets, evlst.url, evlst.ticketsurl, evlst.free, evlst.permanent, evlst.modality, evlst.relatedurls, evlst.urlnames, evlst.images, evlst.videos, evlst.email, evlst.phone, evlst.activityurl, evlst.startdate, evlst.enddate, evlst.place, evlst.latitude, evlst.longitude, evlst.postalcode, evlst.municipality, evlst.region, evlst.address, evlst.code, evlst.creator, evlst.datecreated, evlst.relevance, c.name as category FROM (
+SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule, evlst.tickets, evlst.url, evlst.ticketsurl, evlst.free, evlst.permanent, evlst.modality, evlst.relatedurls, evlst.urlnames, evlst.images, evlst.videos, evlst.email, evlst.phone, evlst.activityurl, evlst.startdate, evlst.enddate, evlst.place, evlst.latitude, evlst.longitude, evlst.postalcode, evlst.municipality, evlst.region, evlst.address, evlst.rating, evlst.code, evlst.creator, evlst.state, evlst.datecreated, evlst.relevance, c.name as category FROM (
     SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
     e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
     e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, oe.code, ue.creator, ue.datecreated,
+    e.region, e.address, e.rating, oe.code, ue.creator, ue.state, ue.datecreated,
     (
         CASE WHEN e.title ILIKE '%' || $3::text || '%' THEN 10 ELSE 0 END +
         CASE WHEN e.place ILIKE '%' || $3::text || '%' THEN 6 ELSE 0 END +
@@ -91,8 +91,10 @@ type SearchEventsWithRelevanceRow struct {
 	Municipality pgtype.Text
 	Region       pgtype.Text
 	Address      pgtype.Text
+	Rating       pgtype.Float4
 	Code         pgtype.Int8
 	Creator      pgtype.UUID
+	State        NullUnofficialeventstate
 	Datecreated  pgtype.Timestamp
 	Relevance    int32
 	Category     pgtype.Text
@@ -135,8 +137,10 @@ func (q *Queries) SearchEventsWithRelevance(ctx context.Context, arg SearchEvent
 			&i.Municipality,
 			&i.Region,
 			&i.Address,
+			&i.Rating,
 			&i.Code,
 			&i.Creator,
+			&i.State,
 			&i.Datecreated,
 			&i.Relevance,
 			&i.Category,
