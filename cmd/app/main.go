@@ -54,6 +54,7 @@ import (
 	"api-aprop/internal/services/signup_service"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
+	"api-aprop/internal/services/xp_service"
 	"api-aprop/migrations"
 	"api-aprop/supabase"
 )
@@ -293,6 +294,7 @@ func main() {
 	userRepository := postgres_repository.NewUserRepository(postgresDriver.Pool())
 	notificationRepository := postgres_repository.NewNotificationRepository(postgresDriver.Pool())
 	preferenceRepository := postgres_repository.NewPreferenceRepository(postgresDriver.Pool(), location)
+	xpService := xp_service.New(postgres_repository.NewXPRepository(postgresDriver.Pool()), location)
 	congestionRepository := postgres_repository.NewCongestionRepository(postgresDriver.Pool())
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
@@ -323,7 +325,7 @@ func main() {
 	ratingHandler := rating_handler.NewRatingHandler(ratingService, authService)
 	messageHandler := message_handler.NewMessageHandler(messageService, authService)
 	authHandler := auth_handler.NewAuthHandler(authService)
-	userHandler := user_handler.NewUserHandler(userService, authService).WithTranslator(translationService)
+	userHandler := user_handler.NewUserHandler(userService, authService).WithTranslator(translationService).WithXPService(xpService)
 	notificationHandler := notification_handler.NewNotificationHandler(notificationService)
 	preferenceHandler := preference_handler.NewPreferenceHandler(preferenceService, authService).WithTranslator(translationService)
 	congestionHandler := congestion_handler.NewCongestionHandler(congestionService)
