@@ -653,6 +653,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** frontend (contracte i token/FID) + backend + equip (outbox, ADR)
 - **Resolució:**
 
+### DP-053 · Perfil sense XP si falla el càlcul (#213)
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Antigravity (Gemini 4 Neon) · branca `feature/xp-profile-213` (Taiga #213)
+- **Context:** `internal/services/user_service/user_service.go` (`GetUserProfile`, `xpSummary`). (DP-051 = valors d'XP; DP-052 reservada en una altra branca.)
+- **Dubte:** si la consulta a `xp_service.GetUserXP` falla (p. ex. error de BD a `xp_gains`/`levels`), no està confirmat si `GET /users/me` i `GET /users/{id}` han de fallar (`500`) o servir igualment el perfil degradat.
+- **Opcions:** A) registrar `slog.Warn` i retornar el perfil amb fallback `xp_model.CalculateLevel(0, nil)` (nivell 1, 0 XP i les 5 insígnies provisionals) · B) propagar l'error i retornar `500`.
+- **Provisionalment:** A (`TODO(DP-053)` a `internal/services/user_service/user_service.go`), coherent amb el fallback dels avatars (`resolveAvatars`).
+- **Qui decideix:** backend + frontend
+- **Resolució:** 2026-12-03 · s'adopta A: si falla la consulta d'XP, el perfil es serveix amb nivell 1 i 0 XP i l'error es registra amb `slog.Warn`.
+
 ## Resoltes
 
 (cap)
