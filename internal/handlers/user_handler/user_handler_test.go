@@ -53,6 +53,11 @@ type fakeUserService struct {
 	listCalls    int
 	gotRequester string
 	gotTarget    string
+
+	activeBadgeResult *int
+	activeBadgeErr    error
+	activeBadgeCalls  int
+	gotBadgeLevel     *int
 }
 
 func (f *fakeUserService) SearchUsers(_ context.Context, requesterID, query string, pageNum, pageSize int) (user_model.UserSearchResult, error) {

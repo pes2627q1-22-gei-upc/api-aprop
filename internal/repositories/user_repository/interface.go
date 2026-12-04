@@ -30,7 +30,7 @@ type Repository interface {
 	CountCompletedPlans(ctx context.Context, userUUID pgtype.UUID) (int, error)
 	ListReceivedRatings(ctx context.Context, creatorUUID pgtype.UUID) ([]user_model.ReceivedRating, error)
 	ListCreatedEvents(ctx context.Context, creatorUUID pgtype.UUID) ([]event_model.Event, error)
-	UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string) (user_model.User, error)
+	UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string, setActiveBadge bool, activeBadge *int) (user_model.User, error)
 	UpdateSettings(ctx context.Context, settings user_model.Settings) error
 	GetUserFriends(ctx context.Context, userid pgtype.UUID) ([]string, error)
 	GetFriendRequests(ctx context.Context, userid pgtype.UUID) ([]user_model.FriendRequest, error)

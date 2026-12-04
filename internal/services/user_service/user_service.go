@@ -59,7 +59,8 @@ func NewUserService(userRepo user_repository.Repository, notificationRepo notifi
 	}
 }
 
-// WithXPService sets the service that resolves level, total XP and badges for a profile (Tasca #213).
+// WithXPService sets the service that resolves level, total XP and badges for a profile (Tasca #213)
+// and checks that a selected active badge is unlocked (Tasca #217).
 func (s *UserService) WithXPService(service xp_service.Service) *UserService {
 	s.xp = service
 	return s
@@ -231,6 +232,8 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 		PlansVisible:        plansVisible,
 	}
 	applyXP(&profile, summary)
+	// DP-054 (resolta): levels never drop, so a previously selected badge stays valid.
+	profile.ActiveBadge = target.ActiveBadge
 
 	if isSelf {
 		profile.Email = target.Email
@@ -357,6 +360,13 @@ func (s *userService) UpdateProfile(ctx context.Context, requesterIdentifier str
 		profileChanged = true
 	}
 
+	if input.ActiveBadge.Set {
+		if err := s.validateActiveBadge(ctx, user.ID.String(), input.ActiveBadge.Value); err != nil {
+			return user_model.UserProfile{}, err
+		}
+		profileChanged = true
+	}
+
 	if input.ShowPlans != nil {
 		settings.ShowPlans = *(input.ShowPlans)
 		settingsChanged = true
@@ -383,7 +393,7 @@ func (s *userService) UpdateProfile(ctx context.Context, requesterIdentifier str
 	}
 
 	if profileChanged {
-		updatedUser, err := s.userRepo.UpdateProfile(ctx, user.ID, input.Name, input.Username, input.Biography, input.ProfilePicture)
+		updatedUser, err := s.userRepo.UpdateProfile(ctx, user.ID, input.Name, input.Username, input.Biography, input.ProfilePicture, input.ActiveBadge.Set, input.ActiveBadge.Value)
 		if errors.Is(err, user_repository.ErrUsernameTaken) {
 			return user_model.UserProfile{}, ErrUsernameTaken
 		}
@@ -431,7 +441,7 @@ func (s *userService) UploadAvatar(ctx context.Context, requesterIdentifier stri
 		return user_model.UserProfile{}, fmt.Errorf("%w: %w", ErrStorageFailed, err)
 	}
 
-	updatedUser, err := s.userRepo.UpdateProfile(ctx, user.ID, nil, nil, nil, &avatarPath)
+	updatedUser, err := s.userRepo.UpdateProfile(ctx, user.ID, nil, nil, nil, &avatarPath, false, nil)
 	if err != nil {
 		// the uploaded object is not referenced by anyone
 		if delErr := s.s3Client.DeleteAvatar(ctx, user.ID.String(), avatarPath); delErr != nil {

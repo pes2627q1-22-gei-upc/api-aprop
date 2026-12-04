@@ -1210,6 +1210,14 @@ paths:
                 error: 'invalid input: username must be 3-30 characters long and contain only letters, numbers and underscores'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El distintiu sol·licitat (`active-badge`) encara no està desbloquejat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: 'level not unlocked: level 4 requires unlocking (current level 3)'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
@@ -2992,6 +3000,12 @@ components:
           type: integer
           nullable: true
           description: '`null` fins que arriba al primer nivell'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3029,7 +3043,7 @@ components:
 
     UserProfile:
       type: object
-      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
+      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, active-badge, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
       properties:
         id:
           type: string
@@ -3081,6 +3095,12 @@ components:
           description: Les 5 insignies de nivell, de la més baixa a la més alta. `unlocked` és cert quan `experience` arriba al llindar.
           items:
             $ref: '#/components/schemas/LevelBadge'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3146,6 +3166,14 @@ components:
         push-enabled:
           type: boolean
           description: Activa o desactiva les notificacions push. Desactivades, continuen arribant a la bústia.
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: |
+            Distintiu de nivell (`1..5`) a mostrar al perfil (US #67, #217); ha d'estar desbloquejat (nivell actual >= sol·licitat), si no respon `403`.
+            `null` el treu; si s'omet es manté.
 
     RegisterDeviceRequest:
       type: object
