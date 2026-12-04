@@ -65,6 +65,8 @@ type mockUserRepo struct {
 	searchQuery     string
 	searchLimit     int
 	searchOffset    int
+
+	updateProfileBadgeCalls int
 }
 
 func newMockUserRepo() *mockUserRepo {
@@ -161,7 +163,7 @@ func (m *mockUserRepo) ListCreatedEvents(_ context.Context, creatorUUID pgtype.U
 	return m.createdEvents[creatorUUID], nil
 }
 
-func (m *mockUserRepo) UpdateProfile(_ context.Context, id pgtype.UUID, name, username, biography, profilePicture *string) (user_model.User, error) {
+func (m *mockUserRepo) UpdateProfile(_ context.Context, id pgtype.UUID, name, username, biography, profilePicture *string, setActiveBadge bool, activeBadge *int) (user_model.User, error) {
 	target, ok := m.usersByID[id]
 	if !ok {
 		return user_model.User{}, user_repository.ErrUserNotFound
@@ -182,6 +184,10 @@ func (m *mockUserRepo) UpdateProfile(_ context.Context, id pgtype.UUID, name, us
 	}
 	if profilePicture != nil {
 		target.ProfilePicture = *profilePicture
+	}
+	if setActiveBadge {
+		m.updateProfileBadgeCalls++
+		target.ActiveBadge = activeBadge
 	}
 	return *target, nil
 }

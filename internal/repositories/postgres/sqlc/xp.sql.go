@@ -39,6 +39,19 @@ func (q *Queries) GetLevelIDForXP(ctx context.Context, experience int32) (int32,
 	return id, err
 }
 
+const getUserExperience = `-- name: GetUserExperience :one
+SELECT experience
+FROM users
+WHERE id = $1::uuid
+`
+
+func (q *Queries) GetUserExperience(ctx context.Context, userID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getUserExperience, userID)
+	var experience int32
+	err := row.Scan(&experience)
+	return experience, err
+}
+
 const insertXPGain = `-- name: InsertXPGain :one
 INSERT INTO xp_gains (userid, action, date, points, entity_id)
 VALUES ($1::uuid, $2::text, $3::date,

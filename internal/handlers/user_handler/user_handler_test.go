@@ -20,6 +20,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/language_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/services/auth_service"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
@@ -52,6 +53,11 @@ type fakeUserService struct {
 	listCalls    int
 	gotRequester string
 	gotTarget    string
+
+	activeBadgeResult *int
+	activeBadgeErr    error
+	activeBadgeCalls  int
+	gotBadgeLevel     *int
 }
 
 func (f *fakeUserService) SearchUsers(_ context.Context, requesterID, query string, pageNum, pageSize int) (user_model.UserSearchResult, error) {
@@ -653,5 +659,80 @@ func TestListCreatedEvents_Lang(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/alice/created-events?lang=fr", nil))
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("lang=fr: status = %d, want 400", w.Code)
+	}
+}
+
+func TestGetProfile_IncludesXPContract(t *testing.T) {
+	next := 500
+	alice := user_model.UserProfile{
+		ID:                     testID(1),
+		Username:               "alice",
+		Name:                   "Alice",
+		Email:                  "alice@example.com",
+		DateRegistered:         time.Now(),
+		Experience:             340,
+		Level:                  3,
+		LevelName:              "Aventurer/a cultural",
+		CurrentLevelExperience: 340,
+		NextLevelExperience:    &next,
+		Badges: []xp_model.Badge{
+			{Level: 1, Name: "Curiós/a", RequiredExperience: 0, Unlocked: true},
+			{Level: 2, Name: "Explorador/a", RequiredExperience: 100, Unlocked: true},
+			{Level: 3, Name: "Aventurer/a cultural", RequiredExperience: 340, Unlocked: true},
+			{Level: 4, Name: "Descobridor/a cultural", RequiredExperience: 500, Unlocked: false},
+			{Level: 5, Name: "Ambaixador/a cultural", RequiredExperience: 1000, Unlocked: false},
+		},
+		PlansVisible: true,
+	}
+	bob := alice
+	bob.ID = testID(2)
+	bob.Username = "bob"
+	bob.Email = ""
+	bob.Experience = 1000
+	bob.Level = 5
+	bob.LevelName = "Ambaixador/a cultural"
+	bob.CurrentLevelExperience = 1000
+	bob.NextLevelExperience = nil
+	for i := range bob.Badges {
+		bob.Badges[i].Unlocked = true
+	}
+	mux := setupMux(&fakeUserService{profiles: map[string]user_model.UserProfile{aliceID: alice, "bob": bob}})
+
+	req := httptest.NewRequest(http.MethodGet, "/users/me", nil)
+	req.Header.Set("X-User-ID", aliceID)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	assertXPJSON(t, w, 340, 3, "Aventurer/a cultural", 340, float64(500))
+
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/bob", nil))
+	assertXPJSON(t, w, 1000, 5, "Ambaixador/a cultural", 1000, nil)
+}
+
+func assertXPJSON(t *testing.T, w *httptest.ResponseRecorder, experience, level int, name string, current int, next any) {
+	t.Helper()
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", w.Code, w.Body.String())
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw["experience"] != float64(experience) || raw["level"] != float64(level) || raw["level-name"] != name {
+		t.Fatalf("xp fields = experience %v level %v name %v", raw["experience"], raw["level"], raw["level-name"])
+	}
+	if raw["current-level-experience"] != float64(current) || raw["next-level-experience"] != next {
+		t.Fatalf("thresholds = current %v next %v, want %d %v", raw["current-level-experience"], raw["next-level-experience"], current, next)
+	}
+	badges, _ := raw["badges"].([]any)
+	if len(badges) != 5 {
+		t.Fatalf("badges = %v", raw["badges"])
+	}
+	badge, _ := badges[0].(map[string]any)
+	if _, ok := badge["required-experience"]; !ok {
+		t.Fatalf("badge missing required-experience: %v", badge)
+	}
+	if _, ok := badge["unlocked"]; !ok {
+		t.Fatalf("badge missing unlocked: %v", badge)
 	}
 }

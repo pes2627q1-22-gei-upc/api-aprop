@@ -1172,7 +1172,11 @@ paths:
       tags: [users]
       operationId: getMyProfile
       summary: Perfil propi
-      description: Inclou el correu i `plans-visible` sempre és `true`.
+      description: |
+        Inclou el correu i `plans-visible` sempre és `true`.
+        També el nivell i l'XP: `experience` (suma de `xp_gains`), `level` (1..5), `level-name`,
+        `current-level-experience`, `next-level-experience` (`null` al nivell màxim) i `badges` (5 insignies).
+        Un usuari sense files a `xp_gains` té nivell 1 i 0 XP.
       responses:
         '200':
           $ref: '#/components/responses/UserProfile'
@@ -1206,6 +1210,14 @@ paths:
                 error: 'invalid input: username must be 3-30 characters long and contain only letters, numbers and underscores'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El distintiu sol·licitat (`active-badge`) encara no està desbloquejat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: 'level not unlocked: level 4 requires unlocking (current level 3)'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
@@ -1330,6 +1342,7 @@ paths:
       description: |
         Perfil públic: sense correu. `is-friend` indica si és amic de l'usuari autenticat i
         `plans-visible` és `true` només si són amics i l'usuari mostra els seus plans.
+        Inclou el mateix nivell, XP i `badges` que `GET /users/me`. Sense files a `xp_gains`: nivell 1 i 0 XP.
       parameters:
         - $ref: '#/components/parameters/UserIdentifier'
       responses:
@@ -3063,6 +3076,12 @@ components:
           type: integer
           nullable: true
           description: '`null` fins que arriba al primer nivell'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3081,9 +3100,26 @@ components:
           type: boolean
           description: '`true` el primer inici de sessió'
 
+    LevelBadge:
+      type: object
+      required: [level, name, required-experience, unlocked]
+      properties:
+        level:
+          type: integer
+          minimum: 1
+          maximum: 5
+        name:
+          type: string
+          example: Curiós/a
+        required-experience:
+          type: integer
+          minimum: 0
+        unlocked:
+          type: boolean
+
     UserProfile:
       type: object
-      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
+      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, active-badge, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
       properties:
         id:
           type: string
@@ -3112,9 +3148,35 @@ components:
           type: integer
         experience:
           type: integer
+          minimum: 0
+          description: Suma dels punts de `xp_gains`. Sense files és 0.
         level:
           type: integer
+          minimum: 1
+          maximum: 5
+          description: Nivell actual (1..5). Sense files a `xp_gains` és 1.
+        level-name:
+          type: string
+          example: Aventurer/a cultural
+        current-level-experience:
+          type: integer
+          minimum: 0
+          description: Llindar d'XP del nivell actual.
+        next-level-experience:
+          type: integer
           nullable: true
+          description: Llindar d'XP del nivell següent. `null` al nivell màxim.
+        badges:
+          type: array
+          description: Les 5 insignies de nivell, de la més baixa a la més alta. `unlocked` és cert quan `experience` arriba al llindar.
+          items:
+            $ref: '#/components/schemas/LevelBadge'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3180,6 +3242,14 @@ components:
         push-enabled:
           type: boolean
           description: Activa o desactiva les notificacions push. Desactivades, continuen arribant a la bústia.
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: |
+            Distintiu de nivell (`1..5`) a mostrar al perfil (US #67, #217); ha d'estar desbloquejat (nivell actual >= sol·licitat), si no respon `403`.
+            `null` el treu; si s'omet es manté.
 
     RegisterDeviceRequest:
       type: object

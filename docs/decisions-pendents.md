@@ -653,6 +653,26 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** frontend (contracte i token/FID) + backend + equip (outbox, ADR)
 - **Resolució:**
 
+### DP-053 · Perfil sense XP si falla el càlcul (#213)
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Antigravity (Gemini 4 Neon) · branca `feature/xp-profile-213` (Taiga #213)
+- **Context:** `internal/services/user_service/user_service.go` (`GetUserProfile`, `xpSummary`). (DP-051 = valors d'XP; DP-052 reservada en una altra branca.)
+- **Dubte:** si la consulta a `xp_service.GetUserXP` falla (p. ex. error de BD a `xp_gains`/`levels`), no està confirmat si `GET /users/me` i `GET /users/{id}` han de fallar (`500`) o servir igualment el perfil degradat.
+- **Opcions:** A) registrar `slog.Warn` i retornar el perfil amb fallback `xp_model.CalculateLevel(0, nil)` (nivell 1, 0 XP i les 5 insígnies provisionals) · B) propagar l'error i retornar `500`.
+- **Provisionalment:** A (`TODO(DP-053)` a `internal/services/user_service/user_service.go`), coherent amb el fallback dels avatars (`resolveAvatars`).
+- **Qui decideix:** backend + frontend
+- **Resolució:** 2026-12-03 · s'adopta A: si falla la consulta d'XP, el perfil es serveix amb nivell 1 i 0 XP i l'error es registra amb `slog.Warn`.
+
+### DP-054 · El distintiu actiu guarda el número de nivell, no l'id de `levels` (#217)
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Cursor (Grok 4.7) · Taiga #217
+- **Context:** migració `000030_user_active_badge`, `supabase/schemas/public/tables/users.sql`, `internal/services/user_service/active_badge.go`, `GetUserProfile`.
+- **Dubte:** `Users.ActiveBadge` no pot ser FK a `levels(id)` perquè el nivell del perfil és el número de posició 1..5 (Tasca #213) i els id de `levels` poden no ser seqüencials. Tampoc està decidit què fer amb el distintiu si l'usuari baixa de nivell o es queda sense XP.
+- **Opcions:** A) desar el número de posició (1..5) amb `CHECK`, sense FK; el distintiu seleccionat es conserva si el nivell baixa o l'XP es buida, i només es valida en seleccionar-lo contra `CurrentLevel.Number` · B) esborrar el distintiu quan el nivell actual queda per sota · C) FK a `levels(id)` i comparar amb `CurrentLevel.ID`.
+- **Provisionalment:** A. El valor es conserva també si el càlcul d'XP falla i el perfil cau al nivell 1 (DP-053). `TODO(DP-054)` a la migració, l'esquema, `active_badge.go` i `GetUserProfile`.
+- **Qui decideix:** backend + PO
+- **Resolució:** 2026-12-03 · s'adopta A: es desa el número de posició 1..5 amb `CHECK` i sense FK. Un usuari només pot pujar de nivell: l'XP no es resta mai (`xp_gains.entity_id` no té FK en cascada a `events`), així que el distintiu triat sempre és d'un nivell assolit.
+
 ## Resoltes
 
 (cap)

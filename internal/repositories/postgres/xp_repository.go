@@ -28,25 +28,11 @@ func NewXPRepository(pool *pgxpool.Pool) *XPRepository {
 	return &XPRepository{pool: pool, queries: sqlc.New(pool)}
 }
 
-func (r *XPRepository) Award(ctx context.Context, userID, action string, points int, at time.Time) (bool, error) {
-	uid, err := user_model.ParseID(userID)
-	if err != nil {
-		return false, err
-	}
-	awarded := false
-	err = pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		var err error
-		awarded, err = awardXPTx(ctx, tx, uid, xp_model.Award{Action: action, Points: points}, at)
-		return err
-	})
-	if err != nil {
-		return false, err
-	}
-	return awarded, nil
-}
-
 // awardXPTx writes a gain and updates the denormalized XP/level values within the caller's transaction.
 func awardXPTx(ctx context.Context, tx pgx.Tx, uid pgtype.UUID, award xp_model.Award, date time.Time) (bool, error) {
+	if err := award.Validate(); err != nil {
+		return false, err
+	}
 	q := sqlc.New(tx)
 	if err := q.LockUserXP(ctx, uid.String()); err != nil {
 		return false, fmt.Errorf("lock user XP: %w", err)
@@ -95,9 +81,10 @@ func (r *XPRepository) GetSummary(ctx context.Context, userID string) (xp_model.
 	if err != nil {
 		return xp_model.Summary{}, err
 	}
-	total, err := r.queries.SumUserXP(ctx, uid)
+	// users.experience is the materialized total kept by awardXPTx; it is not recomputed from xp_gains here.
+	total, err := r.queries.GetUserExperience(ctx, uid)
 	if err != nil {
-		return xp_model.Summary{}, fmt.Errorf("sum user XP: %w", err)
+		return xp_model.Summary{}, fmt.Errorf("get user experience: %w", err)
 	}
 	rows, err := r.queries.ListLevelsByXP(ctx)
 	if err != nil {

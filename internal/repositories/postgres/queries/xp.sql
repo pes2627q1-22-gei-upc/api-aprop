@@ -51,3 +51,8 @@ FROM xp_gains
 WHERE userid = sqlc.arg(user_id)::uuid
 ORDER BY date DESC, id DESC
 LIMIT sqlc.arg(page_limit)::integer OFFSET sqlc.arg(page_offset)::integer;
+
+-- name: GetUserExperience :one
+SELECT experience
+FROM users
+WHERE id = sqlc.arg(user_id)::uuid;
