@@ -1231,6 +1231,47 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /users/me/xp-history:
+    get:
+      tags: [users]
+      operationId: listMyXPHistory
+      summary: Consulta l'historial d'experiència propi
+      description: |
+        Retorna els guanys d'XP de l'usuari autenticat, del més recent al més antic.
+        Segueix la paginació de la resta de l'API: `pageNum` comença a 0 i `pageSize`
+        val 20 per defecte (màxim 100).
+      parameters:
+        - name: pageNum
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Historial paginat de guanys d'XP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/XPHistoryPage'
+        '400':
+          description: Paràmetres de paginació invàlids
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /users/me/avatar:
     post:
       tags: [users]
@@ -2793,6 +2834,41 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Event'
+
+    XPHistoryPage:
+      type: object
+      required: [items, page-num, page-size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/XPHistoryItem'
+        page-num:
+          type: integer
+          minimum: 0
+        page-size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+          description: Nombre total de guanys d'XP
+
+    XPHistoryItem:
+      type: object
+      required: [action, points, earned-at]
+      properties:
+        action:
+          type: string
+          enum: [interest-test, attendance, rating, event-creation, other]
+        points:
+          type: integer
+          minimum: 1
+        earned-at:
+          type: string
+          format: date-time
+          description: Data en què s'ha guanyat l'XP (precisió de dia, columna `DATE` en dia d'`Europe/Madrid`, retornat com a `date-time` a les 00:00 del dia).
 
     Category:
       type: object

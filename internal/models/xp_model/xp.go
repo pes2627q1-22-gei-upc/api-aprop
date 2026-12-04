@@ -68,14 +68,14 @@ func ProvisionalLevels() []Level {
 }
 
 type Gain struct {
-	ID     int64     `json:"id"`
+	ID     int64     `json:"-"`
 	Action string    `json:"action"`
 	Points int       `json:"points"`
-	Date   time.Time `json:"date"`
+	Date   time.Time `json:"earned-at"`
 }
 
 type Page struct {
-	Gains    []Gain `json:"gains"`
+	Gains    []Gain `json:"items"`
 	PageNum  int    `json:"page-num"`
 	PageSize int    `json:"page-size"`
 	Total    int    `json:"total"`
