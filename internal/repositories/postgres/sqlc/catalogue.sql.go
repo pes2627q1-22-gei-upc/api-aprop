@@ -13,7 +13,7 @@ import (
 
 const listEventsByIDs = `-- name: ListEventsByIDs :many
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl, e.free, e.permanent, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone, e.activityurl, e.startdate, e.enddate, e.modality, e.place, e.latitude, e.longitude, e.postalcode, e.municipality, e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state, oe.code FROM Events e left join unofficialevents ue on ue.id=e.id left join officialevents oe on oe.id=e.id
-WHERE ID = ANY($1::integer[])
+WHERE e.ID = ANY($1::integer[])
 `
 
 type ListEventsByIDsRow struct {

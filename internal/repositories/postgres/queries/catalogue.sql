@@ -38,4 +38,4 @@ LIMIT sqlc.arg(max_results)::integer;
 
 -- name: ListEventsByIDs :many
 SELECT e.*, ue.creator, ue.datecreated, ue.state, oe.code FROM Events e left join unofficialevents ue on ue.id=e.id left join officialevents oe on oe.id=e.id
-WHERE ID = ANY(sqlc.arg(ids)::integer[]);
+WHERE e.ID = ANY(sqlc.arg(ids)::integer[]);
