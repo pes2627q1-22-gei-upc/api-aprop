@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"log"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -46,15 +45,6 @@ func (r *CatalogueRepository) Search(ctx context.Context, filter catalogue_repos
 	rows, err := r.queries.SearchEvents(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("search events: %w", err)
-	}
-
-	for _, row := range rows {
-		log.Printf(
-			"ID: %d | Rating: %f | Valid: %v\n",
-			row.ID,
-			row.Rating.Float32,
-			row.Rating.Valid,
-		)
 	}
 
 	events := make([]event_model.Event, 0, len(rows))
