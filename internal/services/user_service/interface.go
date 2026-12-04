@@ -10,15 +10,16 @@ import (
 )
 
 type UpdateProfileInput struct {
-	Name               *string `json:"name"`
-	Username           *string `json:"username"`
-	Biography          *string `json:"biography"`
-	ProfilePicture     *string `json:"profile-picture"`
-	ShowPlans          *bool   `json:"show-plans"`
-	NotificationBefore *string `json:"notification-before"`
-	AllowedNotifTypes  *[]int  `json:"allowed-notif-types"`
-	Language           *string `json:"language"` // ca, es or en
-	PushEnabled        *bool   `json:"push-enabled"`
+	Name               *string     `json:"name"`
+	Username           *string     `json:"username"`
+	Biography          *string     `json:"biography"`
+	ProfilePicture     *string     `json:"profile-picture"`
+	ShowPlans          *bool       `json:"show-plans"`
+	NotificationBefore *string     `json:"notification-before"`
+	AllowedNotifTypes  *[]int      `json:"allowed-notif-types"`
+	Language           *string     `json:"language"` // ca, es or en
+	PushEnabled        *bool       `json:"push-enabled"`
+	ActiveBadge        OptionalInt `json:"active-badge"` // 1..5 unlocked level; null clears it
 }
 
 type Service interface {
@@ -45,6 +46,4 @@ type Service interface {
 	UnblockUser(ctx context.Context, requesterID, targetID string) error
 	// ListBlockedUsers returns the users blocked by the requester, the most recent first.
 	ListBlockedUsers(ctx context.Context, requesterID string) ([]user_model.BlockedUser, error)
-	// SetActiveBadge selects an unlocked level badge (1..5) for the requester, or clears it when level is nil.
-	SetActiveBadge(ctx context.Context, requesterID string, level *int) (*int, error)
 }

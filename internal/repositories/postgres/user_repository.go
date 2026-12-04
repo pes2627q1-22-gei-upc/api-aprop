@@ -139,9 +139,13 @@ func (r *UserRepository) ListCreatedEvents(ctx context.Context, uid pgtype.UUID)
 	return events, nil
 }
 
-func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string) (user_model.User, error) {
+func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string, setActiveBadge bool, activeBadge *int) (user_model.User, error) {
 	params := sqlc.UpdateUserProfileParams{
-		ID: id,
+		ID:             id,
+		SetActiveBadge: setActiveBadge,
+	}
+	if setActiveBadge && activeBadge != nil {
+		params.ActiveBadge = pgtype.Int4{Int32: int32(*activeBadge), Valid: true}
 	}
 	if name != nil {
 		params.Name = pgtype.Text{String: *name, Valid: true}
@@ -188,6 +192,10 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name
 	if row.Level.Valid {
 		lvl := int(row.Level.Int32)
 		u.Level = &lvl
+	}
+	if row.Activebadge.Valid {
+		b := int(row.Activebadge.Int32)
+		u.ActiveBadge = &b
 	}
 	if row.Rating.Valid {
 		r := row.Rating.Float32
@@ -312,6 +320,10 @@ func mapGetUserRowToUser(row sqlc.GetUserByUUIDRow) user_model.User {
 	if row.Level.Valid {
 		l := int(row.Level.Int32)
 		u.Level = &l
+	}
+	if row.Activebadge.Valid {
+		b := int(row.Activebadge.Int32)
+		u.ActiveBadge = &b
 	}
 	if row.Rating.Valid {
 		r := row.Rating.Float32

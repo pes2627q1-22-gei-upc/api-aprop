@@ -184,24 +184,6 @@ func (f *fakeUserService) ListBlockedUsers(_ context.Context, requesterID string
 	f.gotRequester = requesterID
 	return f.blockedList, f.blockErr
 }
-func (f *fakeUserService) SetActiveBadge(_ context.Context, requesterID string, level *int) (*int, error) {
-	f.activeBadgeCalls++
-	f.gotRequester = requesterID
-	if level != nil {
-		v := *level
-		f.gotBadgeLevel = &v
-	} else {
-		f.gotBadgeLevel = nil
-	}
-	if f.activeBadgeErr != nil {
-		return nil, f.activeBadgeErr
-	}
-	if f.activeBadgeResult != nil {
-		v := *f.activeBadgeResult
-		return &v, nil
-	}
-	return f.gotBadgeLevel, nil
-}
 func (f *fakeUserService) Unfriend(ctx context.Context, userid string, targetid string) error {
 	return nil
 }

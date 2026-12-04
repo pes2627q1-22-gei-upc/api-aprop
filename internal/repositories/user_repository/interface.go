@@ -30,7 +30,7 @@ type Repository interface {
 	CountCompletedPlans(ctx context.Context, userUUID pgtype.UUID) (int, error)
 	ListReceivedRatings(ctx context.Context, creatorUUID pgtype.UUID) ([]user_model.ReceivedRating, error)
 	ListCreatedEvents(ctx context.Context, creatorUUID pgtype.UUID) ([]event_model.Event, error)
-	UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string) (user_model.User, error)
+	UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string, setActiveBadge bool, activeBadge *int) (user_model.User, error)
 	UpdateSettings(ctx context.Context, settings user_model.Settings) error
 	GetUserFriends(ctx context.Context, userid pgtype.UUID) ([]string, error)
 	GetFriendRequests(ctx context.Context, userid pgtype.UUID) ([]user_model.FriendRequest, error)
@@ -55,8 +55,4 @@ type Repository interface {
 	UnblockUser(ctx context.Context, blocker, blocked pgtype.UUID) (bool, error)
 	// ListBlockedUsers returns the users blocked by the blocker, the most recent first.
 	ListBlockedUsers(ctx context.Context, blocker pgtype.UUID) ([]user_model.BlockedUser, error)
-	// SetActiveBadge persists the active badge level (1..5) for the user, or clears it when level is nil.
-	SetActiveBadge(ctx context.Context, id pgtype.UUID, level *int) error
-	// GetActiveBadge returns the stored position-based badge (1..5), or nil when none is selected.
-	GetActiveBadge(ctx context.Context, id pgtype.UUID) (*int, error)
 }

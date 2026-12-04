@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"strings"
-	"time"
 
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/models/xp_model"
@@ -18,36 +16,13 @@ const (
 )
 
 type XPService struct {
-	repo     xp_repository.Repository
-	now      func() time.Time
-	location *time.Location
+	repo xp_repository.Repository
 }
 
 var _ Service = (*XPService)(nil)
 
-func New(repo xp_repository.Repository, locations ...*time.Location) *XPService {
-	location := time.Local
-	if len(locations) > 0 && locations[0] != nil {
-		location = locations[0]
-	} else if madrid, err := time.LoadLocation("Europe/Madrid"); err == nil {
-		location = madrid
-	}
-	return &XPService{repo: repo, now: time.Now, location: location}
-}
-
-func (s *XPService) AwardXP(ctx context.Context, userID, action string, points int) (bool, error) {
-	uid, err := user_model.NormalizeID(userID)
-	if err != nil {
-		return false, err
-	}
-	action = strings.TrimSpace(action)
-	if action == "" {
-		return false, fmt.Errorf("award XP: action must not be empty")
-	}
-	if points <= 0 {
-		return false, fmt.Errorf("award XP: points must be positive")
-	}
-	return s.repo.Award(ctx, uid, action, points, s.now().In(s.location))
+func New(repo xp_repository.Repository) *XPService {
+	return &XPService{repo: repo}
 }
 
 func (s *XPService) GetUserXP(ctx context.Context, userID string) (xp_model.Summary, error) {

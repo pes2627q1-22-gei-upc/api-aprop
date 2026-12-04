@@ -1210,6 +1210,14 @@ paths:
                 error: 'invalid input: username must be 3-30 characters long and contain only letters, numbers and underscores'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El distintiu sol·licitat (`active-badge`) encara no està desbloquejat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: 'level not unlocked: level 4 requires unlocking (current level 3)'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
@@ -1220,50 +1228,6 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: username already taken
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /users/me/active-badge:
-    put:
-      tags: [users]
-      operationId: setActiveBadge
-      summary: Selecciona o treu el distintiu actiu del perfil
-      description: |
-        Permet a l'usuari autenticat escollir el distintiu de nivell (`1..5`) que vol mostrar al seu perfil
-        sempre que ja l'hagi desbloquejat (nivell actual >= nivell sol·licitat), o enviar `null` per treure'l (US #67, #217).
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetActiveBadgeRequest'
-      responses:
-        '200':
-          description: Distintiu actiu actualitzat
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ActiveBadgeResponse'
-        '400':
-          description: Cos invàlid o nivell fora del rang 1..5
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error: 'invalid input: level must be between 1 and 5'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          description: El nivell sol·licitat encara no està desbloquejat per l'usuari
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error: level not unlocked
-        '404':
-          $ref: '#/components/responses/UserNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -3167,28 +3131,6 @@ components:
         plans-visible:
           type: boolean
 
-    SetActiveBadgeRequest:
-      type: object
-      required: [level]
-      properties:
-        level:
-          type: integer
-          minimum: 1
-          maximum: 5
-          nullable: true
-          description: Nivell desbloquejat (`1..5`) a mostrar com a distintiu, o `null` per treure'l
-
-    ActiveBadgeResponse:
-      type: object
-      required: [active-badge]
-      properties:
-        active-badge:
-          type: integer
-          minimum: 1
-          maximum: 5
-          nullable: true
-          description: Distintiu actiu actual (`1..5`), o `null` si s'ha tret
-
     UpdateProfileRequest:
       type: object
       description: Tots els camps són opcionals; només s'actualitzen els enviats.
@@ -3224,6 +3166,14 @@ components:
         push-enabled:
           type: boolean
           description: Activa o desactiva les notificacions push. Desactivades, continuen arribant a la bústia.
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: |
+            Distintiu de nivell (`1..5`) a mostrar al perfil (US #67, #217); ha d'estar desbloquejat (nivell actual >= sol·licitat), si no respon `403`.
+            `null` el treu; si s'omet es manté.
 
     RegisterDeviceRequest:
       type: object

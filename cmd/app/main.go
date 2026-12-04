@@ -294,7 +294,7 @@ func main() {
 	userRepository := postgres_repository.NewUserRepository(postgresDriver.Pool())
 	notificationRepository := postgres_repository.NewNotificationRepository(postgresDriver.Pool())
 	preferenceRepository := postgres_repository.NewPreferenceRepository(postgresDriver.Pool(), location)
-	xpService := xp_service.New(postgres_repository.NewXPRepository(postgresDriver.Pool()), location)
+	xpService := xp_service.New(postgres_repository.NewXPRepository(postgresDriver.Pool()))
 	congestionRepository := postgres_repository.NewCongestionRepository(postgresDriver.Pool())
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())

@@ -39,7 +39,6 @@ func (h *UserHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /users/me", h.UpdateMyProfile)
 	mux.HandleFunc("DELETE /users/me", h.DeleteMyAccount)
 	mux.HandleFunc("POST /users/me/avatar", h.UploadAvatar)
-	mux.HandleFunc("PUT /users/me/active-badge", h.SetActiveBadge)
 	mux.HandleFunc("GET /users/{id}", h.GetUserProfile)
 	mux.HandleFunc("GET /users/{id}/created-events", h.ListCreatedEvents)
 	mux.HandleFunc("GET /users/{id}/ratings", h.ListReceivedRatings)
