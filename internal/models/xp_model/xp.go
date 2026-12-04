@@ -1,7 +1,9 @@
 package xp_model
 
 import (
+	"errors"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -18,6 +20,17 @@ type Award struct {
 	Action   string
 	Points   int
 	EntityID *int
+}
+
+// Validate enforces the rules every XP award must meet before it is persisted.
+func (a Award) Validate() error {
+	if strings.TrimSpace(a.Action) == "" {
+		return errors.New("award XP: action must not be empty")
+	}
+	if a.Points <= 0 {
+		return errors.New("award XP: points must be positive")
+	}
+	return nil
 }
 
 type Level struct {

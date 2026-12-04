@@ -26,3 +26,14 @@ func TestCalculateLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestAwardValidate(t *testing.T) {
+	if err := (Award{Action: "event_rated", Points: 20}).Validate(); err != nil {
+		t.Fatalf("valid award rejected: %v", err)
+	}
+	for _, a := range []Award{{Action: "event_rated", Points: 0}, {Action: "event_rated", Points: -1}, {Action: " ", Points: 10}} {
+		if a.Validate() == nil {
+			t.Fatalf("Award %+v accepted", a)
+		}
+	}
+}
