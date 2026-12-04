@@ -129,7 +129,7 @@ func (q *Queries) CreateReminders(ctx context.Context) ([]int32, error) {
 }
 
 const getNotification = `-- name: GetNotification :one
-SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text FROM notifications where id = $1
+SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat FROM notifications where id = $1
 `
 
 func (q *Queries) GetNotification(ctx context.Context, id int32) (Notification, error) {
@@ -145,6 +145,7 @@ func (q *Queries) GetNotification(ctx context.Context, id int32) (Notification, 
 		&i.Userid,
 		&i.Friend,
 		&i.Text,
+		&i.Pushedat,
 	)
 	return i, err
 }
@@ -185,7 +186,7 @@ func (q *Queries) GetNotificationTypes(ctx context.Context) ([]Notificationtype,
 }
 
 const getUserNotifications = `-- name: GetUserNotifications :many
-SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text FROM notifications where userid = $1
+SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat FROM notifications where userid = $1
 and ($2::integer = 0 or type = $2::integer)
 ORDER BY notificationdate desc
 `
@@ -214,6 +215,7 @@ func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificat
 			&i.Userid,
 			&i.Friend,
 			&i.Text,
+			&i.Pushedat,
 		); err != nil {
 			return nil, err
 		}
