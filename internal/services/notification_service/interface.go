@@ -14,4 +14,5 @@ type Service interface {
 	ReadUserNotifications(id pgtype.UUID) error
 	GetNotificationTypes() ([]notification_model.NotificationType, error)
 	CreateReminders() ([]int32, error)
+	CreateRatingReminders() ([]int32, error)
 }
