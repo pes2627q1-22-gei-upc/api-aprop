@@ -8,6 +8,7 @@ import (
 
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/preference_model"
+	"api-aprop/internal/models/xp_model"
 )
 
 const validUserID = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
@@ -37,6 +38,7 @@ type fakePreferenceRepository struct {
 	savedDateTaken time.Time
 	savedAnswers   []preference_model.TestAnswer
 	savedPrefs     []preference_model.UserPreference
+	gotAward       *xp_model.Award
 	saveCalls      int
 
 	eventCategories    map[int][]int
@@ -135,12 +137,14 @@ func (f *fakePreferenceRepository) SaveTestAndPreferences(
 	dateTaken time.Time,
 	answers []preference_model.TestAnswer,
 	preferences []preference_model.UserPreference,
+	award *xp_model.Award,
 ) error {
 	f.saveCalls++
 	f.savedUserID = userID
 	f.savedDateTaken = dateTaken
 	f.savedAnswers = answers
 	f.savedPrefs = preferences
+	f.gotAward = award
 	if f.saveErr != nil {
 		return f.saveErr
 	}
@@ -513,6 +517,18 @@ func TestSubmitTest(t *testing.T) {
 				tt.checkPrefs(t, res.Preferences)
 			}
 		})
+	}
+}
+
+func TestSubmitTestPassesAtomicXPAward(t *testing.T) {
+	repo := &fakePreferenceRepository{allCategories: []event_model.Category{{ID: 1, Name: "Music"}}, eventCategories: map[int][]int{1: {1}}}
+	svc := NewPreferenceService(repo)
+	svc.now = func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
+	if _, err := svc.SubmitTest(context.Background(), validUserID, []preference_model.TestAnswer{{EventID: 1, Likes: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.gotAward == nil || repo.gotAward.Action != "interest_test_completed" || repo.gotAward.Points != xp_model.PointsInterestTestCompleted {
+		t.Fatalf("unexpected XP award: %+v", repo.gotAward)
 	}
 }
 

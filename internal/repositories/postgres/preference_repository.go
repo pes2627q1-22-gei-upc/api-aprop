@@ -6,27 +6,31 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/preference_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/postgres/sqlc"
 	"api-aprop/internal/repositories/preference_repository"
 )
 
 type PreferenceRepository struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	location *time.Location
 }
 
 var _ preference_repository.Repository = (*PreferenceRepository)(nil)
 
-func NewPreferenceRepository(pool *pgxpool.Pool) *PreferenceRepository {
+func NewPreferenceRepository(pool *pgxpool.Pool, locations ...*time.Location) *PreferenceRepository {
 	return &PreferenceRepository{
-		pool:    pool,
-		queries: sqlc.New(pool),
+		pool:     pool,
+		queries:  sqlc.New(pool),
+		location: appLocation(locations),
 	}
 }
 
@@ -174,7 +178,7 @@ func (r *PreferenceRepository) withLockedUserTx(
 	ctx context.Context,
 	userID string,
 	commitOp string,
-	fn func(qtx *sqlc.Queries, uid pgtype.UUID) error,
+	fn func(qtx *sqlc.Queries, tx pgx.Tx, uid pgtype.UUID) error,
 ) error {
 	uid, err := user_model.ParseID(userID)
 	if err != nil {
@@ -193,7 +197,7 @@ func (r *PreferenceRepository) withLockedUserTx(
 		return fmt.Errorf("lock preference test: %w", err)
 	}
 
-	if err := fn(qtx, uid); err != nil {
+	if err := fn(qtx, tx, uid); err != nil {
 		return err
 	}
 
@@ -213,7 +217,7 @@ func (r *PreferenceRepository) SavePartialProgress(
 	updatedAt time.Time,
 	answers []preference_model.TestAnswer,
 ) error {
-	return r.withLockedUserTx(ctx, userID, "commit partial preference progress", func(qtx *sqlc.Queries, uid pgtype.UUID) error {
+	return r.withLockedUserTx(ctx, userID, "commit partial preference progress", func(qtx *sqlc.Queries, _ pgx.Tx, uid pgtype.UUID) error {
 		ts := pgtype.Timestamp{Time: updatedAt.UTC(), Valid: true}
 		for _, a := range answers {
 			if err := qtx.UpsertPreferenceTestProgress(ctx, sqlc.UpsertPreferenceTestProgressParams{
@@ -235,8 +239,9 @@ func (r *PreferenceRepository) SaveTestAndPreferences(
 	dateTaken time.Time,
 	answers []preference_model.TestAnswer,
 	preferences []preference_model.UserPreference,
+	award *xp_model.Award,
 ) error {
-	return r.withLockedUserTx(ctx, userID, "commit preference test", func(qtx *sqlc.Queries, uid pgtype.UUID) error {
+	return r.withLockedUserTx(ctx, userID, "commit preference test", func(qtx *sqlc.Queries, tx pgx.Tx, uid pgtype.UUID) error {
 		// 0. Replace previous test, choices and any draft progress so each user keeps a single active TestInteressos (R1).
 		// TODO(DP-044): R1 s'aplica per esborrat + inserció dins la transacció (sense UNIQUE(UserID) a la BD).
 		if err := qtx.DeletePreferenceTestChoicesByUser(ctx, uid); err != nil {
@@ -278,6 +283,11 @@ func (r *PreferenceRepository) SaveTestAndPreferences(
 				Weight:     p.Weight,
 			}); err != nil {
 				return fmt.Errorf("upsert preference for category %d: %w", p.CategoryID, err)
+			}
+		}
+		if award != nil {
+			if _, err := awardXPTx(ctx, tx, uid, *award, eventAwardDate(dateTaken, r.location)); err != nil {
+				return fmt.Errorf("award interest test XP: %w", err)
 			}
 		}
 		return nil

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,6 +14,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/signup_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/postgres/sqlc"
 	"api-aprop/internal/repositories/signup_repository"
 )
@@ -20,13 +23,15 @@ const foreignKeyViolation = "23503"
 
 // SignUpRepository stores sign ups in Postgres using the sqlc generated queries.
 type SignUpRepository struct {
-	queries *sqlc.Queries
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	location *time.Location
 }
 
 var _ signup_repository.Repository = (*SignUpRepository)(nil)
 
-func NewSignUpRepository(pool *pgxpool.Pool) *SignUpRepository {
-	return &SignUpRepository{queries: sqlc.New(pool)}
+func NewSignUpRepository(pool *pgxpool.Pool, locations ...*time.Location) *SignUpRepository {
+	return &SignUpRepository{pool: pool, queries: sqlc.New(pool), location: appLocation(locations)}
 }
 
 // Create inserts the sign up unless the user is already signed up to the event.
@@ -59,7 +64,7 @@ func (r *SignUpRepository) Delete(ctx context.Context, userID string, eventID in
 	return rows > 0, nil
 }
 
-func (r *SignUpRepository) SetAttendance(ctx context.Context, userID string, eventID int, attendance *bool) (bool, error) {
+func (r *SignUpRepository) SetAttendance(ctx context.Context, userID string, eventID int, attendance *bool, award *xp_model.Award) (bool, error) {
 	uid, err := user_model.ParseID(userID)
 	if err != nil {
 		return false, err
@@ -68,12 +73,29 @@ func (r *SignUpRepository) SetAttendance(ctx context.Context, userID string, eve
 	if attendance != nil {
 		params.Attendance = pgtype.Bool{Bool: *attendance, Valid: true}
 	}
-	rows, err := r.queries.SetSignUpAttendance(ctx, params)
+	var rows int64
+	err = pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var txErr error
+		rows, txErr = r.queries.WithTx(tx).SetSignUpAttendance(ctx, params)
+		if txErr != nil || rows == 0 || award == nil {
+			return txErr
+		}
+		if attendance == nil || !attendanceBool(attendance) {
+			return nil
+		}
+		entityID := eventID
+		awardValue := *award
+		awardValue.EntityID = &entityID
+		_, txErr = awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(time.Now(), r.location))
+		return txErr
+	})
 	if err != nil {
 		return false, fmt.Errorf("set attendance for event %d: %w", eventID, err)
 	}
 	return rows > 0, nil
 }
+
+func attendanceBool(attendance *bool) bool { return attendance != nil && *attendance }
 
 func (r *SignUpRepository) CountSignUps(ctx context.Context, eventID int) (int, error) {
 	count, err := r.queries.CountEventSignUps(ctx, int32(eventID))

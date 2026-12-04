@@ -38,6 +38,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 
 ## Obertes
 
+### DP-051 · Valors d'XP per acció i llindars dels cinc nivells
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Codex · Taiga #209
+- **Context:** migració `000029_xp_gains`, `xp_service`, fluxos de completar el test, confirmar assistència, valorar i crear esdeveniments.
+- **Dubte:** la història defineix les accions, però no els punts que atorguen ni els llindars dels nivells. El mockup només mostra una barra d'exemple `340/500`. També cal confirmar si repetir el test d'interessos ha de donar XP de nou.
+- **Opcions:** A) confirmar punts i llindars amb el PO · B) adoptar els valors provisionals introduïts en aquesta tasca.
+- **Provisionalment:** `10/20/20/30` punts per completar test/confirmar assistència/valorar/crear esdeveniment; llindars `0/100/340/500/1000`. Els premis s'escriuen a la mateixa transacció que l'acció. Assistència, valoració i creació es dedupliquen per usuari/acció/esdeveniment; el test d'interessos només premia la primera compleció, també si es repeteix. Accions sense entitat (test) es dedupliquen amb índex específic; els llindars i punts continuen pendents de confirmació.
+- **Qui decideix:** PO (professor) + equip
+- **Resolució:** 2026-12-03 · l'usuari confirma els valors: 10/20/20/30 punts (test/assistència/valoració/creació) i llindars 0/100/340/500/1000; el test d'interessos només dona XP la primera vegada. Queda a la migració `000029_xp_gains` i a `xp_model`.
+
 ### DP-001 · Internacionalització de la UI
 - **Estat:** oberta
 - **Obert per:** 2026-10-16 · configuració IA (Cursor)
