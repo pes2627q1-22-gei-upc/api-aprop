@@ -1,8 +1,11 @@
 package user_model
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"api-aprop/internal/models/xp_model"
 )
 
 // User is the profile stored in the database. FirebaseUID links it with its Firebase Auth account.
@@ -24,26 +27,30 @@ type User struct {
 
 // UserProfile is the full or public profile representation with derived counters and privacy settings.
 type UserProfile struct {
-	ID                  pgtype.UUID `json:"id"`
-	FirebaseUID         string      `json:"firebase-uid,omitempty"`
-	Username            string      `json:"username"`
-	Name                string      `json:"name"`
-	Email               string      `json:"email,omitempty"`
-	ProfilePicture      string      `json:"profile-picture"`
-	Biography           string      `json:"biography"`
-	DateRegistered      time.Time   `json:"date-registered"`
-	AccountState        int         `json:"account-state"`
-	Experience          int         `json:"experience"`
-	Level               *int        `json:"level"`
-	Reliability         *float32    `json:"reliability"`
-	FriendsCount        int         `json:"friends-count"`
-	PlansCount          int         `json:"plans-count"`
-	CompletedPlansCount int         `json:"completed-plans-count"`
-	ShowPlans           bool        `json:"show-plans"`
-	Language            string      `json:"language,omitempty"`     // only in the own profile
-	PushEnabled         *bool       `json:"push-enabled,omitempty"` // only in the own profile
-	IsFriend            *bool       `json:"is-friend,omitempty"`
-	PlansVisible        bool        `json:"plans-visible"`
+	ID                     pgtype.UUID      `json:"id"`
+	FirebaseUID            string           `json:"firebase-uid,omitempty"`
+	Username               string           `json:"username"`
+	Name                   string           `json:"name"`
+	Email                  string           `json:"email,omitempty"`
+	ProfilePicture         string           `json:"profile-picture"`
+	Biography              string           `json:"biography"`
+	DateRegistered         time.Time        `json:"date-registered"`
+	AccountState           int              `json:"account-state"`
+	Experience             int              `json:"experience"`
+	Level                  int              `json:"level"`
+	LevelName              string           `json:"level-name"`
+	CurrentLevelExperience int              `json:"current-level-experience"`
+	NextLevelExperience    *int             `json:"next-level-experience"`
+	Badges                 []xp_model.Badge `json:"badges"`
+	Reliability            *float32         `json:"reliability"`
+	FriendsCount           int              `json:"friends-count"`
+	PlansCount             int              `json:"plans-count"`
+	CompletedPlansCount    int              `json:"completed-plans-count"`
+	ShowPlans              bool             `json:"show-plans"`
+	Language               string           `json:"language,omitempty"`     // only in the own profile
+	PushEnabled            *bool            `json:"push-enabled,omitempty"` // only in the own profile
+	IsFriend               *bool            `json:"is-friend,omitempty"`
+	PlansVisible           bool             `json:"plans-visible"`
 }
 
 // ReceivedRating is a Valoració given by an attendee to a NoOficial event created by the user.

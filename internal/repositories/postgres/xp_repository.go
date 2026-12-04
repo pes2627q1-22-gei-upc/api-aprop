@@ -81,9 +81,10 @@ func (r *XPRepository) GetSummary(ctx context.Context, userID string) (xp_model.
 	if err != nil {
 		return xp_model.Summary{}, err
 	}
-	total, err := r.queries.SumUserXP(ctx, uid)
+	// users.experience is the materialized total kept by awardXPTx; it is not recomputed from xp_gains here.
+	total, err := r.queries.GetUserExperience(ctx, uid)
 	if err != nil {
-		return xp_model.Summary{}, fmt.Errorf("sum user XP: %w", err)
+		return xp_model.Summary{}, fmt.Errorf("get user experience: %w", err)
 	}
 	rows, err := r.queries.ListLevelsByXP(ctx)
 	if err != nil {

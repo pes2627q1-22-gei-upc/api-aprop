@@ -54,6 +54,7 @@ import (
 	"api-aprop/internal/services/signup_service"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
+	"api-aprop/internal/services/xp_service"
 	"api-aprop/migrations"
 	"api-aprop/supabase"
 )
@@ -293,6 +294,7 @@ func main() {
 	userRepository := postgres_repository.NewUserRepository(postgresDriver.Pool())
 	notificationRepository := postgres_repository.NewNotificationRepository(postgresDriver.Pool())
 	preferenceRepository := postgres_repository.NewPreferenceRepository(postgresDriver.Pool(), location)
+	xpService := xp_service.New(postgres_repository.NewXPRepository(postgresDriver.Pool()))
 	congestionRepository := postgres_repository.NewCongestionRepository(postgresDriver.Pool())
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
@@ -307,7 +309,7 @@ func main() {
 	ratingService := rating_service.NewRatingService(ratingRepository, eventRepository, userRepository)
 	messageService := message_service.NewMessageService(messageRepository, eventRepository).WithAvatarSigner(s3Client)
 	authService := auth_service.NewAuthService(authRepository).WithAvatarSigner(s3Client)
-	userService := user_service.NewUserService(userRepository, notificationRepository, s3Client, accountDeleter)
+	userService := user_service.NewUserService(userRepository, notificationRepository, s3Client, accountDeleter).WithXPService(xpService)
 	notificationService := notification_service.NewNotificationService(notificationRepository)
 	preferenceService := preference_service.NewPreferenceService(preferenceRepository)
 	congestionService := congestion_service.NewCongestionService(congestionRepository, time.Now, location, congestionK())

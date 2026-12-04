@@ -20,8 +20,10 @@ import (
 	"api-aprop/internal/models/language_model"
 	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/notification_repository"
 	"api-aprop/internal/repositories/user_repository"
+	"api-aprop/internal/services/xp_service"
 )
 
 var usernameRegex = regexp.MustCompile(`^[a-zA-Z0-9_]{3,30}$`)
@@ -37,20 +39,30 @@ type userService struct {
 	notificationRepo notification_repository.Repository
 	s3Client         s3_client.AvatarStorage
 	accountDeleter   firebase_client.AccountDeleter
+	xp               xp_service.Service
 }
 
-var _ Service = (*userService)(nil)
+// UserService is the concrete user service implementation exported so callers can chain optional dependencies.
+type UserService = userService
+
+var _ Service = (*UserService)(nil)
 
 // NewUserService creates the service. s3Client stores the avatars in a private bucket and signs their URLs (#247).
 // accountDeleter deletes the Firebase Auth account when a user deletes its account; it can be nil when the API
 // runs without Firebase (local development).
-func NewUserService(userRepo user_repository.Repository, notificationRepo notification_repository.Repository, s3Client s3_client.AvatarStorage, accountDeleter firebase_client.AccountDeleter) Service {
-	return &userService{
+func NewUserService(userRepo user_repository.Repository, notificationRepo notification_repository.Repository, s3Client s3_client.AvatarStorage, accountDeleter firebase_client.AccountDeleter) *UserService {
+	return &UserService{
 		userRepo:         userRepo,
 		notificationRepo: notificationRepo,
 		s3Client:         s3Client,
 		accountDeleter:   accountDeleter,
 	}
+}
+
+// WithXPService sets the service that resolves level, total XP and badges for a profile (Tasca #213).
+func (s *UserService) WithXPService(service xp_service.Service) *UserService {
+	s.xp = service
+	return s
 }
 
 // DeleteAccount erases the user and its data in a single transaction. The Firebase Auth account is
@@ -199,6 +211,8 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 		profilePic = "https://ui-avatars.com/api/?name=" + url.QueryEscape(displayName) + "&background=random"
 	}
 
+	summary := s.xpSummary(ctx, target.ID)
+
 	profile := user_model.UserProfile{
 		ID:                  target.ID,
 		FirebaseUID:         target.FirebaseUID,
@@ -208,8 +222,6 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 		Biography:           target.Biography,
 		DateRegistered:      target.DateRegistered,
 		AccountState:        target.AccountState,
-		Experience:          target.Experience,
-		Level:               target.Level,
 		Reliability:         target.Rating,
 		FriendsCount:        friendsCount,
 		PlansCount:          plansCount,
@@ -218,6 +230,7 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 		IsFriend:            isFriend,
 		PlansVisible:        plansVisible,
 	}
+	applyXP(&profile, summary)
 
 	if isSelf {
 		profile.Email = target.Email
@@ -227,6 +240,37 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 	}
 
 	return profile, nil
+}
+
+// xpSummary is the XP shown on a profile. With no gains (and when the XP service is not wired or fails) it is level 1 and 0 XP.
+func (s *userService) xpSummary(ctx context.Context, id pgtype.UUID) xp_model.Summary {
+	if s.xp == nil {
+		return xp_model.CalculateLevel(0, nil)
+	}
+	summary, err := s.xp.GetUserXP(ctx, id.String())
+	if err != nil {
+		// DP-053 (resolta): keep serving the profile with level 1 and 0 XP if the XP lookup fails.
+		slog.Warn("could not resolve user XP; falling back to level 1", "user", id.String(), "error", err)
+		return xp_model.CalculateLevel(0, nil)
+	}
+	return summary
+}
+
+func applyXP(profile *user_model.UserProfile, summary xp_model.Summary) {
+	level := summary.CurrentLevel.Number
+	if level < 1 {
+		level = 1
+	}
+	badges := summary.Badges
+	if badges == nil {
+		badges = []xp_model.Badge{}
+	}
+	profile.Experience = summary.TotalXP
+	profile.Level = level
+	profile.LevelName = summary.CurrentLevel.Name
+	profile.CurrentLevelExperience = summary.CurrentLevel.XPRequired
+	profile.NextLevelExperience = summary.NextLevelThreshold
+	profile.Badges = badges
 }
 
 func (s *userService) ListCreatedEvents(ctx context.Context, targetIdentifier string) ([]event_model.Event, error) {
