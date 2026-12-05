@@ -111,6 +111,17 @@ Traducció: `translate_client` (`POST {TRANSLATOR_URL}/translate`, `TRANSLATOR_A
 originals: si l'esdeveniment canvia, es torna a traduir). Sense `TRANSLATOR_URL`, o si el servei falla, es retorna el text original
 (i es registra el motiu); mai no falla la petició. Detalls i supòsits a DP-043.
 
+### Webapp d'administració (`admin_handler`, US #332)
+Endpoints de la webapp dels moderadors. Es registren amb `router.NewAdminGroup`: tot `/admin/*` passa pel middleware
+`RequireAdmin` (`internal/middleware/admin_middleware`) després del de Firebase. Només hi entren els usuaris amb el rol
+`Users.IsAdmin` i el compte `Active`: sense identitat `401`; sense el rol o amb el compte no actiu `403` (també a les rutes
+`/admin/*` que no existeixen). El rol no es pot donar per API: el designa algú de l'equip des de la BD (DP-055).
+La webapp crida l'API des d'un altre origen: cal afegir-lo a `CORS_ADMIN_ORIGINS` si `CORS_ALLOWED_ORIGINS` no és `*`.
+
+| Mètode i ruta | Handler | Descripció | Estat |
+|---|---|---|---|
+| `GET /admin/me` | `AdminHandler.Me` | Moderador autenticat: `200` amb `{id, username, name, email, profile-picture, account-state, is-admin}`; `401` sense identitat o usuari no registrat; `403` `admin role required` o `account is not active` | Implementat (Tasca #333, DP-055) |
+
 ### Integració amb Mobilicat (`congestion_handler`)
 Fora del router i del middleware de Firebase: s'autentica amb la capçalera `X-API-Key` (`MOBILICAT_API_KEY`).
 **Excepció:** claus JSON en **snake_case**, segons el contracte acordat amb Mobilicat (DP-032).

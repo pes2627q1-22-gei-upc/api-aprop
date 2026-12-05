@@ -10,12 +10,10 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 	_ "time/tzdata" // the runtime image has no time zone database
 
 	"github.com/joho/godotenv"
-	"github.com/rs/cors"
 
 	"api-aprop/internal/clients/firebase_client"
 	"api-aprop/internal/clients/gencat_client"
@@ -24,6 +22,7 @@ import (
 	"api-aprop/internal/clients/talaia_client"
 	"api-aprop/internal/clients/translate_client"
 	"api-aprop/internal/drivers/postgres_driver"
+	"api-aprop/internal/handlers/admin_handler"
 	"api-aprop/internal/handlers/assistant_handler"
 	"api-aprop/internal/handlers/auth_handler"
 	"api-aprop/internal/handlers/congestion_handler"
@@ -34,13 +33,15 @@ import (
 	"api-aprop/internal/handlers/preference_handler"
 	"api-aprop/internal/handlers/push_handler"
 	"api-aprop/internal/handlers/rating_handler"
-	"api-aprop/internal/handlers/requester"
 	"api-aprop/internal/handlers/signup_handler"
 	"api-aprop/internal/handlers/user_handler"
+	"api-aprop/internal/middleware/admin_middleware"
 	"api-aprop/internal/middleware/apikey_middleware"
 	"api-aprop/internal/middleware/auth_middleware"
+	"api-aprop/internal/middleware/cors_middleware"
 	postgres_repository "api-aprop/internal/repositories/postgres"
 	"api-aprop/internal/router"
+	"api-aprop/internal/services/admin_service"
 	"api-aprop/internal/services/assistant_service"
 	"api-aprop/internal/services/auth_service"
 	"api-aprop/internal/services/congestion_service"
@@ -78,6 +79,8 @@ const (
 	// CORS environment variable: comma separated origins that can call the API from a browser
 	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS" // optional, defaults to defaultCORSOrigins
 	defaultCORSOrigins    = "*"                    // any origin
+	// Origins of the admin webapp (US #332), added to the allowed ones. Only needed when CORS_ALLOWED_ORIGINS is not *
+	corsEnvAdminOrigins = "CORS_ADMIN_ORIGINS" // optional
 
 	// Mobilicat environment variables
 	mobilicatEnvAPIKey      = "MOBILICAT_API_KEY"      // optional: without it the congestion endpoint answers 503
@@ -255,16 +258,7 @@ func main() {
 	if corsOrigins == "" {
 		corsOrigins = defaultCORSOrigins
 	}
-	allowedOrigins := strings.Split(corsOrigins, ",")
-	for i, origin := range allowedOrigins {
-		allowedOrigins[i] = strings.TrimSpace(origin)
-	}
-	corsMiddleware := cors.New(cors.Options{
-		AllowedOrigins: allowedOrigins,
-		AllowedMethods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
-		AllowedHeaders: []string{"Authorization", "Content-Type", requester.UserIDHeader},
-		MaxAge:         600, // seconds the browser caches the preflight response
-	}).Handler
+	corsMiddleware := cors_middleware.New(cors_middleware.ParseOrigins(corsOrigins, os.Getenv(corsEnvAdminOrigins)))
 
 	var authMiddleware func(http.Handler) http.Handler
 	var accountDeleter firebase_client.AccountDeleter // nil without Firebase: accounts are only deleted from the database
@@ -298,6 +292,7 @@ func main() {
 	congestionRepository := postgres_repository.NewCongestionRepository(postgresDriver.Pool())
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
+	adminRepository := postgres_repository.NewAdminRepository(postgresDriver.Pool())
 
 	// Services
 	eventService := event_service.NewEventService(eventRepository, preferenceRepository, gencatClient, s3Client, talaiaClient).WithUserRepository(userRepository)
@@ -317,6 +312,7 @@ func main() {
 
 	translationService := translation_service.NewTranslationService(translationRepository, translateClient())
 	pushService := push_service.NewPushService(pushRepository, pushSender)
+	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 
 	// Handlers
 	eventHandler := event_handler.NewEventHandler(eventService, authService).WithTranslator(translationService)
@@ -331,6 +327,10 @@ func main() {
 	congestionHandler := congestion_handler.NewCongestionHandler(congestionService)
 	passwordResetHandler := password_reset_handler.NewPasswordResetHandler(passwordResetService)
 	pushHandler := push_handler.NewPushHandler(pushService, authService)
+	adminHandler := admin_handler.NewAdminHandler()
+	// Admin webapp (US #332): every /admin/* endpoint goes through RequireAdmin, after the auth middleware
+	requireAdmin := admin_middleware.NewRequireAdmin(authService, adminService)
+	adminGroup := router.NewAdminGroup(requireAdmin, adminHandler)
 
 	// Initial data
 	load := func() {
@@ -384,7 +384,7 @@ func main() {
 	mux.Handle(congestion_handler.EstimatePattern, apikey_middleware.New(mobilicatAPIKey)(http.HandlerFunc(congestionHandler.Estimate)))
 	// Public endpoint: whoever forgot the password has no Firebase token. The CORS preflight goes through the router
 	mux.Handle(password_reset_handler.ResetPattern, corsMiddleware(http.HandlerFunc(passwordResetHandler.Reset)))
-	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler))
+	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, adminGroup))
 
 	// Server: HTTP/1.1 and HTTP/2 without TLS (h2c)
 	protocols := new(http.Protocols)

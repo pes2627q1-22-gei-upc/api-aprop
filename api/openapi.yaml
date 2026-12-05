@@ -39,6 +39,11 @@ tags:
     description: Test d'interessos i preferències per categoria
   - name: assistant
     description: Xatbot que recomana esdeveniments del catàleg (Groq AI + servidor MCP)
+  - name: admin
+    description: |
+      Webapp d'administració (moderadors, US #332). Tots els endpoints `/admin/*` passen pel middleware
+      `RequireAdmin`: cal un usuari amb el rol `Users.IsAdmin` i el compte `Active`. Sense identitat → `401`;
+      sense el rol o amb el compte no actiu → `403` (també per a rutes `/admin/*` inexistents).
 
 paths:
   /auth/sync:
@@ -2303,6 +2308,28 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /admin/me:
+    get:
+      tags: [admin]
+      operationId: getAdminMe
+      summary: Moderador autenticat
+      description: |
+        La webapp d'administració la crida després d'iniciar sessió amb Firebase per saber si l'usuari és moderador.
+        `200` amb el moderador; `403` si no té el rol (la webapp mostra la pantalla d'accés denegat).
+      responses:
+        '200':
+          description: Moderador
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     firebaseAuth:
@@ -2449,6 +2476,19 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: internal server error
+    AdminForbidden:
+      description: L'usuari no té el rol de moderador o el seu compte no està actiu
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notAdmin:
+              value:
+                error: admin role required
+            notActive:
+              value:
+                error: account is not active
     InvalidEventId:
       description: Id d'esdeveniment invàlid
       content:
@@ -2648,6 +2688,29 @@ components:
               format: date-time
 
   schemas:
+    Admin:
+      type: object
+      description: Usuari amb el rol de moderador (`Users.IsAdmin`)
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        profile-picture:
+          type: string
+          description: URL signada (bucket privat) o URL externa; buit si no en té
+        account-state:
+          type: string
+          example: Active
+        is-admin:
+          type: boolean
+          example: true
+
     Error:
       type: object
       required: [error]

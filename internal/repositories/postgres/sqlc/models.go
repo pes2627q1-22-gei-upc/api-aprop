@@ -371,6 +371,7 @@ type User struct {
 	ID                   pgtype.UUID
 	Interesttestprompted bool
 	Activebadge          pgtype.Int4
+	Isadmin              bool
 }
 
 type Userlevel struct {
