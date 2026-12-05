@@ -47,7 +47,7 @@ func (s *SignUpService) SignUp(ctx context.Context, userID string, eventID int) 
 	if err != nil {
 		return signup_model.SignUp{}, err
 	}
-	if event.EndDate.Before(time.Now()) {
+	if (!event.Permanent.Valid || !event.Permanent.Bool) && event.EndDate.Before(time.Now()) {
 		return signup_model.SignUp{}, fmt.Errorf("sign up to event %d: %w", eventID, ErrEventExpired)
 	}
 

@@ -1,7 +1,7 @@
 -- name: SearchEvents :many
 -- Events matching the optional filters that overlap the [from_date, to_date] range.
 -- The category also matches the title and description; matching ignores accents (unaccent extension).
-SELECT e.* FROM Events e
+SELECT e.*, ue.creator, ue.datecreated, ue.state, oe.code FROM Events e left join unofficialevents ue on ue.id=e.id left join officialevents oe on oe.id=e.id
 WHERE (sqlc.narg(municipality)::text IS NULL OR unaccent(e.Municipality) ILIKE '%' || unaccent(sqlc.narg(municipality)::text) || '%')
 AND (
     sqlc.narg(category)::text IS NULL
@@ -37,5 +37,5 @@ ORDER BY (
 LIMIT sqlc.arg(max_results)::integer;
 
 -- name: ListEventsByIDs :many
-SELECT * FROM Events
-WHERE ID = ANY(sqlc.arg(ids)::integer[]);
+SELECT e.*, ue.creator, ue.datecreated, ue.state, oe.code FROM Events e left join unofficialevents ue on ue.id=e.id left join officialevents oe on oe.id=e.id
+WHERE e.ID = ANY(sqlc.arg(ids)::integer[]);

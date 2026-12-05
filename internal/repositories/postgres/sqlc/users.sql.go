@@ -416,7 +416,7 @@ const listUserCreatedEvents = `-- name: ListUserCreatedEvents :many
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, ue.creator, ue.datecreated, ue.state
+e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state
 FROM events e
 JOIN unofficialevents ue ON e.id = ue.id
 WHERE ue.creator = $1::uuid
@@ -452,6 +452,7 @@ type ListUserCreatedEventsRow struct {
 	Municipality pgtype.Text
 	Region       pgtype.Text
 	Address      pgtype.Text
+	Rating       pgtype.Float4
 	Creator      pgtype.UUID
 	Datecreated  pgtype.Timestamp
 	State        Unofficialeventstate
@@ -494,6 +495,7 @@ func (q *Queries) ListUserCreatedEvents(ctx context.Context, creator pgtype.UUID
 			&i.Municipality,
 			&i.Region,
 			&i.Address,
+			&i.Rating,
 			&i.Creator,
 			&i.Datecreated,
 			&i.State,

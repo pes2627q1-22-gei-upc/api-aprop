@@ -644,6 +644,8 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 		Creator:      r.Creator,
 		Datecreated:  r.Datecreated,
 		Category:     r.Category,
+		Rating:       r.Rating,
+		State:        r.State,
 	}
 }
 
@@ -954,6 +956,9 @@ func mapEventRowToModel(row sqlc.ListMapEventsRow, cats []string) event_model.Ma
 			Startdate:    row.Startdate,
 			Enddate:      row.Enddate,
 			State:        row.State,
+			Rating:       row.Rating,
+			Datecreated:  row.Datecreated,
+			Creator:      row.Creator,
 		}, cats),
 		IsOfficial: row.IsOfficial,
 		HasFriends: row.HasFriends,

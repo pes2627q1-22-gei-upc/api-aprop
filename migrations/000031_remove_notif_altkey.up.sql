@@ -1,0 +1,1 @@
+alter table notifications drop constraint if exists alt_key;

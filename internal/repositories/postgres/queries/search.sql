@@ -3,7 +3,7 @@ SELECT evlst.*, c.name as category FROM (
     SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
     e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
     e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, oe.code, ue.creator, ue.datecreated,
+    e.region, e.address, e.rating, oe.code, ue.creator, ue.state, ue.datecreated,
     (
         CASE WHEN e.title ILIKE '%' || sqlc.arg(query)::text || '%' THEN 10 ELSE 0 END +
         CASE WHEN e.place ILIKE '%' || sqlc.arg(query)::text || '%' THEN 6 ELSE 0 END +
