@@ -340,6 +340,12 @@ func main() {
 		if err := eventService.LoadAstronomicalEvents(context.Background()); err != nil {
 			log.Printf("could not load astronomical events: %v", err)
 		}
+
+		ids, err := notificationService.CreateRatingReminders()
+		if err != nil {
+			log.Printf("could not load rating reminders: %v", err)
+		}
+		log.Printf("loaded %d rating reminders", len(ids))
 	}
 
 	go load()

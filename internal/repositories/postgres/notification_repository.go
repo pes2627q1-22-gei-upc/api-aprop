@@ -21,7 +21,7 @@ type NotificationRepository struct {
 
 var _ notification_repository.Repository = (*NotificationRepository)(nil)
 
-const NumNotificationTypes int = 4
+const NumNotificationTypes int = 5
 
 func (r *NotificationRepository) loadNotificationTypes() error {
 	rows, err := r.queries.GetNotificationTypes(context.Background())
@@ -181,6 +181,15 @@ func (r *NotificationRepository) CreateReminders() ([]int32, error) {
 	ids, err := r.queries.CreateReminders(context.Background())
 	if err != nil {
 		return []int32{}, fmt.Errorf("create reminders: %w", err)
+	}
+
+	return ids, nil
+}
+
+func (r *NotificationRepository) CreateRatingReminders() ([]int32, error) {
+	ids, err := r.queries.CreateRatingReminders(context.Background())
+	if err != nil {
+		return []int32{}, fmt.Errorf("create rating reminders: %w", err)
 	}
 
 	return ids, nil
