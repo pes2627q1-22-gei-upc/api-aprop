@@ -23,7 +23,7 @@ func TestMeReturnsTheModerator(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/admin/me", nil)
 	req = req.WithContext(admin_middleware.ContextWithAdmin(req.Context(), admin))
 
-	rec := serve(NewAdminHandler(), req)
+	rec := serve(NewAdminHandler(nil), req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -37,7 +37,7 @@ func TestMeReturnsTheModerator(t *testing.T) {
 }
 
 func TestMeWithoutRequireAdminIsForbidden(t *testing.T) {
-	rec := serve(NewAdminHandler(), httptest.NewRequest(http.MethodGet, "/admin/me", nil))
+	rec := serve(NewAdminHandler(nil), httptest.NewRequest(http.MethodGet, "/admin/me", nil))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rec.Code)
 	}

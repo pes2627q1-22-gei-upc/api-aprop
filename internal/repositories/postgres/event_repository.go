@@ -143,12 +143,26 @@ func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, offi
 }
 
 // Update replaces the event fields and its categories in a single transaction.
-// The official/unofficial row is not changed: its creator and creation date stay the same.
+// The official/unofficial row is not changed: its creator and creation date stay the same. An unofficial event that a
+// moderator approved goes back to the review backlog if its title, description or image change (US #335).
 func (r *EventRepository) Update(id int, e event_model.Event, official bool) (event_model.Event, error) {
 	ctx := context.Background()
 	var row sqlc.Event
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := r.queries.WithTx(tx)
+		if !official {
+			// Before the update, to compare with the stored values
+			if err := q.ResetUnofficialEventReview(ctx, sqlc.ResetUnofficialEventReviewParams{
+				ID:               int32(id),
+				Title:            pgtype.Text{String: e.Title, Valid: true},
+				CheckDescription: true,
+				Description:      toText(e.Description),
+				CheckImages:      true,
+				Images:           toText(e.Images),
+			}); err != nil {
+				return fmt.Errorf("reset review of event %d: %w", id, err)
+			}
+		}
 		var err error
 		row, err = updateEvent(ctx, q, id, e)
 		if err != nil {
@@ -331,10 +345,19 @@ func deleteEventTx(ctx context.Context, q *sqlc.Queries, eventID int32) (int64, 
 	return deleted, nil
 }
 
+// UpdateImage replaces the image of the event. An approved unofficial event goes back to the review backlog (US #335).
 func (r *EventRepository) UpdateImage(ctx context.Context, id int, imageURL string) error {
-	return r.queries.UpdateEventImage(ctx, sqlc.UpdateEventImageParams{
-		ID:     int32(id),
-		Images: toText(imageURL),
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		if err := q.ResetUnofficialEventReview(ctx, sqlc.ResetUnofficialEventReviewParams{
+			ID: int32(id), CheckImages: true, Images: toText(imageURL),
+		}); err != nil {
+			return fmt.Errorf("reset review of event %d: %w", id, err)
+		}
+		return q.UpdateEventImage(ctx, sqlc.UpdateEventImageParams{
+			ID:     int32(id),
+			Images: toText(imageURL),
+		})
 	})
 }
 

@@ -8,18 +8,25 @@ import (
 	"api-aprop/internal/handlers/response"
 	"api-aprop/internal/middleware/admin_middleware"
 	"api-aprop/internal/models/admin_model"
+	"api-aprop/internal/services/moderation_service"
 )
 
-// AdminHandler serves the session of the moderators (US #332).
-type AdminHandler struct{}
+// AdminHandler serves the session of the moderators (US #332) and the moderation of the unofficial events (US #335, #43).
+type AdminHandler struct {
+	moderation moderation_service.Service
+}
 
-func NewAdminHandler() *AdminHandler {
-	return &AdminHandler{}
+func NewAdminHandler(moderation moderation_service.Service) *AdminHandler {
+	return &AdminHandler{moderation: moderation}
 }
 
 // RegisterRoutes registers the endpoints of the moderators. Use it through router.NewAdminGroup.
 func (h *AdminHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/me", h.Me)
+	mux.HandleFunc("GET /admin/events/unofficial", h.ListUnofficialEvents)
+	mux.HandleFunc("GET /admin/events/{id}", h.GetUnofficialEvent)
+	mux.HandleFunc("POST /admin/events/{id}/approve", h.ApproveEvent)
+	mux.HandleFunc("POST /admin/events/{id}/withdraw", h.WithdrawEvent)
 }
 
 // Me handles GET /admin/me: the webapp calls it after signing in with Firebase to know whether the user is a moderator.

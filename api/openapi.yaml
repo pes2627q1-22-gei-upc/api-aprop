@@ -2530,6 +2530,196 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /admin/events/unofficial:
+    get:
+      tags: [admin]
+      operationId: listUnofficialEventsForReview
+      summary: Backlog d'esdeveniments no oficials (moderadors)
+      description: |
+        Esdeveniments `NoOficial` segons el seu estat de revisió. Per defecte només els pendents (`Pending`), del més
+        antic al més recent; la resta de llistes, del més recent al més antic. `pending-count` és la mida de tot el backlog.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Pending, Approved, Withdrawn, all]
+            default: Pending
+          description: Sense distingir majúscules
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+          description: Cerca al títol o al nom d'usuari o correu del creador
+        - name: pageNum
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Pàgina del backlog
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEventPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: getUnofficialEventForReview
+      summary: Fitxa de moderació d'un esdeveniment no oficial
+      description: L'esdeveniment amb el creador, l'estat de revisió i totes les denúncies sobre ell.
+      responses:
+        '200':
+          description: Fitxa de moderació
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ModerationEvent'
+                  - type: object
+                    properties:
+                      reports:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: approveUnofficialEvent
+      summary: Aprova (marca com a revisat) un esdeveniment no oficial
+      description: |
+        `review-status` passa a `Approved` amb `reviewed-by` i `reviewed-at`, i surt del backlog. Si el creador en canvia
+        després el títol, la descripció o la imatge, torna a `Pending`. R14: un moderador no aprova els seus esdeveniments.
+      responses:
+        '200':
+          description: Esdeveniment aprovat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o l'esdeveniment és seu (`moderators cannot review their own events`, R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: L'esdeveniment ja està retirat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: withdrawUnofficialEvent
+      summary: Retira un esdeveniment no oficial (moderació proactiva)
+      description: |
+        En una transacció: crea una DenúnciaEsdeveniment d'ofici ja `Accepted` amb el motiu (R7, R15), accepta les
+        denúncies pendents sobre l'esdeveniment, el passa a `Withdrawn` (`state` i `review-status`) i notifica els
+        inscrits (tipus `Cancelacio`, «<títol> s'ha retirat.») i el creador (amb el motiu). Es pot retirar un esdeveniment
+        actiu o cancel·lat. R14: un moderador no retira els seus esdeveniments. Oficials i externs: `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '200':
+          description: Esdeveniment retirat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    $ref: '#/components/schemas/ModerationEvent'
+                  report-id:
+                    type: integer
+                    description: Denúncia d'ofici que justifica la retirada
+                  accepted-reports:
+                    type: integer
+                    description: Denúncies pendents que s'han acceptat
+                  notified-users:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o l'esdeveniment és seu (R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: L'esdeveniment ja està retirat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     firebaseAuth:
@@ -2689,6 +2879,14 @@ components:
             notActive:
               value:
                 error: account is not active
+    NotModerable:
+      description: L'esdeveniment és oficial o extern (no es pot moderar ni retirar, R7)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: official and external events cannot be moderated
     InvalidEventId:
       description: Id d'esdeveniment invàlid
       content:
@@ -2888,6 +3086,82 @@ components:
               format: date-time
 
   schemas:
+    ModerationEvent:
+      type: object
+      description: Esdeveniment no oficial vist pels moderadors
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        images:
+          type: string
+        place:
+          type: string
+        municipality:
+          type: string
+        address:
+          type: string
+        start-date:
+          type: string
+          format: date-time
+        end-date:
+          type: string
+          format: date-time
+          nullable: true
+        date-created:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [Active, Cancelled, Withdrawn]
+        review-status:
+          type: string
+          enum: [Pending, Approved, Withdrawn]
+        reviewed-by:
+          $ref: '#/components/schemas/UserSummaryRef'
+        reviewed-at:
+          type: string
+          format: date-time
+          nullable: true
+        creator:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            username:
+              type: string
+            name:
+              type: string
+            profile-picture:
+              type: string
+            email:
+              type: string
+            account-state:
+              type: string
+        pending-reports:
+          type: integer
+
+    ModerationEventPage:
+      type: object
+      properties:
+        total:
+          type: integer
+        pending-count:
+          type: integer
+          description: Esdeveniments pendents de revisió (tot el backlog)
+        page-num:
+          type: integer
+        page-size:
+          type: integer
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModerationEvent'
+
     UserSummaryRef:
       type: object
       nullable: true

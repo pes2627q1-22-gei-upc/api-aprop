@@ -48,6 +48,7 @@ import (
 	"api-aprop/internal/services/congestion_service"
 	"api-aprop/internal/services/event_service"
 	"api-aprop/internal/services/message_service"
+	"api-aprop/internal/services/moderation_service"
 	"api-aprop/internal/services/notification_service"
 	"api-aprop/internal/services/password_reset_service"
 	"api-aprop/internal/services/preference_service"
@@ -296,6 +297,7 @@ func main() {
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
 	adminRepository := postgres_repository.NewAdminRepository(postgresDriver.Pool())
 	reportRepository := postgres_repository.NewReportRepository(postgresDriver.Pool())
+	moderationRepository := postgres_repository.NewModerationRepository(postgresDriver.Pool())
 
 	// Services
 	eventService := event_service.NewEventService(eventRepository, preferenceRepository, gencatClient, s3Client, talaiaClient).WithUserRepository(userRepository)
@@ -317,6 +319,7 @@ func main() {
 	pushService := push_service.NewPushService(pushRepository, pushSender)
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
+	moderationService := moderation_service.NewModerationService(moderationRepository, reportService).WithAvatarSigner(s3Client)
 
 	// Handlers
 	eventHandler := event_handler.NewEventHandler(eventService, authService).WithTranslator(translationService)
@@ -331,7 +334,7 @@ func main() {
 	congestionHandler := congestion_handler.NewCongestionHandler(congestionService)
 	passwordResetHandler := password_reset_handler.NewPasswordResetHandler(passwordResetService)
 	pushHandler := push_handler.NewPushHandler(pushService, authService)
-	adminHandler := admin_handler.NewAdminHandler()
+	adminHandler := admin_handler.NewAdminHandler(moderationService)
 	reportHandler := report_handler.NewReportHandler(reportService, authService)
 	// Admin webapp (US #332): every /admin/* endpoint goes through RequireAdmin, after the auth middleware
 	requireAdmin := admin_middleware.NewRequireAdmin(authService, adminService)

@@ -707,6 +707,23 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + frontend (pantalles de denunciar) + webapp
 - **Resolució:**
 
+### DP-057 · Revisió i retirada d'esdeveniments no oficials des de la webapp (#336, #176)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/unofficial-review-336-176` (Taiga #336 i #176, US #335 i #43)
+- **Context:** migració `000035_unofficial_event_review`, `moderation_service`, `moderation_repository`, `admin_handler/events.go`, `queries/moderation.sql`, `EventRepository.Update`/`UpdateImage`.
+- **Dubte / supòsits:**
+  1. **Estat de revisió** separat de l'estat del `NoOficial`: `UnofficialEvents.ReviewStatus` `Pending`/`Approved`/`Withdrawn` (`Varchar` amb `CHECK`), `ReviewedBy` i `ReviewedAt`. Retirar posa `Withdrawn` a `State` i a `ReviewStatus` alhora. Els esdeveniments existents comencen `Pending` (cap no s'havia revisat), excepte els ja retirats.
+  2. **Tornar a `Pending`:** només si un esdeveniment `Approved` canvia de títol, descripció o imatge (també amb `POST /events/{id}/image`), comparant amb el valor desat dins la mateixa transacció. Canviar dates, lloc o categories no el torna al backlog.
+  3. **Retirada d'ofici:** crea una denúncia `Event` `Accepted` amb `ExOfficio`, `Reporter` = moderador i `Resolution` «Esdeveniment retirat: <motiu>»; a més **accepta totes les denúncies pendents** sobre l'esdeveniment amb el mateix moderador. Es pot retirar un esdeveniment `Active` o `Cancelled`; ja `Withdrawn` → `409`.
+  4. **Notificacions:** els inscrits (excepte el creador) reben una notificació de tipus `Cancelacio` («<títol> s'ha retirat.»), filtrada per `AllowedNotifications` com la cancel·lació. El creador rep sempre un avís amb el motiu (és un avís de moderació), també de tipus `Cancelacio`, per no afegir un tipus nou (`NumNotificationTypes`).
+  5. **Codis:** R14 (esdeveniment propi del moderador) → `403`; oficial o extern → `422`; inexistent → `404`. Aprovar un esdeveniment ja aprovat el torna a aprovar (actualitza revisor i data).
+  6. **Regles dins la transacció:** el repositori bloqueja la fila (`FOR UPDATE`) i el servei hi aplica R14/R7 amb un *callback*, per evitar curses entre dos moderadors.
+  7. **Paginació i ordre:** `pageNum`/`pageSize` (20, màx. 50); el backlog `Pending` va del més antic al més recent (FIFO), les altres llistes del més recent al més antic.
+- **Opcions:** —
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-057)` a la migració 000035 i a `moderation_service.go`).
+- **Qui decideix:** backend + webapp (Tasques web de #335 i #43) + PO
+- **Resolució:**
+
 ## Resoltes
 
 (cap)
