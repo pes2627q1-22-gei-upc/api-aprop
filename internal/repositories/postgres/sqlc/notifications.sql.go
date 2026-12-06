@@ -128,6 +128,39 @@ func (q *Queries) CreateRatingReminders(ctx context.Context) ([]int32, error) {
 	return items, nil
 }
 
+const createRecommendationNotifications = `-- name: CreateRecommendationNotifications :many
+WITH nottype AS (SELECT id from notificationtypes where name='Recomanacio')
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT u.id, now(), nt.id, e.id, CONCAT(e.title, ' et pot interessar, fes-li una ullada!')
+FROM nottype nt cross join users u join settings st on u.settings=st.id join allowednotifications an on an.settings=st.id and an.notificationtype=nt.id -- Only users with recommendations allowed
+join events e on e.permanent or (e.enddate > now() and ((e.startdate > now() and e.startdate - st.notificationbefore < now()) or e.enddate - st.notificationbefore < now()))    -- Only active events, either permanent or ending/starting soon
+join eventcategories ec on ec.event=e.id join userpreferences up on up.userid=u.id and up.category=ec.category  -- Get categories and weights
+WHERE not exists(select notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+GROUP BY u.id, e.id, nt.id
+HAVING PRODUCT(up.weight) > ($1::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with highest weight
+RETURNING id
+`
+
+func (q *Queries) CreateRecommendationNotifications(ctx context.Context, thresh float32) ([]int32, error) {
+	rows, err := q.db.Query(ctx, createRecommendationNotifications, thresh)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createReminders = `-- name: CreateReminders :many
 WITH nottype AS (SELECT id from notificationtypes where name='Recordatori')
 INSERT INTO notifications (userid, notificationdate, type, event, text)

@@ -79,6 +79,7 @@ func (s *fakeNotificationService) GetNotificationTypes() ([]notification_model.N
 	}, s.getNotificationTypesError
 }
 func (s *fakeNotificationService) CreateReminders() ([]int32, error)       { return []int32{}, nil }
+func (s *fakeNotificationService) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
 func (s *fakeNotificationService) CreateRatingReminders() ([]int32, error) { return []int32{}, nil }
 
 func newMux(s notification_service.Service) *http.ServeMux {

@@ -52,6 +52,18 @@ where n.id is null and exists(select * from allowednotifications where settings=
 and su.attendance and ((not exists(select * from eventratings er where er.event=e.id and er.userid=su.userid))
 or (exists(select * from unofficialevents ue where ue.id=e.id) and not exists(select * from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id;
 
+-- name: CreateRecommendationNotifications :many
+WITH nottype AS (SELECT id from notificationtypes where name='Recomanacio')
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT u.id, now(), nt.id, e.id, CONCAT(e.title, ' et pot interessar, fes-li una ullada!')
+FROM nottype nt cross join users u join settings st on u.settings=st.id join allowednotifications an on an.settings=st.id and an.notificationtype=nt.id -- Only users with recommendations allowed
+join events e on e.permanent or (e.enddate > now() and ((e.startdate > now() and e.startdate - st.notificationbefore < now()) or e.enddate - st.notificationbefore < now()))    -- Only active events, either permanent or ending/starting soon
+join eventcategories ec on ec.event=e.id join userpreferences up on up.userid=u.id and up.category=ec.category  -- Get categories and weights
+WHERE not exists(select * from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+GROUP BY u.id, e.id, nt.id
+HAVING PRODUCT(up.weight) > (sqlc.arg(thresh)::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with highest weight
+RETURNING id;
+
 -- name: CreateFriendSignupNotifications :many
 WITH nottype AS (SELECT id from notificationtypes where name='Social')
 INSERT INTO notifications (userid, notificationdate, type, event, friend, text)

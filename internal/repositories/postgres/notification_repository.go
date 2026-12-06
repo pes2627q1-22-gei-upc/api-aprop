@@ -22,6 +22,7 @@ type NotificationRepository struct {
 var _ notification_repository.Repository = (*NotificationRepository)(nil)
 
 const NumNotificationTypes int = 5
+const recommendation_threshold = 1.3 // In order for an event to be recommended, its combined weight must be 1.3x the average weight in the user's preferences
 
 func (r *NotificationRepository) loadNotificationTypes() error {
 	rows, err := r.queries.GetNotificationTypes(context.Background())
@@ -190,6 +191,15 @@ func (r *NotificationRepository) CreateRatingReminders() ([]int32, error) {
 	ids, err := r.queries.CreateRatingReminders(context.Background())
 	if err != nil {
 		return []int32{}, fmt.Errorf("create rating reminders: %w", err)
+	}
+
+	return ids, nil
+}
+
+func (r *NotificationRepository) CreateRecommendations() ([]int32, error) {
+	ids, err := r.queries.CreateRecommendationNotifications(context.Background(), recommendation_threshold)
+	if err != nil {
+		return []int32{}, fmt.Errorf("create recommendation notifications: %w", err)
 	}
 
 	return ids, nil

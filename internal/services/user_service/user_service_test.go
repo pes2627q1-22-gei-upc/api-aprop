@@ -287,6 +287,7 @@ func (m *mockNotificationRepo) GetNotificationTypes() ([]notification_model.Noti
 }
 func (m *mockNotificationRepo) CreateReminders() ([]int32, error)       { return []int32{}, nil }
 func (m *mockNotificationRepo) CreateRatingReminders() ([]int32, error) { return []int32{}, nil }
+func (m *mockNotificationRepo) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
 func (f *mockNotificationRepo) CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error) {
 	return []int32{}, nil
 }

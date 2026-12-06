@@ -1,0 +1,1 @@
+DROP AGGREGATE if exists product(real);
