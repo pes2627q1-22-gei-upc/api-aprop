@@ -163,6 +163,35 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 	return events, nil
 }
 
+func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return nil, err
+	}
+	params := sqlc.ListUserAttendedEventsParams{UserID: uid}
+	if dateRange.From != nil {
+		params.FromDate = pgtype.Timestamptz{
+			Time:  *dateRange.From,
+			Valid: true,
+		}
+	}
+	if dateRange.To != nil {
+		params.ToDate = pgtype.Timestamptz{
+			Time:  *dateRange.To,
+			Valid: true,
+		}
+	}
+	rows, err := r.queries.ListUserAttendedEvents(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list events of user %s: %w", userID, err)
+	}
+	events := make([]event_model.Event, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, signedUpEventToModel(sqlc.ListUserSignedUpEventsRow(row)))
+	}
+	return events, nil
+}
+
 // signedUpEventToModel reuses toModel so both queries map events the same way.
 func signedUpEventToModel(row sqlc.ListUserSignedUpEventsRow) event_model.Event {
 	return toModelExtended(sqlc.GetEventRow{

@@ -46,7 +46,8 @@ func (h *SignUpHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /events/{id}/signup/attendance", h.SetAttendance)
 
 	// User events calendar
-	mux.HandleFunc("GET /users/{userId}/events", h.ListUserEvents)
+	mux.HandleFunc("GET /users/{userId}/signups", h.ListUserEvents)
+	mux.HandleFunc("GET /users/{userId}/attended", h.ListUserAttendedEvents)
 }
 
 // SignUp handles POST /events/{id}/signup and POST /events/{id}/enroll
@@ -147,7 +148,7 @@ func (h *SignUpHandler) GetEnrollmentStatus(w http.ResponseWriter, r *http.Reque
 	response.WriteJSON(w, http.StatusOK, status)
 }
 
-// ListUserEvents handles GET /users/{userId}/events?from=YYYY-MM-DD&to=YYYY-MM-DD
+// ListUserEvents handles GET /users/{userId}/signups?from=YYYY-MM-DD&to=YYYY-MM-DD
 // TODO(DP-011): there is no authorization check that the caller is the requested user.
 func (h *SignUpHandler) ListUserEvents(w http.ResponseWriter, r *http.Request) {
 	lang, ok := language.Resolve(w, r, h.translator, h.resolver)
@@ -164,6 +165,31 @@ func (h *SignUpHandler) ListUserEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	events, err := h.signUpService.ListUserEvents(r.Context(), r.PathValue("userId"), signup_model.DateRange{From: from, To: to})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	if h.translator != nil {
+		events = h.translator.TranslateEvents(r.Context(), lang, events)
+	}
+	response.WriteJSON(w, http.StatusOK, events)
+}
+
+func (h *SignUpHandler) ListUserAttendedEvents(w http.ResponseWriter, r *http.Request) {
+	lang, ok := language.Resolve(w, r, h.translator, h.resolver)
+	if !ok {
+		return
+	}
+	from, ok := parseDateParam(w, r, "from")
+	if !ok {
+		return
+	}
+	to, ok := parseDateParam(w, r, "to")
+	if !ok {
+		return
+	}
+
+	events, err := h.signUpService.ListUserAttendedEvents(r.Context(), r.PathValue("userId"), signup_model.DateRange{From: from, To: to})
 	if err != nil {
 		writeServiceError(w, err)
 		return

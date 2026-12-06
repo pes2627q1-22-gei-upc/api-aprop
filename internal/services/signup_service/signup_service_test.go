@@ -174,6 +174,9 @@ func (f *fakeRepository) ListUserEvents(_ context.Context, userID string, dateRa
 	f.gotRange = dateRange
 	return f.events, f.listErr
 }
+func (f *fakeRepository) ListUserAttendedEvents(_ context.Context, userID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	return []event_model.Event{}, nil
+}
 
 func date(s string) *time.Time {
 	t, err := time.Parse("2006-01-02", s)
