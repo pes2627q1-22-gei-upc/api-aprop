@@ -333,6 +333,21 @@ type Preferencetestprogress struct {
 	Updatedat pgtype.Timestamp
 }
 
+type Report struct {
+	ID            int32
+	Type          string
+	Reporter      pgtype.UUID
+	Reporteduser  pgtype.UUID
+	Reportedevent pgtype.Int4
+	Reason        string
+	State         string
+	Datecreated   pgtype.Timestamp
+	Resolvedby    pgtype.UUID
+	Dateresolved  pgtype.Timestamp
+	Resolution    pgtype.Text
+	Exofficio     bool
+}
+
 type Setting struct {
 	ID                 int32
 	Showplans          bool

@@ -689,6 +689,24 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + equip de la webapp (Tasca #334)
 - **Resolució:**
 
+### DP-056 · Denúncies: taula `Reports`, codis i límits (#173, #177)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/reports-173-177` (Taiga #173 i #177, US #41 i #44)
+- **Context:** migració `000034_reports`, `report_service`, `report_handler`, `queries/reports.sql`.
+- **Dubte / supòsits:**
+  1. **Una sola taula** `Reports` amb `Type` (`User`/`Event`) i dues FK excloents (`ReportedUser`, `ReportedEvent` → `UnofficialEvents`) en lloc de dues taules: la llista de la webapp les barreja i les dues comparteixen estat i resolució.
+  2. **Valors:** `State` `Pending`/`Accepted`/`Rejected` (el model de domini deixava `Rebutjada` per confirmar) i `Type` `User`/`Event`, en anglès com `UnofficialEventState`. Són `Varchar` amb `CHECK` (no `ENUM`) per evitar els blocs `DO $$` que sqlc no llegeix.
+  3. **Moderador:** columna `ResolvedBy` (UUID d'un usuari amb `IsAdmin`, DP-055) i text lliure `Resolution`. `ExOfficio` marca les denúncies d'ofici (ja `Accepted`) de la moderació proactiva (#176, #339).
+  4. **R15** amb `CHECK`: `DateResolved` existeix ⇔ `State ≠ Pending` i `DateResolved ≥ DateCreated`. `ResolvedBy` **no** és obligatori a la BD perquè passa a `NULL` si el moderador esborra el compte (RGPD); el backend sempre el desa en resoldre.
+  5. **RGPD:** les denúncies s'esborren amb l'usuari o l'esdeveniment denunciat (`ON DELETE CASCADE`); el denunciant i el moderador passen a `NULL`.
+  6. **Codis:** R14 (autodenúncia o esdeveniment propi) → `400`, com R2 al bloqueig; esdeveniment oficial/extern/retirat → `422`; denúncia pendent repetida del mateix denunciant → `409` (índexs únics parcials). Es poden denunciar esdeveniments cancel·lats i usuaris desactivats.
+  7. **Límits:** motiu obligatori de com a molt 1000 caràcters; paginació `pageNum`/`pageSize` (20 per defecte, màx. 50) com `GET /users?q=`.
+  8. **Filtre `user-id`** de `GET /admin/reports`: inclou les denúncies contra l'usuari i les dels esdeveniments que ha creat (historial de la fitxa d'usuari, US #338).
+- **Opcions:** —
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-056)` a la migració 000034 i a `report_service.go`).
+- **Qui decideix:** backend + frontend (pantalles de denunciar) + webapp
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

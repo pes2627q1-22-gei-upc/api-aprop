@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"api-aprop/internal/drivers/postgres_driver"
+	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/repositories/postgres/sqlc"
 	"api-aprop/migrations"
 )
@@ -70,4 +71,25 @@ func createTestUser(t *testing.T, pool *pgxpool.Pool, username string) pgtype.UU
 		t.Fatalf("create user %s: %v", username, err)
 	}
 	return user.ID
+}
+
+// createTestEvent stores an event created by creator (unofficial) or an official one when creator is not valid.
+func createTestEvent(t *testing.T, pool *pgxpool.Pool, title string, creator pgtype.UUID) int {
+	t.Helper()
+	e := event_model.Event{
+		Title:       title,
+		Description: "Descripció de " + title,
+		StartDate:   time.Now().AddDate(0, 0, 7),
+		Creator:     creator,
+		DateCreated: time.Now(),
+	}
+	official := !creator.Valid
+	if official {
+		e.Code = time.Now().UnixNano()
+	}
+	created, err := NewEventRepository(pool).Create(e, official, nil)
+	if err != nil {
+		t.Fatalf("create event %s: %v", title, err)
+	}
+	return created.ID
 }

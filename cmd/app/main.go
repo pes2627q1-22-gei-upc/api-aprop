@@ -33,6 +33,7 @@ import (
 	"api-aprop/internal/handlers/preference_handler"
 	"api-aprop/internal/handlers/push_handler"
 	"api-aprop/internal/handlers/rating_handler"
+	"api-aprop/internal/handlers/report_handler"
 	"api-aprop/internal/handlers/signup_handler"
 	"api-aprop/internal/handlers/user_handler"
 	"api-aprop/internal/middleware/admin_middleware"
@@ -52,6 +53,7 @@ import (
 	"api-aprop/internal/services/preference_service"
 	"api-aprop/internal/services/push_service"
 	"api-aprop/internal/services/rating_service"
+	"api-aprop/internal/services/report_service"
 	"api-aprop/internal/services/signup_service"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
@@ -293,6 +295,7 @@ func main() {
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
 	adminRepository := postgres_repository.NewAdminRepository(postgresDriver.Pool())
+	reportRepository := postgres_repository.NewReportRepository(postgresDriver.Pool())
 
 	// Services
 	eventService := event_service.NewEventService(eventRepository, preferenceRepository, gencatClient, s3Client, talaiaClient).WithUserRepository(userRepository)
@@ -313,6 +316,7 @@ func main() {
 	translationService := translation_service.NewTranslationService(translationRepository, translateClient())
 	pushService := push_service.NewPushService(pushRepository, pushSender)
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
+	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
 
 	// Handlers
 	eventHandler := event_handler.NewEventHandler(eventService, authService).WithTranslator(translationService)
@@ -328,9 +332,10 @@ func main() {
 	passwordResetHandler := password_reset_handler.NewPasswordResetHandler(passwordResetService)
 	pushHandler := push_handler.NewPushHandler(pushService, authService)
 	adminHandler := admin_handler.NewAdminHandler()
+	reportHandler := report_handler.NewReportHandler(reportService, authService)
 	// Admin webapp (US #332): every /admin/* endpoint goes through RequireAdmin, after the auth middleware
 	requireAdmin := admin_middleware.NewRequireAdmin(authService, adminService)
-	adminGroup := router.NewAdminGroup(requireAdmin, adminHandler)
+	adminGroup := router.NewAdminGroup(requireAdmin, adminHandler, reportHandler.AdminRoutes())
 
 	// Initial data
 	load := func() {
@@ -384,7 +389,7 @@ func main() {
 	mux.Handle(congestion_handler.EstimatePattern, apikey_middleware.New(mobilicatAPIKey)(http.HandlerFunc(congestionHandler.Estimate)))
 	// Public endpoint: whoever forgot the password has no Firebase token. The CORS preflight goes through the router
 	mux.Handle(password_reset_handler.ResetPattern, corsMiddleware(http.HandlerFunc(passwordResetHandler.Reset)))
-	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, adminGroup))
+	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, reportHandler, adminGroup))
 
 	// Server: HTTP/1.1 and HTTP/2 without TLS (h2c)
 	protocols := new(http.Protocols)
