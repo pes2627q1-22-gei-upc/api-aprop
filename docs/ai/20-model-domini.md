@@ -45,6 +45,7 @@
 | Usuari.estatCompte | Desactivat, … | `TODO(confirmar)` valor actiu |
 | NoOficial.estat | `Active` (actiu), `Withdrawn` (Retirat), `Cancelled` (cancel·lat pel creador) | Columna `UnofficialEvents.State` (migracions 000018 i 000020). `Cancelled` el posa `POST /events/{id}/cancel` (DP-041); `Withdrawn`, un moderador (`POST /admin/events/{id}/withdraw`, DP-057) |
 | NoOficial (revisió) | `Pending`, `Approved`, `Withdrawn` | Columna `UnofficialEvents.ReviewStatus` amb `ReviewedBy`/`ReviewedAt` (migració 000035, DP-057). No és un atribut de l'UML: suport a la webapp d'administració |
+| NoOficial (alertes) | Text: `TextWarning`, `TextWarningReason`, `TextRiskScore` (0–1), `TextCheckedAt`. Imatge: `ImageScanned`, `ImageWarning`, `ImageWarningLabel` (`Porn`, `Hentai`, `Sexy`, `Neutral`, `Drawing`), `ImageRiskScore` (0–1), `ImageScannedAt`/`ImageScannedBy` | Columnes de `UnofficialEvents` (migració 000036, DP-058). El text el comprova el backend en crear o editar; la imatge l'analitza la webapp amb nsfwjs. Una alerta no bloqueja l'esdeveniment: només el prioritza per als moderadors |
 | Denúncia.estat | `Pending` (Pendent), `Accepted` (Acceptada), `Rejected` (Rebutjada) | Columna `Reports.State` (migració 000034, DP-056) |
 | NotificacióEsdeveniment.tipus | Recordatori, Cancel·lació, RecordatoriValorar, Recomanació, InscripcióAmic | noms exactes al diagrama. A `NotificationTypes` hi ha `Social`, `Recomanacio`, `Recordatori` i `Cancelacio` (migració 000020) |
 | MissatgeXatbot.emissor | Usuari, Xatbot | |

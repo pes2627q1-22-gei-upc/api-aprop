@@ -12,8 +12,10 @@ import (
 	"api-aprop/internal/services/moderation_service"
 )
 
-// ListUnofficialEvents handles GET /admin/events/unofficial?status=&q=&pageNum=&pageSize=: the backlog of unofficial
-// events (US #335). status is Pending (default), Approved, Withdrawn or all.
+// ListUnofficialEvents handles GET /admin/events/unofficial?status=&q=&flagged=&image-scanned=&pageNum=&pageSize=: the
+// backlog of unofficial events (US #335). status is Pending (default), Approved, Withdrawn or all. flagged=true keeps the
+// events with a text or image alert, highest risk first (priority list, US #306 and #307); image-scanned=false keeps the
+// events whose image the webapp still has to analyse.
 func (h *AdminHandler) ListUnofficialEvents(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	filter := moderation_model.EventFilter{ReviewStatus: moderation_model.ReviewPending, Query: query.Get("q")}
@@ -29,6 +31,16 @@ func (h *AdminHandler) ListUnofficialEvents(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	var ok bool
+	if filter.OnlyFlagged, ok = boolQueryParam(w, query.Get("flagged"), "flagged"); !ok {
+		return
+	}
+	if value := query.Get("image-scanned"); value != "" {
+		scanned, ok := boolQueryParam(w, value, "image-scanned")
+		if !ok {
+			return
+		}
+		filter.ImageScanned = &scanned
+	}
 	if filter.PageNum, ok = intQueryParam(w, query.Get("pageNum"), "pageNum"); !ok {
 		return
 	}
@@ -102,6 +114,30 @@ func (h *AdminHandler) WithdrawEvent(w http.ResponseWriter, r *http.Request) {
 	response.WriteJSON(w, http.StatusOK, withdrawal)
 }
 
+// ScanImage handles POST /admin/events/{id}/image-scan with the nsfwjs analysis that the webapp made of the image of the
+// event: {"image": "<analysed URL>", "predictions": [{"class-name": "Porn", "probability": 0.93}, ...]} (US #307, R14).
+func (h *AdminHandler) ScanImage(w http.ResponseWriter, r *http.Request) {
+	admin, ok := currentAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, ok := eventID(w, r)
+	if !ok {
+		return
+	}
+	var scan moderation_model.ImageScan
+	if err := json.NewDecoder(r.Body).Decode(&scan); err != nil {
+		response.WriteError(w, http.StatusBadRequest, `invalid body, expected {"image": "...", "predictions": [{"class-name": "...", "probability": 0.0}]}`)
+		return
+	}
+	event, err := h.moderation.ScanImage(r.Context(), admin, id, scan)
+	if err != nil {
+		writeModerationError(w, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, event)
+}
+
 func eventID(w http.ResponseWriter, r *http.Request) (int, bool) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id <= 0 {
@@ -124,12 +160,27 @@ func intQueryParam(w http.ResponseWriter, value, name string) (int, bool) {
 	return n, true
 }
 
+// boolQueryParam reads an optional boolean query parameter (false when missing). It writes a 400 when it is not a
+// boolean.
+func boolQueryParam(w http.ResponseWriter, value, name string) (bool, bool) {
+	if value == "" {
+		return false, true
+	}
+	b, err := strconv.ParseBool(value)
+	if err != nil {
+		response.WriteError(w, http.StatusBadRequest, "invalid "+name+": use true or false")
+		return false, false
+	}
+	return b, true
+}
+
 // writeModerationError maps moderation service errors to HTTP responses.
 func writeModerationError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, moderation_service.ErrInvalidEventID):
 		response.WriteError(w, http.StatusBadRequest, "invalid event id")
-	case errors.Is(err, moderation_service.ErrInvalidFilter), errors.Is(err, moderation_service.ErrInvalidReason):
+	case errors.Is(err, moderation_service.ErrInvalidFilter), errors.Is(err, moderation_service.ErrInvalidReason),
+		errors.Is(err, moderation_service.ErrInvalidScan):
 		response.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, moderation_service.ErrOwnEvent):
 		response.WriteError(w, http.StatusForbidden, moderation_service.ErrOwnEvent.Error())
@@ -137,6 +188,8 @@ func writeModerationError(w http.ResponseWriter, err error) {
 		response.WriteError(w, http.StatusNotFound, "event not found")
 	case errors.Is(err, moderation_service.ErrEventWithdrawn):
 		response.WriteError(w, http.StatusConflict, moderation_service.ErrEventWithdrawn.Error())
+	case errors.Is(err, moderation_service.ErrImageChanged):
+		response.WriteError(w, http.StatusConflict, moderation_service.ErrImageChanged.Error())
 	case errors.Is(err, moderation_service.ErrNotUnofficial):
 		response.WriteError(w, http.StatusUnprocessableEntity, moderation_service.ErrNotUnofficial.Error())
 	default:

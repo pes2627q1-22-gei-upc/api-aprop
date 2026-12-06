@@ -162,6 +162,9 @@ func (r *EventRepository) Update(id int, e event_model.Event, official bool) (ev
 			}); err != nil {
 				return fmt.Errorf("reset review of event %d: %w", id, err)
 			}
+			if err := q.ResetImageModeration(ctx, sqlc.ResetImageModerationParams{ID: int32(id), Images: toText(e.Images)}); err != nil {
+				return fmt.Errorf("reset image moderation of event %d: %w", id, err)
+			}
 		}
 		var err error
 		row, err = updateEvent(ctx, q, id, e)
@@ -353,6 +356,9 @@ func (r *EventRepository) UpdateImage(ctx context.Context, id int, imageURL stri
 			ID: int32(id), CheckImages: true, Images: toText(imageURL),
 		}); err != nil {
 			return fmt.Errorf("reset review of event %d: %w", id, err)
+		}
+		if err := q.ResetImageModeration(ctx, sqlc.ResetImageModerationParams{ID: int32(id), Images: toText(imageURL)}); err != nil {
+			return fmt.Errorf("reset image moderation of event %d: %w", id, err)
 		}
 		return q.UpdateEventImage(ctx, sqlc.UpdateEventImageParams{
 			ID:     int32(id),

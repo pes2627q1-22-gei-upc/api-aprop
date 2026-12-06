@@ -30,4 +30,11 @@ type Repository interface {
 	// already Accepted with the reason, accepts the pending reports about the event, marks it Withdrawn and notifies the
 	// users signed up to it and its creator.
 	WithdrawEvent(ctx context.Context, id int, admin pgtype.UUID, reason string, check CheckFunc) (WithdrawResult, error)
+	// SetTextModeration stores the automatic check of the title and the description of an unofficial event (US #306).
+	SetTextModeration(ctx context.Context, id int, result moderation_model.TextModeration) error
+	// ListUncheckedTexts returns up to limit unofficial events whose text was never checked.
+	ListUncheckedTexts(ctx context.Context, limit int) ([]moderation_model.EventText, error)
+	// SetImageModeration locks the event, runs check and stores the analysis of its image by admin (US #307). It returns
+	// ErrImageChanged if image is no longer the image of the event.
+	SetImageModeration(ctx context.Context, id int, admin pgtype.UUID, image string, result moderation_model.ImageModeration, check CheckFunc) error
 }

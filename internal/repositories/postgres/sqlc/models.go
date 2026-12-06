@@ -364,13 +364,23 @@ type Signup struct {
 }
 
 type Unofficialevent struct {
-	ID           int32
-	Creator      pgtype.UUID
-	Datecreated  pgtype.Timestamp
-	State        Unofficialeventstate
-	Reviewstatus string
-	Reviewedby   pgtype.UUID
-	Reviewedat   pgtype.Timestamp
+	ID                int32
+	Creator           pgtype.UUID
+	Datecreated       pgtype.Timestamp
+	State             Unofficialeventstate
+	Reviewstatus      string
+	Reviewedby        pgtype.UUID
+	Reviewedat        pgtype.Timestamp
+	Textwarning       bool
+	Textwarningreason pgtype.Text
+	Textriskscore     pgtype.Float4
+	Textcheckedat     pgtype.Timestamp
+	Imagescanned      bool
+	Imagewarning      bool
+	Imagewarninglabel pgtype.Text
+	Imageriskscore    pgtype.Float4
+	Imagescannedat    pgtype.Timestamp
+	Imagescannedby    pgtype.UUID
 }
 
 type User struct {

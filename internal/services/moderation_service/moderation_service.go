@@ -1,5 +1,6 @@
 // Package moderation_service has the moderation of the admin webapp: backlog of unofficial events, approval and
-// withdrawal (US #335, Taiga #336; US #43, Taiga #176).
+// withdrawal (US #335, Taiga #336; US #43, Taiga #176) and the alerts of illicit content (US #306 and #307, Taiga #328
+// and #330).
 package moderation_service
 
 import (
@@ -186,6 +187,8 @@ func mapRepositoryError(err error) error {
 		return fmt.Errorf("%w: %w", ErrEventNotFound, err)
 	case errors.Is(err, moderation_repository.ErrNotUnofficial):
 		return fmt.Errorf("%w: %w", ErrNotUnofficial, err)
+	case errors.Is(err, moderation_repository.ErrImageChanged):
+		return fmt.Errorf("%w: %w", ErrImageChanged, err)
 	default:
 		return err
 	}
