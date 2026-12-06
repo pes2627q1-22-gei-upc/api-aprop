@@ -3,7 +3,7 @@
 -- name: ListUnofficialEventsForReview :many
 -- Unofficial events with their creator, number of pending reports and automatic alerts. Filters are optional:
 -- review_status, a pattern (already escaped for LIKE) on the title or the creator username or email, one event (id),
--- only_flagged (text or image alert, highest risk first) and image_scanned. The Pending backlog goes oldest first; the
+-- only_flagged (text or image alert, highest risk first), image_scanned and creator. The Pending backlog goes oldest first; the
 -- other lists, newest first.
 SELECT e.ID, e.Title, COALESCE(e.Description, '')::text AS description, COALESCE(e.Images, '')::text AS images,
        COALESCE(e.Place, '')::text AS place, COALESCE(e.Municipality, '')::text AS municipality,
@@ -14,7 +14,8 @@ SELECT e.ID, e.Title, COALESCE(e.Description, '')::text AS description, COALESCE
        c.Email AS creator_email, cs.Name AS creator_account_state,
        (SELECT COUNT(*) FROM Reports r WHERE r.ReportedEvent = ue.ID AND r.State = 'Pending')::integer AS pending_reports,
        ue.TextWarning, ue.TextWarningReason, ue.TextRiskScore, ue.TextCheckedAt,
-       ue.ImageScanned, ue.ImageWarning, ue.ImageWarningLabel, ue.ImageRiskScore, ue.ImageScannedAt
+       ue.ImageScanned, ue.ImageWarning, ue.ImageWarningLabel, ue.ImageRiskScore, ue.ImageScannedAt,
+       ue.WithdrawnByDeactivation
 FROM UnofficialEvents ue
 JOIN Events e ON e.ID = ue.ID
 JOIN Users c ON c.ID = ue.Creator
@@ -28,6 +29,7 @@ WHERE (sqlc.narg(id)::integer IS NULL OR ue.ID = sqlc.narg(id)::integer)
        OR c.Email ILIKE '%' || sqlc.narg(pattern)::varchar || '%' ESCAPE '\')
   AND (NOT sqlc.arg(only_flagged)::boolean OR ue.TextWarning OR ue.ImageWarning)
   AND (sqlc.narg(image_scanned)::boolean IS NULL OR ue.ImageScanned = sqlc.narg(image_scanned)::boolean)
+  AND (sqlc.narg(creator)::uuid IS NULL OR ue.Creator = sqlc.narg(creator)::uuid)
 ORDER BY CASE WHEN sqlc.arg(only_flagged)::boolean
               THEN GREATEST(COALESCE(ue.TextRiskScore, 0), COALESCE(ue.ImageRiskScore, 0)) END DESC,
          CASE WHEN ue.ReviewStatus = 'Pending' THEN ue.DateCreated END ASC,
@@ -46,7 +48,8 @@ WHERE (sqlc.narg(review_status)::varchar IS NULL OR ue.ReviewStatus = sqlc.narg(
        OR c.Username ILIKE '%' || sqlc.narg(pattern)::varchar || '%' ESCAPE '\'
        OR c.Email ILIKE '%' || sqlc.narg(pattern)::varchar || '%' ESCAPE '\')
   AND (NOT sqlc.arg(only_flagged)::boolean OR ue.TextWarning OR ue.ImageWarning)
-  AND (sqlc.narg(image_scanned)::boolean IS NULL OR ue.ImageScanned = sqlc.narg(image_scanned)::boolean);
+  AND (sqlc.narg(image_scanned)::boolean IS NULL OR ue.ImageScanned = sqlc.narg(image_scanned)::boolean)
+  AND (sqlc.narg(creator)::uuid IS NULL OR ue.Creator = sqlc.narg(creator)::uuid);
 
 -- name: CountPendingReviews :one
 -- Size of the backlog: unofficial events not reviewed yet.

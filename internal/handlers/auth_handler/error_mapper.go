@@ -16,6 +16,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		response.WriteError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, auth_service.ErrUsernameTaken):
 		response.WriteError(w, http.StatusConflict, "username already taken")
+	case errors.Is(err, auth_service.ErrAccountDeactivated):
+		response.WriteError(w, http.StatusForbidden, auth_service.ErrAccountDeactivated.Error())
 	default:
 		log.Printf("internal error: %v", err)
 		response.WriteError(w, http.StatusInternalServerError, "internal server error")

@@ -42,6 +42,7 @@ func (r *ModerationRepository) ListUnofficialEvents(ctx context.Context, filter 
 		Pattern:      pattern,
 		OnlyFlagged:  filter.OnlyFlagged,
 		ImageScanned: imageScanned,
+		Creator:      filter.Creator,
 		PageSize:     int32(filter.PageSize),
 		PageOffset:   int32(filter.PageNum * filter.PageSize),
 	})
@@ -53,6 +54,7 @@ func (r *ModerationRepository) ListUnofficialEvents(ctx context.Context, filter 
 		Pattern:      pattern,
 		OnlyFlagged:  filter.OnlyFlagged,
 		ImageScanned: imageScanned,
+		Creator:      filter.Creator,
 	})
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("count unofficial events for review: %w", err)
@@ -100,7 +102,7 @@ func (r *ModerationRepository) WithdrawEvent(ctx context.Context, id int, admin 
 			return err
 		}
 		var err error
-		result, err = withdrawEventTx(ctx, q, id, admin, reason)
+		result, err = withdrawEventTx(ctx, q, id, admin, reason, 0)
 		return err
 	})
 	if err != nil {
@@ -109,18 +111,22 @@ func (r *ModerationRepository) WithdrawEvent(ctx context.Context, id int, admin 
 	return result, nil
 }
 
-// withdrawEventTx withdraws a locked unofficial event with an ex officio report, accepting the pending ones (R7, R15),
-// and notifies the users signed up to it and its creator.
-func withdrawEventTx(ctx context.Context, q *sqlc.Queries, id int, admin pgtype.UUID, reason string) (moderation_repository.WithdrawResult, error) {
-	var result moderation_repository.WithdrawResult
+// withdrawEventTx withdraws a locked unofficial event, accepting the pending reports about it (R7, R15), and notifies
+// the users signed up to it and its creator. The withdrawal is justified by reportID, the accepted report being
+// resolved, or by an ex officio report when reportID is 0.
+func withdrawEventTx(ctx context.Context, q *sqlc.Queries, id int, admin pgtype.UUID, reason string, reportID int) (moderation_repository.WithdrawResult, error) {
+	result := moderation_repository.WithdrawResult{EventID: id, ReportID: reportID}
 	resolution := "Esdeveniment retirat: " + reason
-	reportID, err := q.CreateExOfficioEventReport(ctx, sqlc.CreateExOfficioEventReportParams{
-		Admin: admin, EventID: int32(id), Reason: reason, Resolution: resolution,
-	})
-	if err != nil {
-		return result, fmt.Errorf("create ex officio report of event %d: %w", id, err)
+	var err error
+	if reportID == 0 {
+		exOfficio, err := q.CreateExOfficioEventReport(ctx, sqlc.CreateExOfficioEventReportParams{
+			Admin: admin, EventID: int32(id), Reason: reason, Resolution: resolution,
+		})
+		if err != nil {
+			return result, fmt.Errorf("create ex officio report of event %d: %w", id, err)
+		}
+		result.ReportID = int(exOfficio)
 	}
-	result.ReportID = int(reportID)
 	if result.AcceptedCount, err = q.AcceptPendingEventReports(ctx, sqlc.AcceptPendingEventReportsParams{
 		Admin: admin, EventID: int32(id), Resolution: resolution,
 	}); err != nil {
@@ -186,7 +192,8 @@ func toModerationEvent(row sqlc.ListUnofficialEventsForReviewRow) moderation_mod
 			Email:        row.CreatorEmail.String,
 			AccountState: row.CreatorAccountState,
 		},
-		PendingReports: int(row.PendingReports),
+		PendingReports:          int(row.PendingReports),
+		WithdrawnByDeactivation: row.Withdrawnbydeactivation,
 		ContentAlerts: moderation_model.ContentAlerts{
 			TextWarning:       row.Textwarning,
 			TextWarningReason: row.Textwarningreason.String,

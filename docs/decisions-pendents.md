@@ -740,6 +740,23 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + webapp (Tasques web de #306 i #307) + moderadors per als llindars i el lèxic
 - **Resolució:**
 
+### DP-059 · Desactivació d'usuaris i resolució de denúncies (#339, #175)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/user-moderation-339-175` (Taiga #339 i #175, US #338 i #42)
+- **Context:** migració `000037_user_moderation`, `moderation_service/users.go`, `user_moderation_repository.go`, `queries/user_moderation.sql`, `admin_handler/users.go`, `auth_service.ResolveUserID`, `firebase_client.AccountDisabler`.
+- **Dubte / supòsits:**
+  1. **Estat `Deactivated`** a `AccountStates` (l'UML diu «Desactivat» sense el valor actiu: `Active`), amb `DeactivatedBy`, `DeactivatedAt` i `DeactivationReason` a `Users`.
+  2. **R6:** desactivar sense denúncia crea una DenúnciaUsuari d'ofici `Accepted` amb el motiu (com la retirada d'ofici, DP-057) i accepta totes les pendents contra l'usuari. Acceptar una denúncia (`POST /admin/reports/{id}/resolve`) desactiva amb aquesta denúncia, sense crear-ne cap d'ofici.
+  3. **R7:** es retiren tots els no oficials de l'usuari que no ho estiguessin (`Active` i `Cancelled`), marcats amb `WithdrawnByDeactivation` i el seu `PreviousState`. Només es notifiquen els inscrits dels que eren actius (els cancel·lats ja ho van ser). **No es resolen** les denúncies pendents sobre aquests esdeveniments: queden per als moderadors.
+  4. **Reactivar** (`POST /admin/users/{id}/reactivate`, no demanat explícitament però necessari per desfer errors): el compte torna a `Active`, els esdeveniments retirats per la desactivació recuperen l'estat i tornen al backlog `Pending`; els retirats un per un continuen retirats. Les denúncies acceptades no es toquen (R6 només obliga mentre està desactivat).
+  5. **R14:** un moderador no es desactiva ni es reactiva a si mateix (`403`) i no resol denúncies contra ell ni sobre els seus esdeveniments. **Supòsit afegit:** un moderador tampoc no pot desactivar un altre moderador (`403`; primer cal treure-li el rol `IsAdmin`), per evitar que dos moderadors es desactivin entre ells. Sí que pot rebutjar una denúncia contra un altre moderador.
+  6. **Firebase:** després del commit es deshabilita el compte i se'n revoquen els *refresh tokens* (el middleware ja usa `VerifyIDTokenAndCheckRevoked`). És *best effort*: si falla, la resposta porta `firebase-synced: false` i l'API rebutja igualment l'usuari, perquè `ResolveUserID` comprova l'estat a la BD (`403 account deactivated`, també a `POST /auth/sync`). Sense credencials de Firebase (desenvolupament) només hi ha el bloqueig de la BD.
+  7. **Bloquejos:** es bloqueja primer l'usuari o l'esdeveniment i després la denúncia, en el mateix ordre a totes les operacions, per evitar *deadlocks* entre dos moderadors.
+- **Opcions:** permetre desactivar moderadors (amb una confirmació a la webapp); resoldre també les denúncies d'esdeveniments en desactivar.
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-059)` a la migració 000037).
+- **Qui decideix:** backend + webapp (Tasques web de #338 i #42) + PO
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

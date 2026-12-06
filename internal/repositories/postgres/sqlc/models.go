@@ -364,23 +364,25 @@ type Signup struct {
 }
 
 type Unofficialevent struct {
-	ID                int32
-	Creator           pgtype.UUID
-	Datecreated       pgtype.Timestamp
-	State             Unofficialeventstate
-	Reviewstatus      string
-	Reviewedby        pgtype.UUID
-	Reviewedat        pgtype.Timestamp
-	Textwarning       bool
-	Textwarningreason pgtype.Text
-	Textriskscore     pgtype.Float4
-	Textcheckedat     pgtype.Timestamp
-	Imagescanned      bool
-	Imagewarning      bool
-	Imagewarninglabel pgtype.Text
-	Imageriskscore    pgtype.Float4
-	Imagescannedat    pgtype.Timestamp
-	Imagescannedby    pgtype.UUID
+	ID                      int32
+	Creator                 pgtype.UUID
+	Datecreated             pgtype.Timestamp
+	State                   Unofficialeventstate
+	Reviewstatus            string
+	Reviewedby              pgtype.UUID
+	Reviewedat              pgtype.Timestamp
+	Textwarning             bool
+	Textwarningreason       pgtype.Text
+	Textriskscore           pgtype.Float4
+	Textcheckedat           pgtype.Timestamp
+	Imagescanned            bool
+	Imagewarning            bool
+	Imagewarninglabel       pgtype.Text
+	Imageriskscore          pgtype.Float4
+	Imagescannedat          pgtype.Timestamp
+	Imagescannedby          pgtype.UUID
+	Withdrawnbydeactivation bool
+	Previousstate           pgtype.Text
 }
 
 type User struct {
@@ -400,6 +402,9 @@ type User struct {
 	Interesttestprompted bool
 	Activebadge          pgtype.Int4
 	Isadmin              bool
+	Deactivatedby        pgtype.UUID
+	Deactivatedat        pgtype.Timestamp
+	Deactivationreason   pgtype.Text
 }
 
 type Userlevel struct {

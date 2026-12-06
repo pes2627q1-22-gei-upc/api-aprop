@@ -72,6 +72,7 @@ WHERE ($1::varchar IS NULL OR ue.ReviewStatus = $1::varchar)
        OR c.Email ILIKE '%' || $2::varchar || '%' ESCAPE '\')
   AND (NOT $3::boolean OR ue.TextWarning OR ue.ImageWarning)
   AND ($4::boolean IS NULL OR ue.ImageScanned = $4::boolean)
+  AND ($5::uuid IS NULL OR ue.Creator = $5::uuid)
 `
 
 type CountUnofficialEventsForReviewParams struct {
@@ -79,6 +80,7 @@ type CountUnofficialEventsForReviewParams struct {
 	Pattern      pgtype.Text
 	OnlyFlagged  bool
 	ImageScanned pgtype.Bool
+	Creator      pgtype.UUID
 }
 
 // Number of events that ListUnofficialEventsForReview finds with the same filters, without pagination.
@@ -88,6 +90,7 @@ func (q *Queries) CountUnofficialEventsForReview(ctx context.Context, arg CountU
 		arg.Pattern,
 		arg.OnlyFlagged,
 		arg.ImageScanned,
+		arg.Creator,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -212,7 +215,8 @@ SELECT e.ID, e.Title, COALESCE(e.Description, '')::text AS description, COALESCE
        c.Email AS creator_email, cs.Name AS creator_account_state,
        (SELECT COUNT(*) FROM Reports r WHERE r.ReportedEvent = ue.ID AND r.State = 'Pending')::integer AS pending_reports,
        ue.TextWarning, ue.TextWarningReason, ue.TextRiskScore, ue.TextCheckedAt,
-       ue.ImageScanned, ue.ImageWarning, ue.ImageWarningLabel, ue.ImageRiskScore, ue.ImageScannedAt
+       ue.ImageScanned, ue.ImageWarning, ue.ImageWarningLabel, ue.ImageRiskScore, ue.ImageScannedAt,
+       ue.WithdrawnByDeactivation
 FROM UnofficialEvents ue
 JOIN Events e ON e.ID = ue.ID
 JOIN Users c ON c.ID = ue.Creator
@@ -226,11 +230,12 @@ WHERE ($1::integer IS NULL OR ue.ID = $1::integer)
        OR c.Email ILIKE '%' || $3::varchar || '%' ESCAPE '\')
   AND (NOT $4::boolean OR ue.TextWarning OR ue.ImageWarning)
   AND ($5::boolean IS NULL OR ue.ImageScanned = $5::boolean)
+  AND ($6::uuid IS NULL OR ue.Creator = $6::uuid)
 ORDER BY CASE WHEN $4::boolean
               THEN GREATEST(COALESCE(ue.TextRiskScore, 0), COALESCE(ue.ImageRiskScore, 0)) END DESC,
          CASE WHEN ue.ReviewStatus = 'Pending' THEN ue.DateCreated END ASC,
          ue.DateCreated DESC, ue.ID DESC
-LIMIT $7::int OFFSET $6::int
+LIMIT $8::int OFFSET $7::int
 `
 
 type ListUnofficialEventsForReviewParams struct {
@@ -239,50 +244,52 @@ type ListUnofficialEventsForReviewParams struct {
 	Pattern      pgtype.Text
 	OnlyFlagged  bool
 	ImageScanned pgtype.Bool
+	Creator      pgtype.UUID
 	PageOffset   int32
 	PageSize     int32
 }
 
 type ListUnofficialEventsForReviewRow struct {
-	ID                  int32
-	Title               string
-	Description         string
-	Images              string
-	Place               string
-	Municipality        string
-	Address             string
-	Startdate           pgtype.Date
-	Enddate             pgtype.Date
-	Datecreated         pgtype.Timestamp
-	State               string
-	Reviewstatus        string
-	Reviewedat          pgtype.Timestamp
-	Reviewedby          pgtype.UUID
-	ReviewerUsername    pgtype.Text
-	ReviewerName        pgtype.Text
-	ReviewerPicture     pgtype.Text
-	Creator             pgtype.UUID
-	CreatorUsername     string
-	CreatorName         pgtype.Text
-	CreatorPicture      pgtype.Text
-	CreatorEmail        pgtype.Text
-	CreatorAccountState string
-	PendingReports      int32
-	Textwarning         bool
-	Textwarningreason   pgtype.Text
-	Textriskscore       pgtype.Float4
-	Textcheckedat       pgtype.Timestamp
-	Imagescanned        bool
-	Imagewarning        bool
-	Imagewarninglabel   pgtype.Text
-	Imageriskscore      pgtype.Float4
-	Imagescannedat      pgtype.Timestamp
+	ID                      int32
+	Title                   string
+	Description             string
+	Images                  string
+	Place                   string
+	Municipality            string
+	Address                 string
+	Startdate               pgtype.Date
+	Enddate                 pgtype.Date
+	Datecreated             pgtype.Timestamp
+	State                   string
+	Reviewstatus            string
+	Reviewedat              pgtype.Timestamp
+	Reviewedby              pgtype.UUID
+	ReviewerUsername        pgtype.Text
+	ReviewerName            pgtype.Text
+	ReviewerPicture         pgtype.Text
+	Creator                 pgtype.UUID
+	CreatorUsername         string
+	CreatorName             pgtype.Text
+	CreatorPicture          pgtype.Text
+	CreatorEmail            pgtype.Text
+	CreatorAccountState     string
+	PendingReports          int32
+	Textwarning             bool
+	Textwarningreason       pgtype.Text
+	Textriskscore           pgtype.Float4
+	Textcheckedat           pgtype.Timestamp
+	Imagescanned            bool
+	Imagewarning            bool
+	Imagewarninglabel       pgtype.Text
+	Imageriskscore          pgtype.Float4
+	Imagescannedat          pgtype.Timestamp
+	Withdrawnbydeactivation bool
 }
 
 // Moderation of the unofficial events from the admin webapp (US #335, #43).
 // Unofficial events with their creator, number of pending reports and automatic alerts. Filters are optional:
 // review_status, a pattern (already escaped for LIKE) on the title or the creator username or email, one event (id),
-// only_flagged (text or image alert, highest risk first) and image_scanned. The Pending backlog goes oldest first; the
+// only_flagged (text or image alert, highest risk first), image_scanned and creator. The Pending backlog goes oldest first; the
 // other lists, newest first.
 func (q *Queries) ListUnofficialEventsForReview(ctx context.Context, arg ListUnofficialEventsForReviewParams) ([]ListUnofficialEventsForReviewRow, error) {
 	rows, err := q.db.Query(ctx, listUnofficialEventsForReview,
@@ -291,6 +298,7 @@ func (q *Queries) ListUnofficialEventsForReview(ctx context.Context, arg ListUno
 		arg.Pattern,
 		arg.OnlyFlagged,
 		arg.ImageScanned,
+		arg.Creator,
 		arg.PageOffset,
 		arg.PageSize,
 	)
@@ -335,6 +343,7 @@ func (q *Queries) ListUnofficialEventsForReview(ctx context.Context, arg ListUno
 			&i.Imagewarninglabel,
 			&i.Imageriskscore,
 			&i.Imagescannedat,
+			&i.Withdrawnbydeactivation,
 		); err != nil {
 			return nil, err
 		}

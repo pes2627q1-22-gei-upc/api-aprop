@@ -11,8 +11,39 @@ import (
 // CheckFunc applies the moderation rules (R7, R14) to the locked state of an event. An error aborts the transaction.
 type CheckFunc func(target moderation_model.ReviewTarget) error
 
+// UserCheckFunc applies the moderation rules (R14) to the locked state of a user. An error aborts the transaction.
+type UserCheckFunc func(target moderation_model.UserTarget) error
+
+// ReportCheckFunc applies the moderation rules (R14, R15) to the locked state of a report. An error aborts the
+// transaction.
+type ReportCheckFunc func(target moderation_model.ReportTarget) error
+
+// DeactivateResult is what DeactivateUser changed.
+type DeactivateResult struct {
+	UserID          pgtype.UUID
+	ReportID        int
+	AcceptedCount   int64
+	WithdrawnEvents int
+	NotifiedUsers   int64
+	// FirebaseUID is the account to disable in Firebase after the commit
+	FirebaseUID string
+}
+
+// ReactivateResult is what ReactivateUser changed.
+type ReactivateResult struct {
+	RestoredEvents int64
+	FirebaseUID    string
+}
+
+// ResolveResult is what ResolveReport changed: a deactivation or a withdrawal when an accepted report needed it.
+type ResolveResult struct {
+	Deactivation *DeactivateResult
+	Withdrawal   *WithdrawResult
+}
+
 // WithdrawResult is what WithdrawEvent changed.
 type WithdrawResult struct {
+	EventID       int
 	ReportID      int
 	AcceptedCount int64
 	NotifiedUsers int64
@@ -37,4 +68,20 @@ type Repository interface {
 	// SetImageModeration locks the event, runs check and stores the analysis of its image by admin (US #307). It returns
 	// ErrImageChanged if image is no longer the image of the event.
 	SetImageModeration(ctx context.Context, id int, admin pgtype.UUID, image string, result moderation_model.ImageModeration, check CheckFunc) error
+
+	// ListUsers returns a page of users for the moderators and how many match the filter (US #338).
+	ListUsers(ctx context.Context, filter moderation_model.UserFilter) ([]moderation_model.User, int64, error)
+	// GetUser returns ErrUserNotFound if the user does not exist.
+	GetUser(ctx context.Context, id pgtype.UUID) (moderation_model.User, error)
+	// DeactivateUser locks the user, runs check and, in one transaction: creates an ex officio DenúnciaUsuari already
+	// Accepted with the reason (R6), accepts the pending reports about the user, deactivates the account and withdraws the
+	// unofficial events of the user (R7), notifying the users signed up to them.
+	DeactivateUser(ctx context.Context, id, admin pgtype.UUID, reason string, check UserCheckFunc) (DeactivateResult, error)
+	// ReactivateUser locks the user, runs check, activates the account and restores the events withdrawn by the
+	// deactivation.
+	ReactivateUser(ctx context.Context, id, admin pgtype.UUID, check UserCheckFunc) (ReactivateResult, error)
+	// ResolveReport locks the target of the report and the report, runs check and accepts or rejects it. Accepting a
+	// DenúnciaUsuari deactivates the user and accepting a DenúnciaEsdeveniment withdraws the event, with this report as
+	// the justification (R6, R7), unless they already were. It returns ErrReportNotFound if the report does not exist.
+	ResolveReport(ctx context.Context, id int, admin pgtype.UUID, decision, resolution string, check ReportCheckFunc) (ResolveResult, error)
 }

@@ -611,7 +611,7 @@ UPDATE Users SET
     ProfilePicture = COALESCE($4::varchar, ProfilePicture),
     ActiveBadge = CASE WHEN $5::boolean THEN $6::integer ELSE ActiveBadge END
 WHERE ID = $7::uuid
-RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge, isadmin
+RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge, isadmin, deactivatedby, deactivatedat, deactivationreason
 `
 
 type UpdateUserProfileParams struct {
@@ -652,6 +652,9 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.Interesttestprompted,
 		&i.Activebadge,
 		&i.Isadmin,
+		&i.Deactivatedby,
+		&i.Deactivatedat,
+		&i.Deactivationreason,
 	)
 	return i, err
 }

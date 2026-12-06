@@ -1,6 +1,6 @@
 // Package moderation_service has the moderation of the admin webapp: backlog of unofficial events, approval and
-// withdrawal (US #335, Taiga #336; US #43, Taiga #176) and the alerts of illicit content (US #306 and #307, Taiga #328
-// and #330).
+// withdrawal (US #335, Taiga #336; US #43, Taiga #176), the alerts of illicit content (US #306 and #307, Taiga #328
+// and #330), and the moderation of users and resolution of reports (US #338 and #42, Taiga #339 and #175).
 package moderation_service
 
 import (
@@ -28,15 +28,17 @@ const (
 	MaxReasonLength = 1000
 )
 
-// ReportLister lists the reports about an event for its moderation card.
+// ReportLister reads the reports for the moderation cards and the resolutions.
 type ReportLister interface {
 	ListReports(ctx context.Context, filter report_model.Filter) (report_model.Page, error)
+	GetReport(ctx context.Context, id int) (report_model.Report, error)
 }
 
 type ModerationService struct {
 	repository moderation_repository.Repository
 	reports    ReportLister
 	avatars    s3_client.AvatarSigner
+	accounts   AccountDisabler
 }
 
 var _ Service = (*ModerationService)(nil)
@@ -189,6 +191,10 @@ func mapRepositoryError(err error) error {
 		return fmt.Errorf("%w: %w", ErrNotUnofficial, err)
 	case errors.Is(err, moderation_repository.ErrImageChanged):
 		return fmt.Errorf("%w: %w", ErrImageChanged, err)
+	case errors.Is(err, moderation_repository.ErrUserNotFound):
+		return fmt.Errorf("%w: %w", ErrUserNotFound, err)
+	case errors.Is(err, moderation_repository.ErrReportNotFound):
+		return fmt.Errorf("%w: %w", ErrReportNotFound, err)
 	default:
 		return err
 	}
