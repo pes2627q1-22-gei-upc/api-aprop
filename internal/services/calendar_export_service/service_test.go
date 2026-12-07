@@ -11,6 +11,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/signup_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/signup_repository"
 )
 
@@ -33,7 +34,7 @@ func (f *fakeSignups) ListUserEvents(context.Context, string, signup_model.DateR
 	return nil, nil
 }
 func (f *fakeSignups) CountSignUps(context.Context, int) (int, error) { return 0, nil }
-func (f *fakeSignups) SetAttendance(context.Context, string, int, *bool) (bool, error) {
+func (f *fakeSignups) SetAttendance(context.Context, string, int, *bool, *xp_model.Award) (bool, error) {
 	return false, nil
 }
 func (f *fakeSignups) IsSignedUp(context.Context, string, int) (bool, error) { return false, nil }

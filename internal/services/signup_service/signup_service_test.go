@@ -11,6 +11,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/signup_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/signup_repository"
 )
 
@@ -39,6 +40,7 @@ type fakeRepository struct {
 	attendanceErr     error
 	attendanceCalls   int
 	gotAttendance     *bool
+	gotAward          *xp_model.Award
 
 	createCalls int
 	deleteCalls int
@@ -61,7 +63,7 @@ func (f *fakeEventRepository) GetUnofficialState(ctx context.Context, id int) (s
 	return event_model.UnofficialStateActive, nil
 }
 
-func (f *fakeEventRepository) Create(e event_model.Event, official bool) (event_model.Event, error) {
+func (f *fakeEventRepository) Create(e event_model.Event, official bool, award *xp_model.Award) (event_model.Event, error) {
 	return event_model.Event{}, nil
 }
 func (f *fakeEventRepository) CreateOrReplace(e event_model.Event) (event_model.Event, error) {
@@ -125,7 +127,8 @@ func (f *fakeNotificationRepository) GetNotificationTypes() ([]notification_mode
 func (f *fakeNotificationRepository) GetNotificationTypeByName(name string) (int, error) {
 	return 0, nil
 }
-func (f *fakeNotificationRepository) CreateReminders() ([]int32, error) { return []int32{}, nil }
+func (f *fakeNotificationRepository) CreateReminders() ([]int32, error)       { return []int32{}, nil }
+func (f *fakeNotificationRepository) CreateRatingReminders() ([]int32, error) { return []int32{}, nil }
 func (f *fakeNotificationRepository) CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error) {
 	switch text {
 	case "apuntat a":
@@ -537,9 +540,10 @@ func TestUnenrollNotifications(t *testing.T) {
 	}
 }
 
-func (f *fakeRepository) SetAttendance(_ context.Context, userID string, eventID int, attendance *bool) (bool, error) {
+func (f *fakeRepository) SetAttendance(_ context.Context, userID string, eventID int, attendance *bool, award *xp_model.Award) (bool, error) {
 	f.attendanceCalls++
 	f.gotAttendance = attendance
+	f.gotAward = award
 	return f.attendanceUpdated, f.attendanceErr
 }
 
@@ -556,6 +560,7 @@ func (f *startEventRepository) Get(id int) (event_model.Event, error) {
 func TestR8_AttendanceAfterStart(t *testing.T) {
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	yes := true
+	no := false
 	tests := []struct {
 		name        string
 		start       time.Time
@@ -563,12 +568,14 @@ func TestR8_AttendanceAfterStart(t *testing.T) {
 		attendance  *bool
 		wantErr     error
 		wantUpdates int
+		wantAward   bool
 	}{
-		{"started event accepts attendance", now.Add(-time.Hour), true, &yes, nil, 1},
-		{"future event rejects attendance", now.Add(time.Hour), true, &yes, ErrEventNotStarted, 0},
-		{"event starting exactly now rejects attendance", now, true, &yes, ErrEventNotStarted, 0},
-		{"future event allows clearing to unknown", now.Add(time.Hour), true, nil, nil, 1},
-		{"not enrolled", now.Add(-time.Hour), false, &yes, ErrNotEnrolled, 0},
+		{"started event accepts attendance", now.Add(-time.Hour), true, &yes, nil, 1, true},
+		{"false attendance gives no award", now.Add(-time.Hour), true, &no, nil, 1, false},
+		{"future event rejects attendance", now.Add(time.Hour), true, &yes, ErrEventNotStarted, 0, false},
+		{"event starting exactly now rejects attendance", now, true, &yes, ErrEventNotStarted, 0, false},
+		{"future event allows clearing to unknown", now.Add(time.Hour), true, nil, nil, 1, false},
+		{"not enrolled", now.Add(-time.Hour), false, &yes, ErrNotEnrolled, 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -583,6 +590,9 @@ func TestR8_AttendanceAfterStart(t *testing.T) {
 			if repo.attendanceCalls != tt.wantUpdates {
 				t.Fatalf("repository updates = %d, want %d", repo.attendanceCalls, tt.wantUpdates)
 			}
+			if (repo.gotAward != nil) != tt.wantAward {
+				t.Fatalf("award = %+v, wantAward %v", repo.gotAward, tt.wantAward)
+			}
 			if err == nil && (res.EventID != 7 || res.Attendance != tt.attendance) {
 				t.Fatalf("result = %+v", res)
 			}
@@ -594,5 +604,19 @@ func TestSetAttendanceEventNotFound(t *testing.T) {
 	s := NewSignUpService(&fakeRepository{}, &fakeEventRepository{exists: false}, &fakeNotificationRepository{})
 	if _, err := s.SetAttendance(context.Background(), validUserID, 7, nil); !errors.Is(err, ErrEventNotFound) {
 		t.Fatalf("err = %v, want ErrEventNotFound", err)
+	}
+}
+
+func TestSetAttendancePassesAtomicXPAwardOnlyOnConfirmation(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	yes := true
+	repo := &fakeRepository{isSignedUp: true, attendanceUpdated: true}
+	svc := NewSignUpService(repo, &startEventRepository{fakeEventRepository: fakeEventRepository{exists: true}, start: now.Add(-time.Hour)}, &fakeNotificationRepository{})
+	svc.now = func() time.Time { return now }
+	if _, err := svc.SetAttendance(context.Background(), validUserID, 7, &yes); err != nil {
+		t.Fatal(err)
+	}
+	if repo.gotAward == nil || repo.gotAward.Action != "attendance_confirmed" || repo.gotAward.Points != xp_model.PointsAttendanceConfirmed {
+		t.Fatalf("unexpected XP award: %+v", repo.gotAward)
 	}
 }

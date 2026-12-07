@@ -7,6 +7,7 @@ import (
 
 	"api-aprop/internal/models/preference_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/preference_repository"
 )
 
@@ -201,7 +202,8 @@ func (s *PreferenceService) SubmitTest(ctx context.Context, userID string, answe
 		}
 
 		dateTaken := s.now().UTC()
-		if err := s.repo.SaveTestAndPreferences(ctx, p.userID, dateTaken, p.merged, preferences); err != nil {
+		award := &xp_model.Award{Action: "interest_test_completed", Points: xp_model.PointsInterestTestCompleted}
+		if err := s.repo.SaveTestAndPreferences(ctx, p.userID, dateTaken, p.merged, preferences, award); err != nil {
 			return preference_model.SubmitTestResponse{}, err
 		}
 

@@ -6,6 +6,7 @@ import (
 
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/preference_model"
+	"api-aprop/internal/models/xp_model"
 )
 
 type Repository interface {
@@ -16,7 +17,7 @@ type Repository interface {
 	MarkTestPrompted(ctx context.Context, userID string) error
 	GetTestProgress(ctx context.Context, userID string) ([]preference_model.TestAnswer, error)
 	SavePartialProgress(ctx context.Context, userID string, updatedAt time.Time, answers []preference_model.TestAnswer) error
-	SaveTestAndPreferences(ctx context.Context, userID string, dateTaken time.Time, answers []preference_model.TestAnswer, preferences []preference_model.UserPreference) error
+	SaveTestAndPreferences(ctx context.Context, userID string, dateTaken time.Time, answers []preference_model.TestAnswer, preferences []preference_model.UserPreference, award *xp_model.Award) error
 	GetEventCategories(ctx context.Context, eventIDs []int) (map[int][]int, error)
 	ListAllCategories(ctx context.Context) ([]event_model.Category, error)
 	GetUserPreferences(ctx context.Context, userID string) ([]preference_model.UserPreference, error)

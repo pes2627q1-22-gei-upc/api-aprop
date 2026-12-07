@@ -35,8 +35,8 @@
 | Xat de l'activitat | Chat del evento | `TODO` (eventChat) | `TODO` | Cal inscripció |
 | Test d'interessos | Test de intereses | `TODO` (interestTest) | `TODO` | 25 esdeveniments |
 | Interès | Interés | `TODO` | `TODO` | /pes derivat |
-| Experiència (XP) | Experiencia | `TODO` (xp) | `TODO` | GuanyExperiència |
-| Nivell | Nivel | `TODO` (level) | `TODO` | Curiós/a … Ambaixador/a cultural |
+| Experiència (XP) | Experiencia | `TODO` (xp) | `xp_model.Summary` | GuanyExperiència |
+| Nivell | Nivel | `TODO` (level) | `xp_model.Level` | Curiós/a … Ambaixador/a cultural |
 | Configuració | Configuración | `TODO` (settings) | `TODO` | |
 | «Mostrar els meus plans» | Mostrar mis planes | `TODO` (showMyPlans) | `TODO` | Privacitat |
 | Descobreix | Descubre | secció 2 de `MainShell` | — | |

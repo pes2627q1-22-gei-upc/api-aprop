@@ -75,7 +75,7 @@ func TestPreferenceRepository_InvalidUUID(t *testing.T) {
 	if err := r.SavePartialProgress(context.Background(), "not-a-uuid", time.Now(), nil); !errors.Is(err, user_model.ErrInvalidID) {
 		t.Errorf("SavePartialProgress error = %v, want %v", err, user_model.ErrInvalidID)
 	}
-	if err := r.SaveTestAndPreferences(context.Background(), "not-a-uuid", time.Now(), nil, nil); !errors.Is(err, user_model.ErrInvalidID) {
+	if err := r.SaveTestAndPreferences(context.Background(), "not-a-uuid", time.Now(), nil, nil, nil); !errors.Is(err, user_model.ErrInvalidID) {
 		t.Errorf("SaveTestAndPreferences error = %v, want %v", err, user_model.ErrInvalidID)
 	}
 }

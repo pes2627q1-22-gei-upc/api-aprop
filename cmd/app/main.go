@@ -57,6 +57,7 @@ import (
 	"api-aprop/internal/services/signup_service"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
+	"api-aprop/internal/services/xp_service"
 	"api-aprop/migrations"
 	"api-aprop/supabase"
 )
@@ -287,16 +288,17 @@ func main() {
 	}
 
 	// Repositories
-	eventRepository := postgres_repository.NewEventRepository(postgresDriver.Pool())
+	eventRepository := postgres_repository.NewEventRepository(postgresDriver.Pool(), location)
 	chatbotRepository := postgres_repository.NewChatbotRepository(postgresDriver.Pool())
 	catalogueRepository := postgres_repository.NewCatalogueRepository(postgresDriver.Pool())
-	signUpRepository := postgres_repository.NewSignUpRepository(postgresDriver.Pool())
-	ratingRepository := postgres_repository.NewRatingRepository(postgresDriver.Pool())
+	signUpRepository := postgres_repository.NewSignUpRepository(postgresDriver.Pool(), location)
+	ratingRepository := postgres_repository.NewRatingRepository(postgresDriver.Pool(), location)
 	messageRepository := postgres_repository.NewMessageRepository(postgresDriver.Pool())
 	authRepository := postgres_repository.NewAuthRepository(postgresDriver.Pool())
 	userRepository := postgres_repository.NewUserRepository(postgresDriver.Pool())
 	notificationRepository := postgres_repository.NewNotificationRepository(postgresDriver.Pool())
-	preferenceRepository := postgres_repository.NewPreferenceRepository(postgresDriver.Pool())
+	preferenceRepository := postgres_repository.NewPreferenceRepository(postgresDriver.Pool(), location)
+	xpService := xp_service.New(postgres_repository.NewXPRepository(postgresDriver.Pool()))
 	congestionRepository := postgres_repository.NewCongestionRepository(postgresDriver.Pool())
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
@@ -312,7 +314,7 @@ func main() {
 	ratingService := rating_service.NewRatingService(ratingRepository, eventRepository, userRepository)
 	messageService := message_service.NewMessageService(messageRepository, eventRepository).WithAvatarSigner(s3Client)
 	authService := auth_service.NewAuthService(authRepository).WithAvatarSigner(s3Client)
-	userService := user_service.NewUserService(userRepository, notificationRepository, s3Client, accountDeleter)
+	userService := user_service.NewUserService(userRepository, notificationRepository, s3Client, accountDeleter).WithXPService(xpService)
 	notificationService := notification_service.NewNotificationService(notificationRepository)
 	preferenceService := preference_service.NewPreferenceService(preferenceRepository)
 	congestionService := congestion_service.NewCongestionService(congestionRepository, time.Now, location, congestionK())
@@ -329,7 +331,7 @@ func main() {
 	ratingHandler := rating_handler.NewRatingHandler(ratingService, authService)
 	messageHandler := message_handler.NewMessageHandler(messageService, authService)
 	authHandler := auth_handler.NewAuthHandler(authService)
-	userHandler := user_handler.NewUserHandler(userService, authService).WithTranslator(translationService)
+	userHandler := user_handler.NewUserHandler(userService, authService).WithTranslator(translationService).WithXPService(xpService)
 	notificationHandler := notification_handler.NewNotificationHandler(notificationService)
 	preferenceHandler := preference_handler.NewPreferenceHandler(preferenceService, authService).WithTranslator(translationService)
 	congestionHandler := congestion_handler.NewCongestionHandler(congestionService)
@@ -344,6 +346,12 @@ func main() {
 		if err := eventService.LoadAstronomicalEvents(context.Background()); err != nil {
 			log.Printf("could not load astronomical events: %v", err)
 		}
+
+		ids, err := notificationService.CreateRatingReminders()
+		if err != nil {
+			log.Printf("could not load rating reminders: %v", err)
+		}
+		log.Printf("loaded %d rating reminders", len(ids))
 	}
 
 	go load()

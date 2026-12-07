@@ -61,8 +61,7 @@ func (r *UserRepository) GetByID(ctx context.Context, uid pgtype.UUID) (user_mod
 	if err != nil {
 		return user_model.User{}, fmt.Errorf("get user by uuid %q: %w", uid, err)
 	}
-	u := mapGetUserRowToUser(row)
-	return u, nil
+	return mapGetUserRowToUser(row), nil
 }
 
 func (r *UserRepository) CountFriends(ctx context.Context, uid pgtype.UUID) (int, error) {
@@ -140,9 +139,13 @@ func (r *UserRepository) ListCreatedEvents(ctx context.Context, uid pgtype.UUID)
 	return events, nil
 }
 
-func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string) (user_model.User, error) {
+func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string, setActiveBadge bool, activeBadge *int) (user_model.User, error) {
 	params := sqlc.UpdateUserProfileParams{
-		ID: id,
+		ID:             id,
+		SetActiveBadge: setActiveBadge,
+	}
+	if setActiveBadge && activeBadge != nil {
+		params.ActiveBadge = pgtype.Int4{Int32: int32(*activeBadge), Valid: true}
 	}
 	if name != nil {
 		params.Name = pgtype.Text{String: *name, Valid: true}
@@ -189,6 +192,10 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name
 	if row.Level.Valid {
 		lvl := int(row.Level.Int32)
 		u.Level = &lvl
+	}
+	if row.Activebadge.Valid {
+		b := int(row.Activebadge.Int32)
+		u.ActiveBadge = &b
 	}
 	if row.Rating.Valid {
 		r := row.Rating.Float32
@@ -314,6 +321,10 @@ func mapGetUserRowToUser(row sqlc.GetUserByUUIDRow) user_model.User {
 		l := int(row.Level.Int32)
 		u.Level = &l
 	}
+	if row.Activebadge.Valid {
+		b := int(row.Activebadge.Int32)
+		u.ActiveBadge = &b
+	}
 	if row.Rating.Valid {
 		r := row.Rating.Float32
 		u.Rating = &r
@@ -322,7 +333,7 @@ func mapGetUserRowToUser(row sqlc.GetUserByUUIDRow) user_model.User {
 }
 
 func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
-	return toModel(sqlc.Event{
+	return toModelExtended(sqlc.GetEventRow{
 		ID:           row.ID,
 		Title:        row.Title,
 		Subtitle:     row.Subtitle,
@@ -350,7 +361,11 @@ func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
 		Activityurl:  row.Activityurl,
 		Startdate:    row.Startdate,
 		Enddate:      row.Enddate,
-	}, 0)
+		Rating:       row.Rating,
+		State:        sqlc.NullUnofficialeventstate{Valid: true, Unofficialeventstate: row.State},
+		Creator:      row.Creator,
+		Datecreated:  row.Datecreated,
+	}, []string{})
 }
 
 func toFriendRequest(row sqlc.Friendrequest) user_model.FriendRequest {

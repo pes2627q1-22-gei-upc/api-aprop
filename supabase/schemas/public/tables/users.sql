@@ -9,9 +9,11 @@ CREATE TABLE "public"."users" (
   "accountstate"   integer                     NOT NULL,
   "experience"     integer                     NOT NULL DEFAULT 0,
   "level"          integer,
+  "activebadge"    integer, -- DP-054: position-based level number 1..5, not levels.id
   "rating"         real,
   "settings"       integer                     NOT NULL,
   CONSTRAINT "users_accountstate_fkey" FOREIGN KEY (accountstate) REFERENCES public.accountstates(id),
+  CONSTRAINT "users_activebadge_check" CHECK (activebadge BETWEEN 1 AND 5),
   CONSTRAINT "users_firebaseuid_key" UNIQUE (firebaseuid),
   CONSTRAINT "users_level_fkey" FOREIGN KEY (level) REFERENCES public.levels(id),
   CONSTRAINT "users_pkey" PRIMARY KEY (id),

@@ -86,3 +86,11 @@ func (s *NotificationService) CreateReminders() ([]int32, error) {
 	}
 	return ids, nil
 }
+
+func (s *NotificationService) CreateRatingReminders() ([]int32, error) {
+	ids, err := s.notificationRepository.CreateRatingReminders()
+	if err != nil {
+		return []int32{}, err
+	}
+	return ids, nil
+}

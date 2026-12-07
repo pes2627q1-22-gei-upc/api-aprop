@@ -14,24 +14,26 @@ import (
 
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
 	"api-aprop/internal/repositories/postgres/sqlc"
 )
 
 // EventRepository stores events in Postgres using the sqlc generated queries.
 type EventRepository struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	location *time.Location
 }
 
 var _ event_repository.Repository = (*EventRepository)(nil)
 
-func NewEventRepository(pool *pgxpool.Pool) *EventRepository {
-	return &EventRepository{pool: pool, queries: sqlc.New(pool)}
+func NewEventRepository(pool *pgxpool.Pool, locations ...*time.Location) *EventRepository {
+	return &EventRepository{pool: pool, queries: sqlc.New(pool), location: appLocation(locations)}
 }
 
 // Create stores the event, its official or unofficial row and its categories in a single transaction.
-func (r *EventRepository) Create(e event_model.Event, official bool) (event_model.Event, error) {
+func (r *EventRepository) Create(e event_model.Event, official bool, award *xp_model.Award) (event_model.Event, error) {
 	ctx := context.Background()
 	var row sqlc.Event
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
@@ -41,7 +43,19 @@ func (r *EventRepository) Create(e event_model.Event, official bool) (event_mode
 		if err != nil {
 			return err
 		}
-		return setCategories(ctx, q, int(row.ID), e.Categories, official, false)
+		if err := setCategories(ctx, q, int(row.ID), e.Categories, official, false); err != nil {
+			return err
+		}
+		if award != nil && !official {
+			entityID := int(row.ID)
+			awardValue := *award
+			awardValue.EntityID = &entityID
+			uid := e.Creator
+			if _, err := awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(e.DateCreated, r.location)); err != nil {
+				return fmt.Errorf("award event creation XP: %w", err)
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return event_model.Event{}, err
@@ -53,6 +67,24 @@ func (r *EventRepository) Create(e event_model.Event, official bool) (event_mode
 	res.DateCreated = e.DateCreated
 	res.Categories = e.Categories
 	return res, nil
+}
+
+func eventAwardDate(at time.Time, location *time.Location) time.Time {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return at.In(location)
+}
+
+func appLocation(locations []*time.Location) *time.Location {
+	if len(locations) > 0 && locations[0] != nil {
+		return locations[0]
+	}
+	location, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		return time.Local
+	}
+	return location
 }
 
 func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, official bool) (sqlc.Event, error) {
@@ -206,7 +238,7 @@ func (r *EventRepository) CreateOrReplace(e event_model.Event) (event_model.Even
 		Enddate:      toDate(e.EndDate),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return r.Create(e, true)
+		return r.Create(e, true, nil)
 	}
 	if err != nil {
 		return event_model.Event{}, fmt.Errorf("check event %d: %w", e.ID, err)
@@ -612,6 +644,8 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 		Creator:      r.Creator,
 		Datecreated:  r.Datecreated,
 		Category:     r.Category,
+		Rating:       r.Rating,
+		State:        r.State,
 	}
 }
 
@@ -922,6 +956,9 @@ func mapEventRowToModel(row sqlc.ListMapEventsRow, cats []string) event_model.Ma
 			Startdate:    row.Startdate,
 			Enddate:      row.Enddate,
 			State:        row.State,
+			Rating:       row.Rating,
+			Datecreated:  row.Datecreated,
+			Creator:      row.Creator,
 		}, cats),
 		IsOfficial: row.IsOfficial,
 		HasFriends: row.HasFriends,

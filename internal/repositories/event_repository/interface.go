@@ -6,11 +6,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/xp_model"
 )
 
 // Repository stores and retrieves events.
 type Repository interface {
-	Create(e event_model.Event, official bool) (event_model.Event, error)
+	Create(e event_model.Event, official bool, award *xp_model.Award) (event_model.Event, error)
 	CreateOrReplace(e event_model.Event) (event_model.Event, error)
 	Update(id int, e event_model.Event, official bool) (event_model.Event, error)
 	UpdateImage(ctx context.Context, id int, imageURL string) error

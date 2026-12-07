@@ -371,6 +371,7 @@ type User struct {
 	Name                 pgtype.Text
 	ID                   pgtype.UUID
 	Interesttestprompted bool
+	Activebadge          pgtype.Int4
 }
 
 type Userlevel struct {
@@ -395,4 +396,13 @@ type Userrating struct {
 type Userstate struct {
 	Userid pgtype.UUID
 	State  pgtype.Int4
+}
+
+type XpGain struct {
+	ID       int64
+	Userid   pgtype.UUID
+	Action   string
+	Date     pgtype.Date
+	Points   int32
+	EntityID pgtype.Int4
 }

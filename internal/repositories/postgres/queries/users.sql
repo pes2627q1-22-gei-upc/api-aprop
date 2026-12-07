@@ -1,18 +1,18 @@
 -- name: GetUserByUsername :one
 SELECT u.id, u.firebaseuid, u.username, u.name, u.email, u.profilepicture, u.biography,
-       u.dateregistered, u.accountstate, u.experience, u.level, u.rating, u.settings
+       u.dateregistered, u.accountstate, u.experience, u.level, u.activebadge, u.rating, u.settings
 FROM Users u
 WHERE LOWER(u.Username) = LOWER(sqlc.arg(username)::varchar);
 
 -- name: GetUserByFirebaseUIDWithSettings :one
 SELECT u.id, u.firebaseuid, u.username, u.name, u.email, u.profilepicture, u.biography,
-       u.dateregistered, u.accountstate, u.experience, u.level, u.rating, u.settings
+       u.dateregistered, u.accountstate, u.experience, u.level, u.activebadge, u.rating, u.settings
 FROM Users u
 WHERE u.FirebaseUID = sqlc.arg(firebase_uid)::varchar;
 
 -- name: GetUserByUUID :one
 SELECT u.id, u.firebaseuid, u.username, u.name, u.email, u.profilepicture, u.biography,
-       u.dateregistered, u.accountstate, u.experience, u.level, u.rating, u.settings
+       u.dateregistered, u.accountstate, u.experience, u.level, u.activebadge, u.rating, u.settings
 FROM Users u
 WHERE u.id = sqlc.arg(uuid)::uuid;
 
@@ -51,7 +51,7 @@ ORDER BY ur.RatingDate DESC, ur.Event DESC;
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, ue.creator, ue.datecreated, ue.state
+e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state
 FROM events e
 JOIN unofficialevents ue ON e.id = ue.id
 WHERE ue.creator = sqlc.arg(creator)::uuid
@@ -63,7 +63,8 @@ UPDATE Users SET
     Name = COALESCE(sqlc.narg(name)::varchar, Name),
     Username = COALESCE(sqlc.narg(username)::varchar, Username),
     Biography = COALESCE(sqlc.narg(biography)::varchar, Biography),
-    ProfilePicture = COALESCE(sqlc.narg(profile_picture)::varchar, ProfilePicture)
+    ProfilePicture = COALESCE(sqlc.narg(profile_picture)::varchar, ProfilePicture),
+    ActiveBadge = CASE WHEN sqlc.arg(set_active_badge)::boolean THEN sqlc.narg(active_badge)::integer ELSE ActiveBadge END
 WHERE ID = sqlc.arg(id)::uuid
 RETURNING *;
 

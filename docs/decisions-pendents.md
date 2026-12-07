@@ -38,6 +38,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 
 ## Obertes
 
+### DP-051 · Valors d'XP per acció i llindars dels cinc nivells
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Codex · Taiga #209
+- **Context:** migració `000029_xp_gains`, `xp_service`, fluxos de completar el test, confirmar assistència, valorar i crear esdeveniments.
+- **Dubte:** la història defineix les accions, però no els punts que atorguen ni els llindars dels nivells. El mockup només mostra una barra d'exemple `340/500`. També cal confirmar si repetir el test d'interessos ha de donar XP de nou.
+- **Opcions:** A) confirmar punts i llindars amb el PO · B) adoptar els valors provisionals introduïts en aquesta tasca.
+- **Provisionalment:** `10/20/20/30` punts per completar test/confirmar assistència/valorar/crear esdeveniment; llindars `0/100/340/500/1000`. Els premis s'escriuen a la mateixa transacció que l'acció. Assistència, valoració i creació es dedupliquen per usuari/acció/esdeveniment; el test d'interessos només premia la primera compleció, també si es repeteix. Accions sense entitat (test) es dedupliquen amb índex específic; els llindars i punts continuen pendents de confirmació.
+- **Qui decideix:** PO (professor) + equip
+- **Resolució:** 2026-12-03 · l'usuari confirma els valors: 10/20/20/30 punts (test/assistència/valoració/creació) i llindars 0/100/340/500/1000; el test d'interessos només dona XP la primera vegada. Queda a la migració `000029_xp_gains` i a `xp_model`.
+
 ### DP-001 · Internacionalització de la UI
 - **Estat:** oberta
 - **Obert per:** 2026-10-16 · configuració IA (Cursor)
@@ -646,7 +656,7 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 ### DP-052 · Exportació a Google Calendar: calendari, dates i fallada parcial
 - **Estat:** resolta 2026-12-03
 - **Obert per:** 2026-12-02 · Cursor (Grok 4.7) · Taiga #200 (US #57)
-- **Context:** `google_calendar_client`, `calendar_export_service`, `agenda_handler`, migració 000031 (`SignUp.ExportedGoogle` = exportadaGoogle). Contracte amb el frontend: `POST /users/me/agenda/export-google`, cos `{"access-token"}`, `200` `{"exported","skipped","failed"}`, `400`/`401`/`502`.
+- **Context:** `google_calendar_client`, `calendar_export_service`, `agenda_handler`, migració 000033 (`SignUp.ExportedGoogle` = exportadaGoogle). Contracte amb el frontend: `POST /users/me/agenda/export-google`, cos `{"access-token"}`, `200` `{"exported","skipped","failed"}`, `400`/`401`/`502`.
 - **Dubte:**
   1. El calendari de destí és `primary`. L'US no diu si l'usuari en pot triar un altre.
   2. `Events.StartDate`/`EndDate` són `date`. S'envien com a esdeveniment de dia sencer. Google tracta `end.date` com a exclusiu, així que s'hi suma un dia (sense data de fi, dura un dia). No s'envia hora ni zona.
@@ -657,6 +667,26 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Provisionalment:** A. Continuen pendents la selecció del calendari de destí, el format d'esdeveniment (dia sencer o horari) i el límit de durada del lot. `TODO(DP-052)` a `calendar_export_service` i `google_calendar_client`.
 - **Qui decideix:** equip + frontend
 - **Resolució:** 2026-12-03 · s'adopta A: calendari `primary`, esdeveniments de dia sencer, `200` amb `failed` en fallades parcials i `502` només si no s'ha exportat res. El límit de 15 s del servidor es revisarà si apareixen agendes molt llargues.
+
+### DP-053 · Perfil sense XP si falla el càlcul (#213)
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Antigravity (Gemini 4 Neon) · branca `feature/xp-profile-213` (Taiga #213)
+- **Context:** `internal/services/user_service/user_service.go` (`GetUserProfile`, `xpSummary`). (DP-051 = valors d'XP; DP-052 reservada en una altra branca.)
+- **Dubte:** si la consulta a `xp_service.GetUserXP` falla (p. ex. error de BD a `xp_gains`/`levels`), no està confirmat si `GET /users/me` i `GET /users/{id}` han de fallar (`500`) o servir igualment el perfil degradat.
+- **Opcions:** A) registrar `slog.Warn` i retornar el perfil amb fallback `xp_model.CalculateLevel(0, nil)` (nivell 1, 0 XP i les 5 insígnies provisionals) · B) propagar l'error i retornar `500`.
+- **Provisionalment:** A (`TODO(DP-053)` a `internal/services/user_service/user_service.go`), coherent amb el fallback dels avatars (`resolveAvatars`).
+- **Qui decideix:** backend + frontend
+- **Resolució:** 2026-12-03 · s'adopta A: si falla la consulta d'XP, el perfil es serveix amb nivell 1 i 0 XP i l'error es registra amb `slog.Warn`.
+
+### DP-054 · El distintiu actiu guarda el número de nivell, no l'id de `levels` (#217)
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Cursor (Grok 4.7) · Taiga #217
+- **Context:** migració `000030_user_active_badge`, `supabase/schemas/public/tables/users.sql`, `internal/services/user_service/active_badge.go`, `GetUserProfile`.
+- **Dubte:** `Users.ActiveBadge` no pot ser FK a `levels(id)` perquè el nivell del perfil és el número de posició 1..5 (Tasca #213) i els id de `levels` poden no ser seqüencials. Tampoc està decidit què fer amb el distintiu si l'usuari baixa de nivell o es queda sense XP.
+- **Opcions:** A) desar el número de posició (1..5) amb `CHECK`, sense FK; el distintiu seleccionat es conserva si el nivell baixa o l'XP es buida, i només es valida en seleccionar-lo contra `CurrentLevel.Number` · B) esborrar el distintiu quan el nivell actual queda per sota · C) FK a `levels(id)` i comparar amb `CurrentLevel.ID`.
+- **Provisionalment:** A. El valor es conserva també si el càlcul d'XP falla i el perfil cau al nivell 1 (DP-053). `TODO(DP-054)` a la migració, l'esquema, `active_badge.go` i `GetUserProfile`.
+- **Qui decideix:** backend + PO
+- **Resolució:** 2026-12-03 · s'adopta A: es desa el número de posició 1..5 amb `CHECK` i sense FK. Un usuari només pot pujar de nivell: l'XP no es resta mai (`xp_gains.entity_id` no té FK en cascada a `events`), així que el distintiu triat sempre és d'un nivell assolit.
 
 ## Resoltes
 

@@ -22,7 +22,7 @@ WHERE UserID = sqlc.arg(user_id)::uuid AND Event = sqlc.arg(event_id)::integer;
 -- name: CreateUserRating :execrows
 INSERT INTO UserRatings (rater, rated, ratingdate, event, rating)
 VALUES (sqlc.arg(rater)::uuid, sqlc.arg(rated)::uuid, now(), sqlc.arg(event)::integer, sqlc.arg(rating)::integer)
-ON CONFLICT (rater, rated, event) DO NOTHING;
+ON CONFLICT (rater, event) DO NOTHING;
 
 -- name: UpdateUserRating :execrows
 UPDATE UserRatings SET Rating=sqlc.arg(rating)::integer

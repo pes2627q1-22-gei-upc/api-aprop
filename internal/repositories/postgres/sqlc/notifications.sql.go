@@ -97,12 +97,43 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 	return id, err
 }
 
+const createRatingReminders = `-- name: CreateRatingReminders :many
+WITH nottype AS (SELECT id from notificationtypes where name='Valoracio')
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT su.userid, now(), nt.id, e.id, CONCAT('No t''oblidis de valorar l''esdeveniment ', e.title, '!')
+from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
+left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
+where n.id is null and exists(select settings, notificationtype from allowednotifications where settings=st.id and notificationtype=nt.id)
+and su.attendance and ((not exists(select userid, event, ratingdate, rating from eventratings er where er.event=e.id and er.userid=su.userid))
+or (exists(select id, creator, datecreated, state from unofficialevents ue where ue.id=e.id) and not exists(select id, creator, datecreated, state, rater, rated, event, ratingdate, rating from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id
+`
+
+func (q *Queries) CreateRatingReminders(ctx context.Context) ([]int32, error) {
+	rows, err := q.db.Query(ctx, createRatingReminders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createReminders = `-- name: CreateReminders :many
 WITH nottype AS (SELECT id from notificationtypes where name='Recordatori')
 INSERT INTO notifications (userid, notificationdate, type, event, text)
 SELECT su.userid, now(), nt.id, e.id, CONCAT(e.title, ' comença aviat. No hi faltis!')
 from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
-left join notifications n on (n.event=e.id and n.userid=su.userid)
+left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
 where n.id is null and exists(select settings, notificationtype from allowednotifications where settings=st.id and notificationtype=nt.id)
 and e.startdate - now() > '0 seconds'::interval and e.startdate - now() < st.notificationbefore
 returning id
@@ -259,6 +290,7 @@ INSERT INTO notificationtypes (name) values
     ('Social'),
     ('Recomanacio'),
     ('Recordatori'),
+    ('Valoracio'),
     ('Cancelacio') on conflict do nothing
 `
 

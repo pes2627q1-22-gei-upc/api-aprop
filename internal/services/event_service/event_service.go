@@ -15,6 +15,7 @@ import (
 	"api-aprop/internal/clients/talaia_client"
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
 	"api-aprop/internal/repositories/preference_repository"
 	"api-aprop/internal/repositories/user_repository"
@@ -206,13 +207,17 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	e.Creator = creatorUUID
 	e.DateCreated = now
 
-	ret, err := s.eventRepository.Create(e, false)
+	award := &xp_model.Award{Action: "event_created", Points: xp_model.PointsEventCreated}
+	ret, err := s.eventRepository.Create(e, false, award)
 	if errors.Is(err, event_repository.ErrCategoryNotAllowed) {
 		return event_model.Event{}, ErrCategoryNotAllowed
 	} else if errors.Is(err, event_repository.ErrCategoryNotFound) {
 		return event_model.Event{}, ErrCategoryNotFound
 	}
-	return ret, err
+	if err != nil {
+		return ret, err
+	}
+	return ret, nil
 }
 
 // UpdateUnofficialEvent replaces the fields of an unofficial event. Only Active events can be modified. The creator
