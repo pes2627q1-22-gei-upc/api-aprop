@@ -3185,7 +3185,7 @@ components:
 
     UserProfile:
       type: object
-      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, active-badge, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
+      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, active-badge, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
       properties:
         id:
           type: string

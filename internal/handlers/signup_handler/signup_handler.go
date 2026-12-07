@@ -47,6 +47,7 @@ func (h *SignUpHandler) RegisterRoutes(mux *http.ServeMux) {
 
 	// User events calendar
 	mux.HandleFunc("GET /users/{userId}/signups", h.ListUserEvents)
+	mux.HandleFunc("GET /users/{userId}/events", h.ListUserEvents)
 	mux.HandleFunc("GET /users/{userId}/attended", h.ListUserAttendedEvents)
 }
 
@@ -188,8 +189,12 @@ func (h *SignUpHandler) ListUserAttendedEvents(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	requesterID, ok := requester.ID(w, r, h.resolver)
+	if !ok {
+		return
+	}
 
-	events, err := h.signUpService.ListUserAttendedEvents(r.Context(), r.PathValue("userId"), signup_model.DateRange{From: from, To: to})
+	events, err := h.signUpService.ListUserAttendedEvents(r.Context(), r.PathValue("userId"), requesterID, signup_model.DateRange{From: from, To: to})
 	if err != nil {
 		writeServiceError(w, err)
 		return

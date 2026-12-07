@@ -27,6 +27,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		response.WriteError(w, http.StatusBadRequest, "invalid date range: from must not be after to")
 	case errors.Is(err, signup_service.ErrEventCanceled):
 		response.WriteError(w, http.StatusBadRequest, "event has been canceled")
+	case errors.Is(err, signup_service.ErrUserNotFound):
+		response.WriteError(w, http.StatusNotFound, "user not found")
+	case errors.Is(err, signup_service.ErrPrivatePlans):
+		response.WriteError(w, http.StatusBadRequest, "target user's plans are private to you")
 	default:
 		log.Printf("internal error: %v", err)
 		response.WriteError(w, http.StatusInternalServerError, "internal server error")

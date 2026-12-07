@@ -209,7 +209,7 @@ func (s *SignUpService) ListUserEvents(ctx context.Context, userID string, dateR
 	return events, nil
 }
 
-func (s *SignUpService) ListUserAttendedEvents(ctx context.Context, userID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+func (s *SignUpService) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
 	userID, err := user_model.NormalizeID(userID)
 	if err != nil {
 		return nil, err
@@ -218,8 +218,12 @@ func (s *SignUpService) ListUserAttendedEvents(ctx context.Context, userID strin
 		return nil, fmt.Errorf("%w: from is after to", ErrInvalidDateRange)
 	}
 
-	events, err := s.signUpRepository.ListUserAttendedEvents(ctx, userID, dateRange)
-	if err != nil {
+	events, err := s.signUpRepository.ListUserAttendedEvents(ctx, userID, requesterID, dateRange)
+	if errors.Is(err, signup_repository.ErrUserNotFound) {
+		return nil, ErrUserNotFound
+	} else if errors.Is(err, signup_repository.ErrPrivatePlans) {
+		return nil, ErrPrivatePlans
+	} else if err != nil {
 		return nil, err
 	}
 	if events == nil {

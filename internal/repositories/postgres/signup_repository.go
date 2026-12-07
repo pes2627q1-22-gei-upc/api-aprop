@@ -163,11 +163,38 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 	return events, nil
 }
 
-func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
 	uid, err := user_model.ParseID(userID)
 	if err != nil {
 		return nil, err
 	}
+	user, err := r.queries.GetUserByUUID(ctx, uid)
+	if err != nil {
+		return nil, signup_repository.ErrUserNotFound
+	}
+	reqid, err := user_model.ParseID(requesterID)
+	if err != nil {
+		return nil, err
+	}
+
+	if uid != reqid {
+		settingsrows, err := r.queries.GetSettings(ctx, user.Settings)
+		if err != nil {
+			return nil, err
+		}
+		settings := toSettings(settingsrows, "", false)
+		if !settings.ShowPlans {
+			return nil, signup_repository.ErrPrivatePlans
+		}
+		friends, err := r.queries.AreFriends(ctx, sqlc.AreFriendsParams{User1: uid, User2: reqid})
+		if err != nil {
+			return nil, err
+		}
+		if !friends {
+			return nil, signup_repository.ErrPrivatePlans
+		}
+	}
+
 	params := sqlc.ListUserAttendedEventsParams{UserID: uid}
 	if dateRange.From != nil {
 		params.FromDate = pgtype.Timestamptz{
