@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -26,14 +27,25 @@ func TestMigrateFSWithSupabase_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read embedded migrations: %v", err)
 	}
-	last := 0
+	// Numbering can have gaps while branches are merged, so versions come from the file names.
+	count, last, prev := 0, 0, 0
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".up.sql") {
-			last++
+		if !strings.HasSuffix(e.Name(), ".up.sql") {
+			continue
+		}
+		v, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0])
+		if err != nil {
+			t.Fatalf("parse migration version %q: %v", e.Name(), err)
+		}
+		count++
+		if v > last {
+			last, prev = v, last
+		} else if v > prev {
+			prev = v
 		}
 	}
-	if last < 2 {
-		t.Fatalf("need at least 2 migrations, found %d", last)
+	if count < 2 {
+		t.Fatalf("need at least 2 migrations, found %d", count)
 	}
 
 	ctx := context.Background()
@@ -66,8 +78,8 @@ func TestMigrateFSWithSupabase_Integration(t *testing.T) {
 	).Scan(&supaCount); err != nil {
 		t.Fatalf("count supabase migrations: %v", err)
 	}
-	if supaCount != last {
-		t.Fatalf("supabase_migrations count = %d, want %d", supaCount, last)
+	if supaCount != count {
+		t.Fatalf("supabase_migrations count = %d, want %d", supaCount, count)
 	}
 
 	// 2. Simulate Render stuck in a dirty last version while Supabase already has it.
@@ -91,14 +103,14 @@ func TestMigrateFSWithSupabase_Integration(t *testing.T) {
 		t.Fatalf("after healing: version=%d dirty=%v, want (%d, false)", ver, dirty, last)
 	}
 
-	// 3. Simulate Supabase pushed the last migration ahead of golang-migrate (at last-1).
+	// 3. Simulate Supabase pushed the last migration ahead of golang-migrate (at the previous version).
 	if _, err := drv.Pool().Exec(ctx,
-		"UPDATE public.schema_migrations SET version = $1, dirty = false", last-1,
+		"UPDATE public.schema_migrations SET version = $1, dirty = false", prev,
 	); err != nil {
-		t.Fatalf("set version %d: %v", last-1, err)
+		t.Fatalf("set version %d: %v", prev, err)
 	}
 	if err := drv.MigrateFSWithSupabase(migrations.EmbedFS, supabase.MigrationsFS); err != nil {
-		t.Fatalf("catching up from %d to %d failed: %v", last-1, last, err)
+		t.Fatalf("catching up from %d to %d failed: %v", prev, last, err)
 	}
 	if err := drv.Pool().QueryRow(ctx,
 		"SELECT version, dirty FROM public.schema_migrations",
