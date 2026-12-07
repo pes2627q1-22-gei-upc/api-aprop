@@ -169,7 +169,7 @@ type ListReportsRow struct {
 	EventTitle           pgtype.Text
 	EventDescription     pgtype.Text
 	EventImages          pgtype.Text
-	EventStartDate       pgtype.Date
+	EventStartDate       pgtype.Timestamptz
 	EventState           string
 	EventCreator         pgtype.UUID
 	CreatorUsername      pgtype.Text

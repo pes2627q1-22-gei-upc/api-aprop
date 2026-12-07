@@ -530,7 +530,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if startBeforeTmp == "" {
 		startBefore = time.Time{}
 	} else {
-		startBefore, err = parseListFilterTime(startBeforeTmp)
+		startBefore, err = parseListFilterTime(startBeforeTmp, true)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: startBefore: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -539,7 +539,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if startAfterTmp == "" {
 		startAfter = time.Time{}
 	} else {
-		startAfter, err = parseListFilterTime(startAfterTmp)
+		startAfter, err = parseListFilterTime(startAfterTmp, false)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: startAfter: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -548,7 +548,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if endBeforeTmp == "" {
 		endBefore = time.Time{}
 	} else {
-		endBefore, err = parseListFilterTime(endBeforeTmp)
+		endBefore, err = parseListFilterTime(endBeforeTmp, true)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: endBefore: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -557,7 +557,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if endAfterTmp == "" {
 		endAfter = time.Time{}
 	} else {
-		endAfter, err = parseListFilterTime(endAfterTmp)
+		endAfter, err = parseListFilterTime(endAfterTmp, false)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: endAfter: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -1120,12 +1120,23 @@ func fromTimestamptz(ts pgtype.Timestamptz) time.Time {
 	return ts.Time.UTC()
 }
 
-// parseListFilterTime accepts both RFC3339 timestamps and the legacy gencat millisecond layout.
-func parseListFilterTime(s string) (time.Time, error) {
+// parseListFilterTime accepts both RFC3339 timestamps and the legacy zone-less millisecond layout.
+// When inclusiveEndOfDay is true and the caller sent a legacy zone-less midnight value
+// (e.g. "2027-01-15T00:00:00.000"), the bound extends to 23:59:59.999999Z so timed events
+// on that day remain included.
+func parseListFilterTime(s string, inclusiveEndOfDay bool) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
 		return t.UTC(), nil
 	}
-	return time.Parse("2006-01-02T15:04:05.000", s)
+	t, err := time.Parse("2006-01-02T15:04:05.000", s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	u := t.UTC()
+	if inclusiveEndOfDay && u.Hour() == 0 && u.Minute() == 0 && u.Second() == 0 && u.Nanosecond() == 0 {
+		return u.Add(24*time.Hour - time.Microsecond), nil
+	}
+	return u, nil
 }
 
 func toPGXFloat(f float32) pgtype.Float4 {

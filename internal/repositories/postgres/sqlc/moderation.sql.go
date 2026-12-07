@@ -258,8 +258,8 @@ type ListUnofficialEventsForReviewRow struct {
 	Place                   string
 	Municipality            string
 	Address                 string
-	Startdate               pgtype.Date
-	Enddate                 pgtype.Date
+	Startdate               pgtype.Timestamptz
+	Enddate                 pgtype.Timestamptz
 	Datecreated             pgtype.Timestamp
 	State                   string
 	Reviewstatus            string

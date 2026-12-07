@@ -202,3 +202,28 @@ func TestToModel_PreservesTimestamp(t *testing.T) {
 		t.Errorf("expected zero times for NULL dates, got start=%v end=%v", gotNull.StartDate, gotNull.EndDate)
 	}
 }
+
+func TestParseListFilterTime_SingleDayAndRFC3339(t *testing.T) {
+	// Single-day filter sent by Flutter: startAfter == startBefore == "2027-01-15T00:00:00.000"
+	after, err := parseListFilterTime("2027-01-15T00:00:00.000", false)
+	if err != nil {
+		t.Fatalf("parseListFilterTime(startAfter): %v", err)
+	}
+	before, err := parseListFilterTime("2027-01-15T00:00:00.000", true)
+	if err != nil {
+		t.Fatalf("parseListFilterTime(startBefore): %v", err)
+	}
+	timedEvent := time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)
+	if timedEvent.Before(after) || timedEvent.After(before) {
+		t.Errorf("timed event %v should fall within [%v, %v]", timedEvent, after, before)
+	}
+
+	// Explicit RFC3339 stays exact even when inclusiveEndOfDay is true
+	exact, err := parseListFilterTime("2027-01-15T00:00:00Z", true)
+	if err != nil {
+		t.Fatalf("parseListFilterTime(RFC3339): %v", err)
+	}
+	if !exact.Equal(time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("RFC3339 exact = %v, want 2027-01-15T00:00:00Z", exact)
+	}
+}
