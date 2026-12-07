@@ -29,10 +29,10 @@ const (
 
 // titles is the title of the push of each notification type (NotificationTypes.Name).
 var titles = map[string]string{
-	"Social":      "Social",
-	"Recordatori": "Recordatori",
-	"Recomanacio": "Recomanació",
-	"Cancelacio":  "Esdeveniment cancel·lat",
+	"Social":                         "Social",
+	"Recordatori":                    "Recordatori",
+	"Recomanacio":                    "Recomanació",
+	"Cancelacio":                     "Esdeveniment cancel·lat",
 	notification_model.AdminTypeName: "Administració",
 }
 
