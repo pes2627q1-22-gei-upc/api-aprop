@@ -53,8 +53,8 @@ WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid AND s.attendance=true
 )
-AND (sqlc.narg(from_date)::timestamptz IS NULL OR COALESCE(e.EndDate, e.StartDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz END) >= sqlc.narg(from_date))
-AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate IS NULL OR e.StartDate < (sqlc.narg(to_date)::timestamptz + INTERVAL '1 day'))
+AND (sqlc.narg(from_date)::timestamptz IS NULL OR COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz ELSE e.StartDate END) >= sqlc.narg(from_date))
+AND (sqlc.narg(to_date)::timestamptz IS NULL OR (e.StartDate IS NULL AND e.Permanent) OR e.StartDate < (sqlc.narg(to_date)::timestamptz + INTERVAL '1 day'))
 ORDER BY e.StartDate ASC NULLS LAST, e.id ASC;
 
 -- name: SetSignUpAttendance :execrows

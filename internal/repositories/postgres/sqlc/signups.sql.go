@@ -226,8 +226,8 @@ WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = $1::uuid AND s.attendance=true
 )
-AND ($2::timestamptz IS NULL OR COALESCE(e.EndDate, e.StartDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz END) >= $2)
-AND ($3::timestamptz IS NULL OR e.StartDate IS NULL OR e.StartDate < ($3::timestamptz + INTERVAL '1 day'))
+AND ($2::timestamptz IS NULL OR COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz ELSE e.StartDate END) >= $2)
+AND ($3::timestamptz IS NULL OR (e.StartDate IS NULL AND e.Permanent) OR e.StartDate < ($3::timestamptz + INTERVAL '1 day'))
 ORDER BY e.StartDate ASC NULLS LAST, e.id ASC
 `
 

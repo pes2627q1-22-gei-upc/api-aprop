@@ -683,8 +683,8 @@ SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule,
     WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate)
     and ($3::int = 0 or exists (select 1 from eventcategories ec where ec.event=e.id and ec.category = $3::int))   -- category filter
     and ($4::text = '' or e.region = $4::text)    -- region filter
-    and ($5::timestamptz is null or e.startdate is null or e.startdate <= $5::timestamptz)   -- start-before filter
-    and ($6::timestamptz is null or e.startdate is null or e.startdate >= $6::timestamptz)   -- start-after filter
+    and ($5::timestamptz is null or (e.startdate is null and e.permanent) or e.startdate <= $5::timestamptz)   -- start-before filter
+    and ($6::timestamptz is null or (e.startdate is null and e.permanent) or e.startdate >= $6::timestamptz)   -- start-after filter
     and ($7::timestamptz is null or e.enddate <= $7::timestamptz)   -- end-before filter
     and (($8::timestamptz is null and (e.enddate is null or e.enddate > now())) or e.enddate >= $8::timestamptz)   -- end-after filter
     and ($9::boolean is null or e.permanent = $9::boolean)  -- permanent filter

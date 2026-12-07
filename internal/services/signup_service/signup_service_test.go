@@ -686,3 +686,22 @@ func TestSetAttendancePassesAtomicXPAwardOnlyOnConfirmation(t *testing.T) {
 		t.Fatalf("unexpected XP award: %+v", repo.gotAward)
 	}
 }
+
+func TestSetAttendancePermanentEventWithZeroStartDate(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	yes := true
+	repo := &fakeRepository{isSignedUp: true, attendanceUpdated: true}
+	svc := NewSignUpService(repo, &startEventRepository{fakeEventRepository: fakeEventRepository{exists: true}, start: time.Time{}}, &fakeNotificationRepository{})
+	svc.now = func() time.Time { return now }
+
+	res, err := svc.SetAttendance(context.Background(), validUserID, 7, &yes)
+	if err != nil {
+		t.Fatalf("SetAttendance for permanent event with zero StartDate failed: %v", err)
+	}
+	if res.EventID != 7 || res.Attendance == nil || !*res.Attendance {
+		t.Fatalf("unexpected attendance result: %+v", res)
+	}
+	if repo.gotAward == nil || repo.gotAward.Action != "attendance_confirmed" {
+		t.Fatalf("expected attendance_confirmed XP award, got %+v", repo.gotAward)
+	}
+}
