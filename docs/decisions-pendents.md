@@ -688,6 +688,22 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + PO
 - **Resolució:** 2026-12-03 · s'adopta A: es desa el número de posició 1..5 amb `CHECK` i sense FK. Un usuari només pot pujar de nivell: l'XP no es resta mai (`xp_gains.entity_id` no té FK en cascada a `events`), així que el distintiu triat sempre és d'un nivell assolit.
 
+### DP-055 · Rol de moderador (`Users.IsAdmin`) i accés a la webapp d'administració (#333)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/admin-access-333` (Taiga #333, US #332)
+- **Context:** migració `000034_admin_role`, `admin_middleware`, `admin_service`, `router.NewAdminGroup`, `cors_middleware`, `GET /admin/me`.
+- **Dubte / supòsits:**
+  1. **Rol:** columna booleana `Users.IsAdmin` (per defecte `false`) en lloc d'una taula `Administrators`: un moderador és un `Usuari` (el model de domini ho deixa com a `TODO(confirmar)`).
+  2. **Designació segura:** no hi ha cap endpoint per donar o treure el rol. Ho fa algú de l'equip amb accés a Supabase: `UPDATE Users SET IsAdmin = true WHERE Email = '<correu>';`. La RLS de `Users` impedeix fer-ho des de clients externs.
+  3. **Codis:** sense identitat o usuari no registrat → `401`; sense el rol → `403 admin role required`; moderador amb el compte no `Active` → `403 account is not active`. El rol es comprova primer, així un usuari normal no sap res més.
+  4. **Grup `/admin/*`:** qualsevol ruta sota `/admin/` (fins i tot inexistent) passa per `RequireAdmin`; un no moderador rep `403` abans que `404`.
+  5. **CORS:** nova variable `CORS_ADMIN_ORIGINS` (orígens de la webapp separats per comes) que s'afegeix a `CORS_ALLOWED_ORIGINS`. Amb el valor per defecte `*` no cal. El token va a la capçalera `Authorization`, no a galetes: no s'activen credencials CORS.
+  6. **Mode local sense Firebase:** com a la resta de l'API, la capçalera `X-User-ID` identifica l'usuari; en aquest mode qualsevol pot fer-se passar per un moderador si en sap l'UUID. No afecta producció (amb credencials de Firebase el middleware no llegeix la capçalera).
+- **Opcions:** —
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-055)` a la migració 000034 i a `admin_middleware.go`).
+- **Qui decideix:** backend + equip de la webapp (Tasca #334)
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

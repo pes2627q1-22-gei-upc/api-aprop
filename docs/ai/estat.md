@@ -13,6 +13,7 @@
 
 | Taiga | Història / Tasca | Repo | Branca | Responsable | Estat |
 |---|---|---|---|---|---|
+| **#332 / #333** | Accés restringit de moderadors: `Users.IsAdmin` (migració 000034), middleware `RequireAdmin` per a `/admin/*`, `GET /admin/me` i `CORS_ADMIN_ORIGINS` per a la webapp | `api-aprop` | `feature/admin-access-333` | Arnau Serra | Implementat amb tests unitaris; migració i consulta provades contra PostgreSQL 16 local (test d'integració); PR oberta a `develop` (DP-055 oberta) |
 | **#200** | US #57 Exportar al calendari de Google: `POST /users/me/agenda/export-google`, client `google_calendar_client` i `SignUp.ExportedGoogle` | `api-aprop` | `feature/google-calendar-export-200` | — | Revisió aplicada; migració 000033 i SQL no provats contra BD (DP-052 oberta) |
 | **#123** | Veu al xatbot (US #15): `by-voice` a `POST /assistant/messages`, R12 i test `TestR12_VoiceOnlyUser` | `api-aprop` | `feature/assistant-voice-123` | Wenqiang He | El flag, la persistència i R12 ja eren a `develop`; afegit el test amb el nom de la tasca. Sense transcripció d'àudio (el contracte només accepta text) |
 | **#30 / #154** | Repetir el test d'interessos: substitució transaccional R1 a `POST /preferences/test`, nou `GET /preferences/test/status` i selecció diversa amb imatges a `GET /preferences/test` | `api-aprop` | `feature/interest-test-retake-30` | Wenqiang He | Implementat amb tests unitaris i consultes generades amb `sqlc`; pendent de proves d'integració contra PostgreSQL/Supabase (DP-044 oberta) |
