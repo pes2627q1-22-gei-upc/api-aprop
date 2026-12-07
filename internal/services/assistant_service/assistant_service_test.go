@@ -427,6 +427,32 @@ func TestMessageValidate_R12(t *testing.T) {
 	}
 }
 
+// TestR12_VoiceOnlyUser checks R12: perVeu is true only for the user message.
+func TestR12_VoiceOnlyUser(t *testing.T) {
+	repo := &fakeChatbotRepository{}
+	ai := &fakeGroq{responses: []groq_client.ChatCompletionResponse{textReply("D'acord.")}}
+
+	exchange, err := newService(repo, ai, &fakeCatalogue{}).SendMessage(context.Background(), validUserID, "concerts a prop", true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !exchange.UserMessage.ByVoice || exchange.AssistantMessage.ByVoice {
+		t.Fatalf("user by voice = %v, assistant by voice = %v", exchange.UserMessage.ByVoice, exchange.AssistantMessage.ByVoice)
+	}
+	if len(repo.saved) != 2 || repo.saved[0].Sender != chatbot_model.SenderUser || !repo.saved[0].ByVoice ||
+		repo.saved[1].Sender != chatbot_model.SenderAssistant || repo.saved[1].ByVoice {
+		t.Fatalf("saved = %+v", repo.saved)
+	}
+
+	if err := validateMessage(chatbot_model.Message{Sender: chatbot_model.SenderUser, Text: "hola", ByVoice: true}); err != nil {
+		t.Fatalf("user voice: %v", err)
+	}
+	err = validateMessage(chatbot_model.Message{Sender: chatbot_model.SenderAssistant, Text: "hola", ByVoice: true})
+	if !errors.Is(err, chatbot_model.ErrOnlyUserByVoice) {
+		t.Fatalf("assistant voice = %v, want ErrOnlyUserByVoice", err)
+	}
+}
+
 func TestSendMessage_SearchIsRankedForTheRequestingUser(t *testing.T) {
 	ai := &fakeGroq{responses: []groq_client.ChatCompletionResponse{
 		functionCall("c", ToolSearchEvents, `{"category":"teatre"}`),

@@ -44,7 +44,7 @@
 | Sol·licitudAmistat.estat | Pendent, Acceptada, *Rebutjada* | confirmar el nom de l'estat rebutjat |
 | Usuari.estatCompte | Desactivat, … | `TODO(confirmar)` valor actiu |
 | NoOficial.estat | `Active` (actiu), `Withdrawn` (Retirat), `Cancelled` (cancel·lat pel creador) | Columna `UnofficialEvents.State` (migracions 000018 i 000020). `Cancelled` el posa `POST /events/{id}/cancel` (DP-041) |
-| Denúncia.estat | `Pending` (Pendent), `Accepted` (Acceptada), `Rejected` (Rebutjada) | Columna `Reports.State` (migració 000034, DP-056) |
+| Denúncia.estat | `Pending` (Pendent), `Accepted` (Acceptada), `Rejected` (Rebutjada) | Columna `Reports.State` (migració 000035, DP-056) |
 | NotificacióEsdeveniment.tipus | Recordatori, Cancel·lació, RecordatoriValorar, Recomanació, InscripcióAmic | noms exactes al diagrama. A `NotificationTypes` hi ha `Social`, `Recomanacio`, `Recordatori` i `Cancelacio` (migració 000020) |
 | MissatgeXatbot.emissor | Usuari, Xatbot | |
 | Nivell | Curiós/a → Explorador/a → Aventurer/a cultural → Descobridor/a cultural → Ambaixador/a cultural | llindars d'XP `TODO(confirmar)` (mockup: 340/500) |
