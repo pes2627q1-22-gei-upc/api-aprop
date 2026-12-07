@@ -82,11 +82,17 @@ func awardXPTx(ctx context.Context, tx pgx.Tx, uid pgtype.UUID, award xp_model.A
 			idx := slices.IndexFunc(levels, func(r sqlc.Level) bool { return r.ID == int32(levelID) })
 			nottype, err := q.GetNotificationTypeByName(ctx, "Nivell")
 			if err == nil {
-				_, _ = q.CreateNotification(ctx, sqlc.CreateNotificationParams{
-					Userid: uid,
-					Type:   int32(nottype),
-					Text:   fmt.Sprintf(`Has assolit el nivell "%s". Enhorabona!`, levels[idx].Name),
-				})
+				user, _ := q.GetUserByUUID(ctx, uid)
+				settingsrow, err := q.GetSettings(ctx, user.Settings)
+				if err==nil{
+					if slices.IndexFunc(settingsrow, func (s sqlc.GetSettingsRow) bool {return s.Notificationtype==nottype}) != -1{
+						_, _ = q.CreateNotification(ctx, sqlc.CreateNotificationParams{
+							Userid: uid,
+							Type:   int32(nottype),
+							Text:   fmt.Sprintf(`Has assolit el nivell "%s". Enhorabona!`, levels[idx].Name),
+						})
+					}	
+				}
 			}
 		}
 	}
