@@ -342,10 +342,11 @@ type Setting struct {
 }
 
 type Signup struct {
-	Userid     pgtype.UUID
-	Event      int32
-	Signupdate pgtype.Timestamp
-	Attendance pgtype.Bool
+	Userid         pgtype.UUID
+	Event          int32
+	Signupdate     pgtype.Timestamp
+	Attendance     pgtype.Bool
+	Exportedgoogle bool
 }
 
 type Unofficialevent struct {

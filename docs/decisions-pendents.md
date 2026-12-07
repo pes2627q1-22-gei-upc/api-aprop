@@ -653,6 +653,21 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** frontend (contracte i token/FID) + backend + equip (outbox, ADR)
 - **Resolució:**
 
+### DP-052 · Exportació a Google Calendar: calendari, dates i fallada parcial
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Cursor (Grok 4.7) · Taiga #200 (US #57)
+- **Context:** `google_calendar_client`, `calendar_export_service`, `agenda_handler`, migració 000033 (`SignUp.ExportedGoogle` = exportadaGoogle). Contracte amb el frontend: `POST /users/me/agenda/export-google`, cos `{"access-token"}`, `200` `{"exported","skipped","failed"}`, `400`/`401`/`502`.
+- **Dubte:**
+  1. El calendari de destí és `primary`. L'US no diu si l'usuari en pot triar un altre.
+  2. `Events.StartDate`/`EndDate` són `date`. S'envien com a esdeveniment de dia sencer. Google tracta `end.date` com a exclusiu, així que s'hi suma un dia (sense data de fi, dura un dia). No s'envia hora ni zona.
+  3. `skipped` inclou els ja marcats, les activitats vençudes o sense data d'inici i les ja presents a Google (409); `exported` són les creades en aquesta petició.
+  4. Una fallada de Google abans de qualsevol creació respon `502`; després d'una creació respon `200` amb `failed` igual al nombre d'activitats pendents del lot. Els IDs deterministes eviten duplicats en reintents/concurrència; un 409 es marca i compta com a `skipped`.
+  5. Els 401/403 de Google responen `401 google token rejected`, diferenciat de l'error d'autenticació propi. El cos de petició té límit de 4 KiB. El token OAuth (`calendar.events`) viatja al cos i no es desa. El `WriteTimeout` del servidor és 15 s: una agenda llarga pot tallar la petició.
+- **Opcions:** A) calendari `primary`, dia sencer i marcar el que ja s'ha creat abans de retornar `502` · B) calendari configurable i `dateTime` amb hora.
+- **Provisionalment:** A. Continuen pendents la selecció del calendari de destí, el format d'esdeveniment (dia sencer o horari) i el límit de durada del lot. `TODO(DP-052)` a `calendar_export_service` i `google_calendar_client`.
+- **Qui decideix:** equip + frontend
+- **Resolució:** 2026-12-03 · s'adopta A: calendari `primary`, esdeveniments de dia sencer, `200` amb `failed` en fallades parcials i `502` només si no s'ha exportat res. El límit de 15 s del servidor es revisarà si apareixen agendes molt llargues.
+
 ### DP-053 · Perfil sense XP si falla el càlcul (#213)
 - **Estat:** resolta 2026-12-03
 - **Obert per:** 2026-12-02 · Antigravity (Gemini 4 Neon) · branca `feature/xp-profile-213` (Taiga #213)
