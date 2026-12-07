@@ -123,6 +123,9 @@ func (r *SignUpRepository) GetAttendance(ctx context.Context, userID string, eve
 		return nil, err
 	}
 	attendance, err := r.queries.GetAttendance(ctx, sqlc.GetAttendanceParams{Userid: uid, Event: int32(eventID)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("check attendance for user %s and event %d: %w", userID, eventID, err)
 	}
