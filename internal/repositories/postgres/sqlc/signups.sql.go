@@ -215,7 +215,7 @@ func (q *Queries) ListPendingGoogleExport(ctx context.Context, userID pgtype.UUI
 	return items, nil
 }
 
-const listUserSignedUpEvents = `-- name: ListUserSignedUpEvents :many
+const listUserAttendedEvents = `-- name: ListUserAttendedEvents :many
 SELECT
     e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
     e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
@@ -225,6 +225,118 @@ FROM Events e left join officialevents oe on e.id=oe.id left join unofficialeven
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = $1::uuid AND s.attendance=true
+)
+AND ($2::timestamptz IS NULL OR e.EndDate >= $2)
+AND ($3::timestamptz IS NULL OR e.StartDate <= $3)
+ORDER BY e.StartDate ASC, e.id ASC
+`
+
+type ListUserAttendedEventsParams struct {
+	UserID   pgtype.UUID
+	FromDate pgtype.Timestamptz
+	ToDate   pgtype.Timestamptz
+}
+
+type ListUserAttendedEventsRow struct {
+	ID           int32
+	Title        string
+	Subtitle     pgtype.Text
+	Description  pgtype.Text
+	Schedule     pgtype.Text
+	Url          pgtype.Text
+	Tickets      pgtype.Text
+	Ticketsurl   pgtype.Text
+	Free         pgtype.Bool
+	Permanent    pgtype.Bool
+	Modality     pgtype.Text
+	Images       pgtype.Text
+	Videos       pgtype.Text
+	Email        pgtype.Text
+	Place        pgtype.Text
+	Latitude     pgtype.Float4
+	Longitude    pgtype.Float4
+	PostalCode   pgtype.Text
+	Municipality pgtype.Text
+	Region       pgtype.Text
+	Address      pgtype.Text
+	Phone        pgtype.Text
+	Activityurl  pgtype.Text
+	Startdate    pgtype.Date
+	Enddate      pgtype.Date
+	Relatedurls  pgtype.Text
+	Urlnames     pgtype.Text
+	Rating       pgtype.Float4
+	Code         pgtype.Int8
+	Creator      pgtype.UUID
+	Datecreated  pgtype.Timestamp
+	State        NullUnofficialeventstate
+}
+
+// Events the user is signed up to that overlap the optional [from_date, to_date] range.
+// EXISTS returns each event once even if SignUp contains duplicated rows.
+func (q *Queries) ListUserAttendedEvents(ctx context.Context, arg ListUserAttendedEventsParams) ([]ListUserAttendedEventsRow, error) {
+	rows, err := q.db.Query(ctx, listUserAttendedEvents, arg.UserID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserAttendedEventsRow
+	for rows.Next() {
+		var i ListUserAttendedEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Subtitle,
+			&i.Description,
+			&i.Schedule,
+			&i.Url,
+			&i.Tickets,
+			&i.Ticketsurl,
+			&i.Free,
+			&i.Permanent,
+			&i.Modality,
+			&i.Images,
+			&i.Videos,
+			&i.Email,
+			&i.Place,
+			&i.Latitude,
+			&i.Longitude,
+			&i.PostalCode,
+			&i.Municipality,
+			&i.Region,
+			&i.Address,
+			&i.Phone,
+			&i.Activityurl,
+			&i.Startdate,
+			&i.Enddate,
+			&i.Relatedurls,
+			&i.Urlnames,
+			&i.Rating,
+			&i.Code,
+			&i.Creator,
+			&i.Datecreated,
+			&i.State,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserSignedUpEvents = `-- name: ListUserSignedUpEvents :many
+SELECT
+    e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
+    e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
+    e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
+    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state
+FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+WHERE EXISTS (
+    SELECT 1 FROM SignUp s
+    WHERE s.Event = e.id AND s.UserID = $1::uuid
 )
 AND ($2::timestamptz IS NULL OR e.EndDate >= $2)
 AND ($3::timestamptz IS NULL OR e.StartDate <= $3)

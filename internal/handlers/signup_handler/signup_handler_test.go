@@ -71,6 +71,9 @@ func (f *fakeService) ListUserEvents(_ context.Context, userID string, dateRange
 	f.gotRange = dateRange
 	return f.events, f.listErr
 }
+func (f *fakeService) ListUserAttendedEvents(_ context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	return []event_model.Event{}, nil
+}
 
 // newMux registers the handler with the same patterns as the router so path values are set.
 func newMux(s signup_service.Service) *http.ServeMux {
@@ -312,7 +315,7 @@ func TestListUserEvents(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := tt.service
-			req := httptest.NewRequest(http.MethodGet, "/users/"+tt.userID+"/events"+tt.query, nil)
+			req := httptest.NewRequest(http.MethodGet, "/users/"+tt.userID+"/signups"+tt.query, nil)
 
 			rec := serve(&s, req)
 
@@ -604,7 +607,7 @@ func TestListUserEvents_Lang(t *testing.T) {
 	s := &fakeService{events: []event_model.Event{{ID: 1, Title: "Festa"}}}
 	mux := http.NewServeMux()
 	NewSignUpHandler(s, fakeResolver{id: validUserID}).WithTranslator(langTranslator{}).RegisterRoutes(mux)
-	base := "/users/" + validUserID + "/events?from=2026-01-01&to=2026-12-31"
+	base := "/users/" + validUserID + "/signups?from=2026-01-01&to=2026-12-31"
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, base+"&lang=en", nil))

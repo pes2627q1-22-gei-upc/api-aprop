@@ -163,6 +163,62 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 	return events, nil
 }
 
+func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return nil, err
+	}
+	user, err := r.queries.GetUserByUUID(ctx, uid)
+	if err != nil {
+		return nil, signup_repository.ErrUserNotFound
+	}
+	reqid, err := user_model.ParseID(requesterID)
+	if err != nil {
+		return nil, err
+	}
+
+	if uid != reqid {
+		settingsrows, err := r.queries.GetSettings(ctx, user.Settings)
+		if err != nil {
+			return nil, err
+		}
+		settings := toSettings(settingsrows, "", false)
+		if !settings.ShowPlans {
+			return nil, signup_repository.ErrPrivatePlans
+		}
+		friends, err := r.queries.AreFriends(ctx, sqlc.AreFriendsParams{User1: uid, User2: reqid})
+		if err != nil {
+			return nil, err
+		}
+		if !friends {
+			return nil, signup_repository.ErrPrivatePlans
+		}
+	}
+
+	params := sqlc.ListUserAttendedEventsParams{UserID: uid}
+	if dateRange.From != nil {
+		params.FromDate = pgtype.Timestamptz{
+			Time:  *dateRange.From,
+			Valid: true,
+		}
+	}
+	if dateRange.To != nil {
+		params.ToDate = pgtype.Timestamptz{
+			Time:  *dateRange.To,
+			Valid: true,
+		}
+	}
+	rows, err := r.queries.ListUserAttendedEvents(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list events of user %s: %w", userID, err)
+	}
+	events := make([]event_model.Event, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, signedUpEventToModel(sqlc.ListUserSignedUpEventsRow(row)))
+	}
+	return events, nil
+}
+
 func (r *SignUpRepository) ListPendingGoogleExport(ctx context.Context, userID string) ([]event_model.Event, error) {
 	uid, err := user_model.ParseID(userID)
 	if err != nil {

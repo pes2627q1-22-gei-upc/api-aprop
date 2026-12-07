@@ -15,4 +15,6 @@ var (
 	ErrNotEnrolled      = errors.New("user is not enrolled in the event")
 	ErrEventNotStarted  = errors.New("event has not started yet")
 	ErrEventCanceled    = errors.New("event has been canceled")
+	ErrUserNotFound     = errors.New("user not found")
+	ErrPrivatePlans     = errors.New("target user's plans are private to you")
 )
