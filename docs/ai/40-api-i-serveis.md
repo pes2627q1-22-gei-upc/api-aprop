@@ -28,6 +28,7 @@ Totes les respostes i cossos de petició utilitzen claus JSON en **kebab-case**.
 |---|---|---|---|
 | `POST /events/{id}/signup` | `SignUpHandler.SignUp` | Inscripció d'un usuari a un esdeveniment | Implementat |
 | `GET /users/{userId}/events` | `SignUpHandler.ListUserEvents` | Consulta de les activitats a les quals s'ha apuntat l'usuari (Agenda) | Implementat |
+| `POST /users/me/agenda/export-google` | `AgendaHandler.ExportGoogle` | Exporta a Google Calendar les activitats futures no marcades (`exportadaGoogle`). Cos `{"access-token"}`; `200` `{"exported","skipped","failed"}`; `400` cos/token invàlid; `401` sense sessió o `google token rejected`; `502` si la primera crida a Google falla | Implementat (US #57, Tasca #200, DP-052) |
 
 ### Valoracions (`rating_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
@@ -125,10 +126,10 @@ La webapp crida l'API des d'un altre origen: cal afegir-lo a `CORS_ADMIN_ORIGINS
 | `GET /admin/events/{id}` | `AdminHandler.GetUnofficialEvent` | Fitxa de moderació: l'esdeveniment i `reports` (totes les denúncies sobre ell). `404` inexistent; `422` oficial o extern | Implementat (Tasca #336, DP-057) |
 | `POST /admin/events/{id}/approve` | `AdminHandler.ApproveEvent` | Marca l'esdeveniment com a revisat (`review-status` `Approved`, `reviewed-by`, `reviewed-at`) i surt del backlog. Torna a `Pending` si el creador en canvia el títol, la descripció o la imatge. `403` si és seu (R14); `409` ja retirat; `422` oficial o extern | Implementat (Tasca #336, DP-057) |
 | `POST /admin/events/{id}/image-scan` | `AdminHandler.ScanImage` | Desa l'anàlisi nsfwjs que la webapp ha fet de la imatge: `{"image": "<URL analitzada>", "predictions": [{"class-name": "Porn", "probability": 0.93}, ...]}` (classes `Drawing`, `Hentai`, `Neutral`, `Porn`, `Sexy`). El backend calcula l'alerta (classe de risc més probable, avís des de 0,6). `200` amb l'esdeveniment; `400` prediccions invàlides; `403` R14; `409` la imatge ja no és la de l'esdeveniment; `422` oficial o extern | Implementat (Tasca #330, DP-058) |
-| `POST /admin/events/{id}/withdraw` | `AdminHandler.WithdrawEvent` | Cos `{"reason": "..."}`. En una transacció: denúncia d'ofici `Accepted` (R7, R15), accepta les denúncies pendents de l'esdeveniment, `state` i `review-status` passen a `Withdrawn` i es notifica els inscrits (tipus `Cancelacio`) i el creador (amb el motiu). `200` amb `{event, report-id, accepted-reports, notified-users}`; `403` R14; `409` ja retirat; `422` oficial o extern (R7) | Implementat (Tasca #176, DP-057) |
+| `POST /admin/events/{id}/withdraw` | `AdminHandler.WithdrawEvent` | Cos `{"reason": "..."}`. En una transacció: denúncia d'ofici `Accepted` (R7, R15), accepta les denúncies pendents de l'esdeveniment, `state` i `review-status` passen a `Withdrawn` i es notifica els inscrits (tipus `Cancelacio`) i el creador (amb el motiu, tipus `Administracio`, que no es pot desactivar). `200` amb `{event, report-id, accepted-reports, notified-users}`; `403` R14; `409` ja retirat; `422` oficial o extern (R7) | Implementat (Tasca #176, DP-057) |
 
 ### Denúncies (`report_handler`, US #41 i #44)
-Taula `Reports` (migració 000034): `Type` `User` (DenúnciaUsuari) o `Event` (DenúnciaEsdeveniment, només `NoOficial`), `State`
+Taula `Reports` (migració 000035): `Type` `User` (DenúnciaUsuari) o `Event` (DenúnciaEsdeveniment, només `NoOficial`), `State`
 `Pending`/`Accepted`/`Rejected`, `ResolvedBy` i `DateResolved` (R15, amb `CHECK`) i `ExOfficio` per a les denúncies d'ofici que crea el
 backend en la moderació proactiva. R14 al backend (i `CHECK` per a l'autodenúncia). Supòsits a DP-056.
 
@@ -180,5 +181,6 @@ Fora del router i del middleware de Firebase: s'autentica amb la capçalera `X-A
 | **Groq AI (Llama 3.3 70B)** | Processament de llenguatge natural i orquestració de consultes per al xatbot | Error 502/504 en el xatbot; la resta de l'app funciona normalment |
 | **Servidor MCP (`cmd/mcp`)** | Eines de catàleg per a Groq AI mitjançant el protocol MCP | Error 502 en el xatbot |
 | **Google Maps API** | Geocodificació i visualització de mapa interactiu | El llistat d'esdeveniments continua actiu |
+| **Google Calendar API v3** | Exportació unidireccional de l'agenda (`google_calendar_client`, token OAuth de l'usuari) | `502` en `POST /users/me/agenda/export-google`; l'agenda interna segueix igual |
 | **Talaia (PES)** | Activitats astronòmiques externes | Mostra únicament activitats locals |
 | **Mobilicat (PES)** | Ens consumeix: estimació de congestió (`POST /api/v1/congestion/estimate`) a partir dels esdeveniments i les inscripcions | Contracte provisional a DP-032; autenticació amb `X-API-Key` |

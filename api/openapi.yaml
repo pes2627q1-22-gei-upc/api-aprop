@@ -1341,6 +1341,91 @@ paths:
               example:
                 error: avatar storage is not available
 
+  /users/me/agenda/export-google:
+    post:
+      tags: [signups]
+      operationId: exportAgendaToGoogle
+      summary: Exporta l'agenda a Google Calendar
+      description: |
+        Copia al calendari principal de Google les activitats de l'agenda de l'usuari autenticat
+        que encara no s'han exportat (`SignUp.ExportedGoogle` / exportadaGoogle) i les marca
+        perquè una altra exportació no les dupliqui. `exported` són les creades en aquesta petició;
+        `skipped` inclou les ja exportades, les que han vençut o no tenen data d'inici i les que Google
+        ja té (409 per l'identificador determinista). `failed` compta les activitats no exportades
+        després d'una fallada de Google quan ja s'ha exportat almenys una activitat. El token OAuth
+        (abast `calendar.events`) no es desa. Google 401/403 respon `401 google token rejected`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [access-token]
+              properties:
+                access-token:
+                  type: string
+                  description: Token d'accés OAuth de Google amb l'abast calendar.events
+            example:
+              access-token: ya29.token
+      responses:
+        '200':
+          description: Exportació feta
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [exported, skipped, failed]
+                properties:
+                  exported:
+                    type: integer
+                    minimum: 0
+                  skipped:
+                    type: integer
+                    minimum: 0
+                  failed:
+                    type: integer
+                    minimum: 0
+              example:
+                exported: 2
+                skipped: 1
+                failed: 0
+        '400':
+          description: Falta el token o el cos no és JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                missingToken:
+                  value:
+                    error: missing access-token
+                invalidBody:
+                  value:
+                    error: invalid request body
+        '401':
+          description: Sessió absent o token OAuth de Google rebutjat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unauthenticated:
+                  value:
+                    error: unauthorized
+                googleTokenRejected:
+                  value:
+                    error: google token rejected
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          description: La primera crida a Google ha fallat abans de poder exportar cap activitat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: google calendar export failed
+
   /users/{id}:
     get:
       tags: [users]
@@ -2013,6 +2098,9 @@ paths:
       tags: [notifications]
       operationId: listNotificationTypes
       summary: Tipus de notificació
+      description: |
+        Tipus que l'usuari pot activar o desactivar (`allowed-notif-types`). No inclou `Administracio` (avisos de
+        moderació), que sempre s'envia; enviar-ne l'ID a `allowed-notif-types` retorna `400`.
       responses:
         '200':
           description: Tipus de notificació
@@ -2679,7 +2767,8 @@ paths:
       description: |
         En una transacció: crea una DenúnciaEsdeveniment d'ofici ja `Accepted` amb el motiu (R7, R15), accepta les
         denúncies pendents sobre l'esdeveniment, el passa a `Withdrawn` (`state` i `review-status`) i notifica els
-        inscrits (tipus `Cancelacio`, «<títol> s'ha retirat.») i el creador (amb el motiu). Es pot retirar un esdeveniment
+        inscrits (tipus `Cancelacio`, «<títol> s'ha retirat.») i el creador (amb el motiu, tipus `Administracio`, que
+        sempre s'envia: no és a la configuració de notificacions). Es pot retirar un esdeveniment
         actiu o cancel·lat. R14: un moderador no retira els seus esdeveniments. Oficials i externs: `422`.
       requestBody:
         required: true

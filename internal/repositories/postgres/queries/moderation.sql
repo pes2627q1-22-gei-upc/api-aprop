@@ -98,13 +98,14 @@ WHERE su.userid <> ue.creator
   AND EXISTS (SELECT 1 FROM allowednotifications WHERE settings = s.id AND notificationtype = nt.id);
 
 -- name: CreateWithdrawalCreatorNotification :exec
--- Tells the creator that a moderator withdrew the event and why. It is a moderation notice: it is always sent.
+-- Tells the creator that a moderator withdrew the event and why. It is a moderation notice of type Administracio, which
+-- is not in the notification settings: it is always sent.
 INSERT INTO notifications (userid, notificationdate, type, event, text)
 SELECT ue.creator, now(), nt.id, e.id,
        CONCAT('El teu esdeveniment ', e.title, ' s''ha retirat per moderació. Motiu: ', sqlc.arg(reason)::varchar)
 FROM unofficialevents ue
 JOIN events e ON e.id = ue.id
-CROSS JOIN (SELECT id FROM notificationtypes WHERE name = 'Cancelacio') nt
+CROSS JOIN (SELECT id FROM notificationtypes WHERE name = 'Administracio') nt
 WHERE ue.id = sqlc.arg(event_id)::integer;
 
 -- name: ResetUnofficialEventReview :exec

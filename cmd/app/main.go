@@ -17,12 +17,14 @@ import (
 
 	"api-aprop/internal/clients/firebase_client"
 	"api-aprop/internal/clients/gencat_client"
+	"api-aprop/internal/clients/google_calendar_client"
 	"api-aprop/internal/clients/groq_client"
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/clients/talaia_client"
 	"api-aprop/internal/clients/translate_client"
 	"api-aprop/internal/drivers/postgres_driver"
 	"api-aprop/internal/handlers/admin_handler"
+	"api-aprop/internal/handlers/agenda_handler"
 	"api-aprop/internal/handlers/assistant_handler"
 	"api-aprop/internal/handlers/auth_handler"
 	"api-aprop/internal/handlers/congestion_handler"
@@ -45,6 +47,7 @@ import (
 	"api-aprop/internal/services/admin_service"
 	"api-aprop/internal/services/assistant_service"
 	"api-aprop/internal/services/auth_service"
+	"api-aprop/internal/services/calendar_export_service"
 	"api-aprop/internal/services/congestion_service"
 	"api-aprop/internal/services/event_service"
 	"api-aprop/internal/services/message_service"
@@ -258,6 +261,7 @@ func main() {
 		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar uploads answer 503 and stored avatars are hidden")
 	}
 	talaiaClient := talaia_client.NewTalaiaClient(httpClient, talaiaEventsURL, talaiaAPIKey)
+	calendarClient := google_calendar_client.New(httpClient, "")
 
 	// CORS: it wraps the auth middleware (see router.NewRouter) because browsers send the preflight without the token.
 	// Requests without an Origin header (mobile app, curl) are not affected.
@@ -310,6 +314,7 @@ func main() {
 		func() time.Time { return time.Now().In(location) }, assistant_service.ReplyTimeout,
 	).WithPreferences(preferenceRepository)
 	signUpService := signup_service.NewSignUpService(signUpRepository, eventRepository, notificationRepository)
+	calendarExportService := calendar_export_service.New(signUpRepository, calendarClient)
 	ratingService := rating_service.NewRatingService(ratingRepository, eventRepository, userRepository)
 	messageService := message_service.NewMessageService(messageRepository, eventRepository).WithAvatarSigner(s3Client)
 	authService := auth_service.NewAuthService(authRepository).WithAvatarSigner(s3Client)
@@ -333,6 +338,7 @@ func main() {
 	eventHandler := event_handler.NewEventHandler(eventService, authService).WithTranslator(translationService)
 	assistantHandler := assistant_handler.NewAssistantHandler(assistantService, authService)
 	signUpHandler := signup_handler.NewSignUpHandler(signUpService, authService).WithTranslator(translationService)
+	agendaHandler := agenda_handler.NewAgendaHandler(calendarExportService, authService)
 	ratingHandler := rating_handler.NewRatingHandler(ratingService, authService)
 	messageHandler := message_handler.NewMessageHandler(messageService, authService)
 	authHandler := auth_handler.NewAuthHandler(authService)
@@ -408,7 +414,7 @@ func main() {
 	mux.Handle(congestion_handler.EstimatePattern, apikey_middleware.New(mobilicatAPIKey)(http.HandlerFunc(congestionHandler.Estimate)))
 	// Public endpoint: whoever forgot the password has no Firebase token. The CORS preflight goes through the router
 	mux.Handle(password_reset_handler.ResetPattern, corsMiddleware(http.HandlerFunc(passwordResetHandler.Reset)))
-	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, reportHandler, adminGroup))
+	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, agendaHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, reportHandler, adminGroup))
 
 	// Server: HTTP/1.1 and HTTP/2 without TLS (h2c)
 	protocols := new(http.Protocols)
