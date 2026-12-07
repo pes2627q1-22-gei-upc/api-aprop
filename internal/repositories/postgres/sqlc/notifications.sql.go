@@ -277,7 +277,7 @@ func (q *Queries) ReadUserNotifications(ctx context.Context, userid pgtype.UUID)
 }
 
 const removeNotificationTypes = `-- name: RemoveNotificationTypes :exec
-DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio'
+DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio' and name!='Valoracio' and name!='Nivell'
 `
 
 func (q *Queries) RemoveNotificationTypes(ctx context.Context) error {
@@ -291,7 +291,8 @@ INSERT INTO notificationtypes (name) values
     ('Recomanacio'),
     ('Recordatori'),
     ('Valoracio'),
-    ('Cancelacio') on conflict do nothing
+    ('Cancelacio'),
+    ('Nivell') on conflict do nothing
 `
 
 func (q *Queries) RestoreNotificationTypes(ctx context.Context) error {

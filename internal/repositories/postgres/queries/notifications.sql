@@ -22,7 +22,7 @@ SELECT * FROM notificationtypes;
 SELECT id FROM notificationtypes where name = $1;
 
 -- name: RemoveNotificationTypes :exec
-DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio';
+DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio' and name!='Valoracio' and name!='Nivell';
 
 -- name: RestoreNotificationTypes :exec
 INSERT INTO notificationtypes (name) values
@@ -30,7 +30,8 @@ INSERT INTO notificationtypes (name) values
     ('Recomanacio'),
     ('Recordatori'),
     ('Valoracio'),
-    ('Cancelacio') on conflict do nothing;
+    ('Cancelacio'),
+    ('Nivell') on conflict do nothing;
 
 -- name: CreateReminders :many
 WITH nottype AS (SELECT id from notificationtypes where name='Recordatori')

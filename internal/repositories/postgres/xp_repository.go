@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -46,32 +47,48 @@ func awardXPTx(ctx context.Context, tx pgx.Tx, uid pgtype.UUID, award xp_model.A
 	if award.EntityID != nil {
 		params.EntityID = pgtype.Int4{Int32: int32(*award.EntityID), Valid: true}
 	}
-	_, err := q.InsertXPGain(ctx, params)
+	total, err := q.SumUserXP(ctx, uid)
+	if err != nil {
+		return false, fmt.Errorf("sum XP gains: %w", err)
+	}
+	oldlevelID, err := q.GetLevelIDForXP(ctx, total)
+	if err != nil {
+		return false, fmt.Errorf("resolve XP level: %w", err)
+	}
+
+	points, err := q.InsertXPGain(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("insert XP gain: %w", err)
 	}
-	total, err := q.SumUserXP(ctx, uid)
-	if err != nil {
-		return false, fmt.Errorf("sum XP gains: %w", err)
-	}
+	total += points
 	levelID, err := q.GetLevelIDForXP(ctx, total)
-	if errors.Is(err, pgx.ErrNoRows) {
-		if err := q.UpdateUserXP(ctx, sqlc.UpdateUserXPParams{Experience: total, UserID: uid}); err != nil {
-			return false, fmt.Errorf("update user XP: %w", err)
-		}
-		return true, nil
-	}
 	if err != nil {
 		return false, fmt.Errorf("resolve XP level: %w", err)
 	}
+
 	if err := q.UpsertUserLevel(ctx, sqlc.UpsertUserLevelParams{UserID: uid, LevelID: levelID}); err != nil {
 		return false, fmt.Errorf("update user level: %w", err)
 	}
 	if err := q.UpdateUserXPAndLevel(ctx, sqlc.UpdateUserXPAndLevelParams{Experience: total, LevelID: levelID, UserID: uid}); err != nil {
 		return false, fmt.Errorf("update user XP: %w", err)
+	}
+
+	if levelID != oldlevelID {
+		levels, err := q.ListLevelsByXP(ctx)
+		if err == nil {
+			idx := slices.IndexFunc(levels, func(r sqlc.Level) bool { return r.ID == int32(levelID) })
+			nottype, err := q.GetNotificationTypeByName(ctx, "Nivell")
+			if err == nil {
+				_, _ = q.CreateNotification(ctx, sqlc.CreateNotificationParams{
+					Userid: uid,
+					Type:   int32(nottype),
+					Text:   fmt.Sprintf(`Has assolit el nivell "%s". Enhorabona!`, levels[idx].Name),
+				})
+			}
+		}
 	}
 	return true, nil
 }
