@@ -13,6 +13,7 @@
 
 | Taiga | Història / Tasca | Repo | Branca | Responsable | Estat |
 |---|---|---|---|---|---|
+| **#41 / #173 i #44 / #177** | Denúncies: taula `Reports` (migració 000035, R14/R15 amb `CHECK`), `POST /reports/users`, `POST /reports/events`, `GET /admin/reports` (filtres i paginació) i `GET /admin/reports/{id}` | `api-aprop` | `feature/reports-173-177` | Arnau Serra | Implementat amb tests unitaris i d'integració contra PostgreSQL 16 local; depèn de la PR de #333; PR oberta a `develop` (DP-056 oberta) |
 | **#332 / #333** | Accés restringit de moderadors: `Users.IsAdmin` (migració 000034), middleware `RequireAdmin` per a `/admin/*`, `GET /admin/me` i `CORS_ADMIN_ORIGINS` per a la webapp | `api-aprop` | `feature/admin-access-333` | Arnau Serra | Implementat amb tests unitaris; migració i consulta provades contra PostgreSQL 16 local (test d'integració); PR oberta a `develop` (DP-055 oberta) |
 | **#200** | US #57 Exportar al calendari de Google: `POST /users/me/agenda/export-google`, client `google_calendar_client` i `SignUp.ExportedGoogle` | `api-aprop` | `feature/google-calendar-export-200` | — | Revisió aplicada; migració 000033 i SQL no provats contra BD (DP-052 oberta) |
 | **#123** | Veu al xatbot (US #15): `by-voice` a `POST /assistant/messages`, R12 i test `TestR12_VoiceOnlyUser` | `api-aprop` | `feature/assistant-voice-123` | Wenqiang He | El flag, la persistència i R12 ja eren a `develop`; afegit el test amb el nom de la tasca. Sense transcripció d'àudio (el contracte només accepta text) |

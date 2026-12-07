@@ -123,6 +123,18 @@ La webapp crida l'API des d'un altre origen: cal afegir-lo a `CORS_ADMIN_ORIGINS
 |---|---|---|---|
 | `GET /admin/me` | `AdminHandler.Me` | Moderador autenticat: `200` amb `{id, username, name, email, profile-picture, account-state, is-admin}`; `401` sense identitat o usuari no registrat; `403` `admin role required` o `account is not active` | Implementat (Tasca #333, DP-055) |
 
+### Denúncies (`report_handler`, US #41 i #44)
+Taula `Reports` (migració 000035): `Type` `User` (DenúnciaUsuari) o `Event` (DenúnciaEsdeveniment, només `NoOficial`), `State`
+`Pending`/`Accepted`/`Rejected`, `ResolvedBy` i `DateResolved` (R15, amb `CHECK`) i `ExOfficio` per a les denúncies d'ofici que crea el
+backend en la moderació proactiva. R14 al backend (i `CHECK` per a l'autodenúncia). Supòsits a DP-056.
+
+| Mètode i ruta | Handler | Descripció | Estat |
+|---|---|---|---|
+| `POST /reports/users` | `ReportHandler.ReportUser` | Cos `{"user-id": "<uuid>", "reason": "..."}` (motiu obligatori, ≤ 1000 caràcters). `201` amb la denúncia `Pending`; `400` cos invàlid o `you cannot report yourself` (R14); `404` usuari inexistent; `409` ja té una denúncia pendent contra aquest usuari | Implementat (Tasca #173, DP-056) |
+| `POST /reports/events` | `ReportHandler.ReportEvent` | Cos `{"event-id": 12, "reason": "..."}`. `201`; `400` o `you cannot report your own event` (R14); `404` esdeveniment inexistent; `409` denúncia pendent repetida; `422` esdeveniment oficial, extern o ja retirat | Implementat (Tasca #173, DP-056) |
+| `GET /admin/reports?state=&type=&event-id=&user-id=&pageNum=&pageSize=` | `ReportHandler.ListReports` | **Moderadors** (`RequireAdmin`). Denúncies de la més recent a la més antiga, filtrables per estat (`Pending`/`Accepted`/`Rejected`, sense distingir majúscules), tipus (`User`/`Event`), esdeveniment i usuari implicat (denúncies contra l'usuari i contra els seus esdeveniments). Paginació com `GET /users?q=` (`pageNum` des de 0, `pageSize` 20, màx. 50). Resposta `{total, page-num, page-size, reports}` | Implementat (Tasca #177, DP-056) |
+| `GET /admin/reports/{id}` | `ReportHandler.GetReport` | **Moderadors**. Detall amb els mateixos camps que la llista: `id`, `type`, `state`, `reason`, `date-created`, `ex-officio`, `reporter`, `reported-user` (o `null`; inclou `account-state`), `reported-event` (o `null`; `id`, `title`, `description`, `images`, `start-date`, `state` i `creator`), `resolved-by`, `date-resolved` i `resolution`. `404` si no existeix | Implementat (Tasca #177, DP-056) |
+
 ### Integració amb Mobilicat (`congestion_handler`)
 Fora del router i del middleware de Firebase: s'autentica amb la capçalera `X-API-Key` (`MOBILICAT_API_KEY`).
 **Excepció:** claus JSON en **snake_case**, segons el contracte acordat amb Mobilicat (DP-032).

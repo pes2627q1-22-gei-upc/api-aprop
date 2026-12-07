@@ -44,6 +44,8 @@ tags:
       Webapp d'administració (moderadors, US #332). Tots els endpoints `/admin/*` passen pel middleware
       `RequireAdmin`: cal un usuari amb el rol `Users.IsAdmin` i el compte `Active`. Sense identitat → `401`;
       sense el rol o amb el compte no actiu → `403` (també per a rutes `/admin/*` inexistents).
+  - name: reports
+    description: Denúncies d'usuaris i d'esdeveniments no oficials (US #41) i consulta per als moderadors (US #44)
 
 paths:
   /auth/sync:
@@ -2482,6 +2484,204 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /reports/users:
+    post:
+      tags: [reports]
+      operationId: reportUser
+      summary: Denuncia un usuari (DenúnciaUsuari)
+      description: |
+        Crea una denúncia `Pending` contra un altre usuari (des del seu perfil). R14: ningú no es pot denunciar a si
+        mateix. Un usuari només pot tenir una denúncia pendent contra el mateix usuari. Veure DP-056.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user-id, reason]
+              properties:
+                user-id:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  maxLength: 1000
+                  example: Insults al xat de l'esdeveniment
+      responses:
+        '201':
+          description: Denúncia creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          description: Cos, id o motiu invàlids, o denúncia a un mateix (`you cannot report yourself`, R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: L'usuari denunciat no existeix
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Ja hi ha una denúncia pendent d'aquest usuari contra el mateix usuari
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/events:
+    post:
+      tags: [reports]
+      operationId: reportEvent
+      summary: Denuncia un esdeveniment no oficial (DenúnciaEsdeveniment)
+      description: |
+        Crea una denúncia `Pending` sobre un esdeveniment `NoOficial` (des de la seva fitxa). Els esdeveniments oficials
+        i externs (Talaia) no es poden denunciar (`422`), ni els ja retirats. R14: ningú no denuncia un esdeveniment propi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event-id, reason]
+              properties:
+                event-id:
+                  type: integer
+                reason:
+                  type: string
+                  maxLength: 1000
+                  example: Imatge amb contingut sexual
+      responses:
+        '201':
+          description: Denúncia creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          description: Cos, id o motiu invàlids, o esdeveniment propi (`you cannot report your own event`, R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: Ja hi ha una denúncia pendent d'aquest usuari sobre el mateix esdeveniment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Esdeveniment oficial, extern o ja retirat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/reports:
+    get:
+      tags: [admin, reports]
+      operationId: listReports
+      summary: Llista les denúncies (moderadors)
+      description: Denúncies de la més recent a la més antiga, amb filtres opcionals. Pestanya «Denúncies» de la webapp.
+      parameters:
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [Pending, Accepted, Rejected]
+          description: Sense distingir majúscules
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [User, Event]
+        - name: event-id
+          in: query
+          schema:
+            type: integer
+          description: Només les denúncies sobre aquest esdeveniment
+        - name: user-id
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Denúncies contra l'usuari i contra els esdeveniments que ha creat
+        - name: pageNum
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Pàgina de denúncies
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/reports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [admin, reports]
+      operationId: getReport
+      summary: Detall d'una denúncia (moderadors)
+      responses:
+        '200':
+          description: Denúncia
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          description: La denúncia no existeix
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     firebaseAuth:
@@ -2840,6 +3040,105 @@ components:
               format: date-time
 
   schemas:
+    UserSummaryRef:
+      type: object
+      nullable: true
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+        profile-picture:
+          type: string
+
+    Report:
+      type: object
+      description: Denúncia d'un usuari (`type` User) o d'un esdeveniment no oficial (`type` Event)
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [User, Event]
+        state:
+          type: string
+          enum: [Pending, Accepted, Rejected]
+        reason:
+          type: string
+        date-created:
+          type: string
+          format: date-time
+        ex-officio:
+          type: boolean
+          description: Creada pel backend, ja acceptada, quan un moderador actua sense denúncia prèvia (R6/R7)
+        reporter:
+          $ref: '#/components/schemas/UserSummaryRef'
+        reported-user:
+          type: object
+          nullable: true
+          description: Només a les denúncies de tipus User
+          properties:
+            id:
+              type: string
+              format: uuid
+            username:
+              type: string
+            name:
+              type: string
+            profile-picture:
+              type: string
+            account-state:
+              type: string
+              example: Active
+        reported-event:
+          type: object
+          nullable: true
+          description: Només a les denúncies de tipus Event
+          properties:
+            id:
+              type: integer
+            title:
+              type: string
+            description:
+              type: string
+            images:
+              type: string
+            start-date:
+              type: string
+              format: date-time
+              nullable: true
+            state:
+              type: string
+              enum: [Active, Cancelled, Withdrawn]
+            creator:
+              $ref: '#/components/schemas/UserSummaryRef'
+        resolved-by:
+          $ref: '#/components/schemas/UserSummaryRef'
+        date-resolved:
+          type: string
+          format: date-time
+          nullable: true
+        resolution:
+          type: string
+          nullable: true
+
+    ReportPage:
+      type: object
+      properties:
+        total:
+          type: integer
+        page-num:
+          type: integer
+        page-size:
+          type: integer
+        reports:
+          type: array
+          items:
+            $ref: '#/components/schemas/Report'
+
     Admin:
       type: object
       description: Usuari amb el rol de moderador (`Users.IsAdmin`)
