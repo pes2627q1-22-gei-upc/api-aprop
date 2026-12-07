@@ -101,13 +101,14 @@ WHERE su.userid <> ue.creator
   AND EXISTS (SELECT 1 FROM allowednotifications WHERE settings = s.id AND notificationtype = nt.id);
 
 -- name: CreateWithdrawalCreatorNotification :exec
--- Tells the creator that a moderator withdrew the event and why. It is a moderation notice: it is always sent.
+-- Tells the creator that a moderator withdrew the event and why. It is a moderation notice of type Administracio, which
+-- is not in the notification settings: it is always sent.
 INSERT INTO notifications (userid, notificationdate, type, event, text)
 SELECT ue.creator, now(), nt.id, e.id,
        CONCAT('El teu esdeveniment ', e.title, ' s''ha retirat per moderació. Motiu: ', sqlc.arg(reason)::varchar)
 FROM unofficialevents ue
 JOIN events e ON e.id = ue.id
-CROSS JOIN (SELECT id FROM notificationtypes WHERE name = 'Cancelacio') nt
+CROSS JOIN (SELECT id FROM notificationtypes WHERE name = 'Administracio') nt
 WHERE ue.id = sqlc.arg(event_id)::integer;
 
 -- name: ResetUnofficialEventReview :exec
@@ -145,6 +146,15 @@ SET ImageScanned = true, ImageWarning = sqlc.arg(warning)::boolean, ImageWarning
     ImageRiskScore = sqlc.narg(score)::real, ImageScannedAt = now(), ImageScannedBy = sqlc.arg(admin)::uuid
 FROM Events e
 WHERE ue.ID = e.ID AND ue.ID = sqlc.arg(id)::integer AND e.Images = sqlc.arg(image)::varchar;
+
+-- name: ResetTextModeration :exec
+-- A new title or description has to be checked again. The previous alert stays until the new check stores its result,
+-- and the startup backfill (TextCheckedAt IS NULL) picks the event up if that check fails or is off.
+UPDATE UnofficialEvents ue
+SET TextCheckedAt = NULL
+FROM Events e
+WHERE ue.ID = e.ID AND ue.ID = sqlc.arg(id)::integer
+  AND (e.Title IS DISTINCT FROM sqlc.arg(title)::varchar OR e.Description IS DISTINCT FROM sqlc.narg(description)::varchar);
 
 -- name: ResetImageModeration :exec
 -- A new image (different from the stored one) has to be scanned again.

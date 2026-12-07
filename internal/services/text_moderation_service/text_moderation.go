@@ -77,8 +77,20 @@ type LexicalChecker struct {
 
 var _ Checker = (*LexicalChecker)(nil)
 
+// NewLexicalChecker normalizes the terms like the text, so every term matches itself.
 func NewLexicalChecker() *LexicalChecker {
-	return &LexicalChecker{categories: categories}
+	normalized := make([]category, len(categories))
+	for i, cat := range categories {
+		normalized[i] = category{name: cat.name, weight: cat.weight, terms: make([]string, len(cat.terms))}
+		for j, term := range cat.terms {
+			prefix, wildcard := strings.CutSuffix(term, "*")
+			normalized[i].terms[j] = strings.Join(normalize(prefix), " ")
+			if wildcard {
+				normalized[i].terms[j] += "*"
+			}
+		}
+	}
+	return &LexicalChecker{categories: normalized}
 }
 
 // Check normalizes the text (lowercase, without accents, with the usual digit-for-letter tricks undone) and looks for
@@ -140,8 +152,9 @@ var accents = map[rune]rune{
 
 // normalize splits the text into lowercase words without accents. Inside a word, digits and symbols used as letters
 // are replaced when they sit between letters or at its ends ("p0rn0" → "porno", "m3rd4" → "merda"), but not in numbers
-// nor next to other digits ("2026", "ak47"). Letters repeated three or more times are reduced to one ("merdaaa" →
-// "merda"). The Catalan l·l becomes ll. ñ is kept, so "coño" is not "cono".
+// nor next to other digits ("2026", "ak47"). Numbers are kept as words, so phrases like "ak 47" can match. Letters
+// repeated three or more times are reduced to one ("merdaaa" → "merda"), except in a word made of one repeated letter,
+// which keeps three ("xxxx" → "xxx"). The Catalan l·l becomes ll. ñ is kept, so "coño" is not "cono".
 func normalize(text string) []string {
 	text = strings.ReplaceAll(strings.ToLower(text), "l·l", "ll")
 	fields := strings.FieldsFunc(text, func(r rune) bool {
@@ -168,15 +181,17 @@ func normalize(text string) []string {
 				word[i] = letter
 			}
 		}
-		if hasLetter(word) {
-			words = append(words, string(squeeze(word)))
-		}
+		words = append(words, string(squeeze(word)))
 	}
 	return words
 }
 
-// squeeze reduces runs of three or more equal runes to one.
+// squeeze reduces runs of three or more equal runes to one. A word made of a single repeated rune keeps three of them,
+// so "xxx" is not reduced to "x".
 func squeeze(word []rune) []rune {
+	if len(word) >= 3 && !slices.ContainsFunc(word, func(r rune) bool { return r != word[0] }) {
+		return []rune{word[0], word[0], word[0]}
+	}
 	out := make([]rune, 0, len(word))
 	for i := 0; i < len(word); {
 		j := i
@@ -191,8 +206,4 @@ func squeeze(word []rune) []rune {
 		i = j
 	}
 	return out
-}
-
-func hasLetter(word []rune) bool {
-	return slices.ContainsFunc(word, unicode.IsLetter)
 }
