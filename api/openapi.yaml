@@ -1631,7 +1631,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /users/{userId}/events:
+  /users/{userId}/signups:
     get:
       tags: [signups]
       operationId: listUserEvents
@@ -1688,6 +1688,73 @@ paths:
                     error: 'invalid date range: from must not be after to'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  
+  /users/{userId}/attended:
+    get:
+      tags: [signups]
+      operationId: listUserAttendedEvents
+      summary: Plans de l'usuari
+      description: |
+        Esdeveniments als quals l'usuari ha assistit que se solapen amb el rang de dates
+        (inclusiu; cada límit és opcional).
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+        - name: userId
+          in: path
+          required: true
+          description: ID de l'usuari (UUID)
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-11-01'
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-11-30'
+      responses:
+        '200':
+          description: Esdeveniments (pot ser buida)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Event'
+        '400':
+          description: UUID, data o rang de dates invàlid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                userId:
+                  value:
+                    error: invalid user id
+                date:
+                  value:
+                    error: invalid from date, expected YYYY-MM-DD
+                range:
+                  value:
+                    error: 'invalid date range: from must not be after to'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Els plans de l'usuari són privats i/o l'usuari que fa la consulta no és amic d'ell.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -3514,7 +3581,13 @@ components:
               format: float
               nullable: true
               readOnly: true
-              description: Fiabilitat de l'organitzador (`GET /events/{id}`, valor de `Users.Rating`, mitjana d'`EventRatings` dels seus esdeveniments no oficials mantinguda per trigger). `null` als oficials o quan no té valoracions.
+              description: Fiabilitat de l'organitzador (`GET /events/{id}`, valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger). `null` als oficials o quan no té valoracions.
+            rating:
+              type: number
+              format: float
+              nullable: true
+              readOnly: true
+              description: Valoració de l'esdeveniment. Mitjana dels EventRatings que ha rebut l'esdeveniment, nul si no ha rebut cap valoració.
             date-created:
               type: string
               format: date-time
