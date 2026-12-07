@@ -366,9 +366,10 @@ func main() {
 		if textModerator != nil {
 			checked, err := textModerator.Backfill(context.Background())
 			if err != nil {
-				log.Printf("could not check the text of the unofficial events: %v", err)
+				log.Printf("could not check the text of the unofficial events (%d checked before the error): %v", checked, err)
+			} else {
+				log.Printf("checked the text of %d unofficial events", checked)
 			}
-			log.Printf("checked the text of %d unofficial events", checked)
 		}
 
 		ids, err := notificationService.CreateRatingReminders()
@@ -437,7 +438,6 @@ func main() {
 	}
 }
 
-// congestionK reads the optional constant of the congestion formula; invalid values use the default.
 // newTextModerator returns the automatic check of the text of the unofficial events, or nil when TEXT_MODERATION=off.
 func newTextModerator(store text_moderation_service.Store) *text_moderation_service.Moderator {
 	switch mode := os.Getenv(textModerationEnv); mode {
@@ -452,6 +452,7 @@ func newTextModerator(store text_moderation_service.Store) *text_moderation_serv
 	}
 }
 
+// congestionK reads the optional constant of the congestion formula; invalid values use the default.
 func congestionK() float64 {
 	value := os.Getenv(mobilicatEnvCongestionK)
 	if value == "" {

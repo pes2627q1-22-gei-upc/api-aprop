@@ -43,6 +43,30 @@ func TestModerationRepository_ContentAlerts_Integration(t *testing.T) {
 	if again, _ := moderatorSvc.Backfill(ctx); again != 0 {
 		t.Fatalf("second Backfill checked %d events, want 0", again)
 	}
+
+	// Editing other fields keeps the check; a new title or description has to be checked again, even if the check
+	// after the commit fails (the backfill picks it up)
+	edited, err := events.Get(cleanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited.Schedule = "De 18 a 20 h"
+	if _, err := events.Update(cleanID, edited, false); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if again, _ := moderatorSvc.Backfill(ctx); again != 0 {
+		t.Fatalf("an edit of the schedule reset the text check: Backfill checked %d", again)
+	}
+	edited.Description = "Concert de rock"
+	if _, err := events.Update(cleanID, edited, false); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if reviewStatus(t, repo, cleanID).TextCheckedAt != nil {
+		t.Fatal("an edit of the description kept TextCheckedAt")
+	}
+	if again, err := moderatorSvc.Backfill(ctx); err != nil || again != 1 {
+		t.Fatalf("Backfill after the edit = %d, %v; want 1", again, err)
+	}
 	got = reviewStatus(t, repo, drugsID)
 	if !got.TextWarning || got.TextWarningReason == "" || got.TextRiskScore == nil || *got.TextRiskScore < 0.5 || got.TextCheckedAt == nil {
 		t.Fatalf("flagged event = %+v", got.ContentAlerts)

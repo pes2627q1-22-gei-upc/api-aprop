@@ -144,6 +144,15 @@ SET ImageScanned = true, ImageWarning = sqlc.arg(warning)::boolean, ImageWarning
 FROM Events e
 WHERE ue.ID = e.ID AND ue.ID = sqlc.arg(id)::integer AND e.Images = sqlc.arg(image)::varchar;
 
+-- name: ResetTextModeration :exec
+-- A new title or description has to be checked again. The previous alert stays until the new check stores its result,
+-- and the startup backfill (TextCheckedAt IS NULL) picks the event up if that check fails or is off.
+UPDATE UnofficialEvents ue
+SET TextCheckedAt = NULL
+FROM Events e
+WHERE ue.ID = e.ID AND ue.ID = sqlc.arg(id)::integer
+  AND (e.Title IS DISTINCT FROM sqlc.arg(title)::varchar OR e.Description IS DISTINCT FROM sqlc.narg(description)::varchar);
+
 -- name: ResetImageModeration :exec
 -- A new image (different from the stored one) has to be scanned again.
 UPDATE UnofficialEvents ue

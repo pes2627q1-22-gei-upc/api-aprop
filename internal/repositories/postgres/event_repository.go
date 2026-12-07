@@ -144,7 +144,8 @@ func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, offi
 
 // Update replaces the event fields and its categories in a single transaction.
 // The official/unofficial row is not changed: its creator and creation date stay the same. An unofficial event that a
-// moderator approved goes back to the review backlog if its title, description or image change (US #335).
+// moderator approved goes back to the review backlog if its title, description or image change (US #335), and a new
+// title or description has to be checked again for illicit content (TextCheckedAt = NULL, US #306).
 func (r *EventRepository) Update(id int, e event_model.Event, official bool) (event_model.Event, error) {
 	ctx := context.Background()
 	var row sqlc.Event
@@ -164,6 +165,9 @@ func (r *EventRepository) Update(id int, e event_model.Event, official bool) (ev
 			}
 			if err := q.ResetImageModeration(ctx, sqlc.ResetImageModerationParams{ID: int32(id), Images: toText(e.Images)}); err != nil {
 				return fmt.Errorf("reset image moderation of event %d: %w", id, err)
+			}
+			if err := q.ResetTextModeration(ctx, sqlc.ResetTextModerationParams{ID: int32(id), Title: e.Title, Description: toText(e.Description)}); err != nil {
+				return fmt.Errorf("reset text moderation of event %d: %w", id, err)
 			}
 		}
 		var err error

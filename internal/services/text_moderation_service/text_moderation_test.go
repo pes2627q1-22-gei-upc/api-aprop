@@ -36,6 +36,8 @@ func TestLexicalCheckerWarnings(t *testing.T) {
 		{"weapons", "Fira", "Venda d'armes de foc", "armes"},
 		{"spam", "Oportunitat", "Inversió garantida, guanya diners des de casa", "estafa o spam"},
 		{"english", "Party", "fuck the police", "insults"},
+		{"repeated x", "Festa XXXX", "", "contingut sexual"},
+		{"weapon with a space", "Venc", "un AK 47", "armes"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -58,11 +60,24 @@ func TestLexicalCheckerHarmlessTexts(t *testing.T) {
 		{"Xerrada", "Un crack de la cuina ens ensenya receptes"},
 		{"Sopar de germanor", "Amb la col·laboració de l'Ajuntament"},
 		{"Excursió", "Visitarem Matarò i Calella"},
+		{"Sala X", "Promoció 3 x 2 en entrades"},
 		{"", ""},
 	}
 	for _, c := range cases {
 		if got := check(t, c.title, c.description); got.Warning || got.Reason != "" || got.Score != 0 {
 			t.Errorf("Check(%q, %q) = %+v, want no warning", c.title, c.description, got)
+		}
+	}
+}
+
+// TestEveryTermMatchesItself guards against terms that the normalization of the text can never produce.
+func TestEveryTermMatchesItself(t *testing.T) {
+	for _, cat := range categories {
+		for _, term := range cat.terms {
+			text := strings.TrimSuffix(term, "*")
+			if got := check(t, "", text); !strings.Contains(got.Reason, cat.name) {
+				t.Errorf("term %q of %q does not match itself: %+v", term, cat.name, got)
+			}
 		}
 	}
 }
@@ -88,8 +103,10 @@ func TestLexicalCheckerScore(t *testing.T) {
 func TestNormalize(t *testing.T) {
 	cases := map[string][]string{
 		"P0rn0!":             {"porno"},
-		"m3rd4 2026":         {"merda"},
+		"m3rd4 2026":         {"merda", "2026"},
 		"AK47":               {"ak47"},
+		"AK 47":              {"ak", "47"},
+		"XXXX i xxx":         {"xxx", "i", "xxx"},
 		"Col·laboració":      {"collaboracio"},
 		"Coño":               {"coño"},
 		"merdaaaa, guaaau":   {"merda", "guau"},

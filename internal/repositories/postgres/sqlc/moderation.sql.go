@@ -387,6 +387,27 @@ func (q *Queries) ResetImageModeration(ctx context.Context, arg ResetImageModera
 	return err
 }
 
+const resetTextModeration = `-- name: ResetTextModeration :exec
+UPDATE UnofficialEvents ue
+SET TextCheckedAt = NULL
+FROM Events e
+WHERE ue.ID = e.ID AND ue.ID = $1::integer
+  AND (e.Title IS DISTINCT FROM $2::varchar OR e.Description IS DISTINCT FROM $3::varchar)
+`
+
+type ResetTextModerationParams struct {
+	ID          int32
+	Title       string
+	Description pgtype.Text
+}
+
+// A new title or description has to be checked again. The previous alert stays until the new check stores its result,
+// and the startup backfill (TextCheckedAt IS NULL) picks the event up if that check fails or is off.
+func (q *Queries) ResetTextModeration(ctx context.Context, arg ResetTextModerationParams) error {
+	_, err := q.db.Exec(ctx, resetTextModeration, arg.ID, arg.Title, arg.Description)
+	return err
+}
+
 const resetUnofficialEventReview = `-- name: ResetUnofficialEventReview :exec
 UPDATE UnofficialEvents ue
 SET ReviewStatus = 'Pending', ReviewedBy = NULL, ReviewedAt = NULL
