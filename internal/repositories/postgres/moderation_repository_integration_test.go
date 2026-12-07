@@ -10,6 +10,7 @@ import (
 
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/moderation_model"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/report_model"
 	"api-aprop/internal/repositories/moderation_repository"
 )
@@ -128,6 +129,15 @@ func TestModerationRepository_Events_Integration(t *testing.T) {
 	}
 	if countNotifications(t, pool, attendee) != attendeeBefore+1 || countNotifications(t, pool, creator) != creatorBefore+1 {
 		t.Fatal("the attendee and the creator were not notified once")
+	}
+	var creatorType string
+	if err := pool.QueryRow(context.Background(),
+		`SELECT nt.Name FROM Notifications n JOIN NotificationTypes nt ON nt.ID = n.Type
+		 WHERE n.UserID = $1 ORDER BY n.NotificationDate DESC LIMIT 1`, creator).Scan(&creatorType); err != nil {
+		t.Fatalf("read the creator notification: %v", err)
+	}
+	if creatorType != notification_model.AdminTypeName {
+		t.Fatalf("creator notification type = %q, want %q", creatorType, notification_model.AdminTypeName)
 	}
 	got = reviewStatus(t, repo, eventID)
 	if got.State != event_model.UnofficialStateWithdrawn || got.ReviewStatus != moderation_model.ReviewWithdrawn || got.PendingReports != 0 {

@@ -118,7 +118,7 @@ SELECT ue.creator, now(), nt.id, e.id,
        CONCAT('El teu esdeveniment ', e.title, ' s''ha retirat per moderació. Motiu: ', $1::varchar)
 FROM unofficialevents ue
 JOIN events e ON e.id = ue.id
-CROSS JOIN (SELECT id FROM notificationtypes WHERE name = 'Cancelacio') nt
+CROSS JOIN (SELECT id FROM notificationtypes WHERE name = 'Administracio') nt
 WHERE ue.id = $2::integer
 `
 
@@ -127,7 +127,8 @@ type CreateWithdrawalCreatorNotificationParams struct {
 	EventID int32
 }
 
-// Tells the creator that a moderator withdrew the event and why. It is a moderation notice: it is always sent.
+// Tells the creator that a moderator withdrew the event and why. It is a moderation notice of type Administracio, which
+// is not in the notification settings: it is always sent.
 func (q *Queries) CreateWithdrawalCreatorNotification(ctx context.Context, arg CreateWithdrawalCreatorNotificationParams) error {
 	_, err := q.db.Exec(ctx, createWithdrawalCreatorNotification, arg.Reason, arg.EventID)
 	return err

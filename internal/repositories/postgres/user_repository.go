@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/repositories/postgres/sqlc"
 	"api-aprop/internal/repositories/user_repository"
@@ -220,8 +221,11 @@ func (r *UserRepository) UpdateSettings(ctx context.Context, settings user_model
 	if err != nil {
 		return err
 	}
+	// The moderation notices (Administracio) are not configurable (DP-057)
 	for _, v := range settings.AllowedNotifTypes {
-		if !slices.ContainsFunc(nottypes, func(i1 sqlc.Notificationtype) bool { return i1.ID == int32(v) }) {
+		if !slices.ContainsFunc(nottypes, func(i1 sqlc.Notificationtype) bool {
+			return i1.ID == int32(v) && i1.Name != notification_model.AdminTypeName
+		}) {
 			return user_repository.ErrInvalidNotificationType
 		}
 	}
@@ -447,9 +451,17 @@ func (r *UserRepository) GetSettings(ctx context.Context, id int) (user_model.Se
 		return user_model.Settings{}, err
 	}
 
+	// The moderation notices (Administracio) are always sent, so they are not part of the settings (DP-057)
+	adminType, err := r.queries.GetNotificationTypeByName(ctx, notification_model.AdminTypeName)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return user_model.Settings{}, err
+	}
 	allowed := []int{}
 	if rows[0].Notificationtype != -1 {
 		for _, val := range rows {
+			if err == nil && val.Notificationtype == adminType {
+				continue
+			}
 			allowed = append(allowed, int(val.Notificationtype))
 		}
 	}

@@ -46,7 +46,7 @@
 | NoOficial.estat | `Active` (actiu), `Withdrawn` (Retirat), `Cancelled` (cancel·lat pel creador) | Columna `UnofficialEvents.State` (migracions 000018 i 000020). `Cancelled` el posa `POST /events/{id}/cancel` (DP-041); `Withdrawn`, un moderador (`POST /admin/events/{id}/withdraw`, DP-057) |
 | NoOficial (revisió) | `Pending`, `Approved`, `Withdrawn` | Columna `UnofficialEvents.ReviewStatus` amb `ReviewedBy`/`ReviewedAt` (migració 000036, DP-057). No és un atribut de l'UML: suport a la webapp d'administració |
 | Denúncia.estat | `Pending` (Pendent), `Accepted` (Acceptada), `Rejected` (Rebutjada) | Columna `Reports.State` (migració 000035, DP-056) |
-| NotificacióEsdeveniment.tipus | Recordatori, Cancel·lació, RecordatoriValorar, Recomanació, InscripcióAmic | noms exactes al diagrama. A `NotificationTypes` hi ha `Social`, `Recomanacio`, `Recordatori` i `Cancelacio` (migració 000020) |
+| NotificacióEsdeveniment.tipus | Recordatori, Cancel·lació, RecordatoriValorar, Recomanació, InscripcióAmic | noms exactes al diagrama. A `NotificationTypes` hi ha `Social`, `Recomanacio`, `Recordatori` i `Cancelacio` (migració 000020), i `Administracio` (migració 000036, DP-057): avisos de moderació al creador, no configurables |
 | MissatgeXatbot.emissor | Usuari, Xatbot | |
 | Nivell | Curiós/a → Explorador/a → Aventurer/a cultural → Descobridor/a cultural → Ambaixador/a cultural | llindars d'XP `TODO(confirmar)` (mockup: 340/500) |
 | Configuració.idioma | ca, es (+ en?) | mockup diu ca/es; NFR diu ca/es/en |

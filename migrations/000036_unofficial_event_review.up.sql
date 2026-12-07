@@ -9,3 +9,6 @@ ALTER TABLE UnofficialEvents ADD COLUMN IF NOT EXISTS ReviewedAt Timestamp;
 -- The existing events were never reviewed: they start Pending, except the ones already withdrawn
 UPDATE UnofficialEvents SET ReviewStatus = 'Withdrawn' WHERE State = 'Withdrawn' AND ReviewStatus <> 'Withdrawn';
 CREATE INDEX IF NOT EXISTS unofficialevents_reviewstatus_idx ON UnofficialEvents (ReviewStatus, DateCreated);
+-- NotificacióEsdeveniment.tipus Administració (DP-057): moderation notices to the creator of an event. It is not in the
+-- notification settings, so it cannot be turned off. NotificationRepository expects NumNotificationTypes types.
+INSERT INTO NotificationTypes (Name) VALUES ('Administracio') ON CONFLICT (Name) DO NOTHING;

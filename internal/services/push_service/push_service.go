@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"api-aprop/internal/clients/firebase_client"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/push_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/repositories/push_repository"
@@ -32,6 +33,7 @@ var titles = map[string]string{
 	"Recordatori": "Recordatori",
 	"Recomanacio": "Recomanació",
 	"Cancelacio":  "Esdeveniment cancel·lat",
+	notification_model.AdminTypeName: "Administració",
 }
 
 type PushService struct {

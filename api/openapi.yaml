@@ -2098,6 +2098,9 @@ paths:
       tags: [notifications]
       operationId: listNotificationTypes
       summary: Tipus de notificació
+      description: |
+        Tipus que l'usuari pot activar o desactivar (`allowed-notif-types`). No inclou `Administracio` (avisos de
+        moderació), que sempre s'envia; enviar-ne l'ID a `allowed-notif-types` retorna `400`.
       responses:
         '200':
           description: Tipus de notificació
@@ -2751,7 +2754,8 @@ paths:
       description: |
         En una transacció: crea una DenúnciaEsdeveniment d'ofici ja `Accepted` amb el motiu (R7, R15), accepta les
         denúncies pendents sobre l'esdeveniment, el passa a `Withdrawn` (`state` i `review-status`) i notifica els
-        inscrits (tipus `Cancelacio`, «<títol> s'ha retirat.») i el creador (amb el motiu). Es pot retirar un esdeveniment
+        inscrits (tipus `Cancelacio`, «<títol> s'ha retirat.») i el creador (amb el motiu, tipus `Administracio`, que
+        sempre s'envia: no és a la configuració de notificacions). Es pot retirar un esdeveniment
         actiu o cancel·lat. R14: un moderador no retira els seus esdeveniments. Oficials i externs: `422`.
       requestBody:
         required: true
