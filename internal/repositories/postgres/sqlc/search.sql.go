@@ -82,8 +82,8 @@ type SearchEventsWithRelevanceRow struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Place        pgtype.Text
 	Latitude     pgtype.Float4
 	Longitude    pgtype.Float4

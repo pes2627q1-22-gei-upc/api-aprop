@@ -366,13 +366,13 @@ func (s *EventService) CancelUnofficialEvent(ctx context.Context, id int) (event
 }
 
 // eventFinished reports whether the last day of the event (its end date, or its start date when it has none) is
-// before today. Dates are compared by day, like rule R5.
+// before today. Dates are compared by calendar day in UTC.
 func eventFinished(e event_model.Event, now time.Time) bool {
 	last := e.EndDate
 	if last.IsZero() {
 		last = e.StartDate
 	}
-	return !last.IsZero() && day(last).Before(day(now.UTC()))
+	return !last.IsZero() && day(last.UTC()).Before(day(now.UTC()))
 }
 
 // UploadEventImage uploads an event poster/image to S3 storage and associates it with the event.
@@ -474,13 +474,13 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 		return ErrInvalidEventCategory
 	}
 
-	// The dates are stored without the time of day, so R5 compares days
-	// R5: dataInici >= dataCreacio
-	if e.StartDate.IsZero() || day(e.StartDate).Before(day(createdAt.UTC())) {
+	// R5: dataInici >= dataCreacio. Compared by UTC calendar day so legacy date-only
+	// events created for today (00:00:00Z) remain valid and editable.
+	if e.StartDate.IsZero() || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
 		return fmt.Errorf("%w: start date must not be before the creation date", ErrInvalidEventDates)
 	}
-	// R5: dataFi >= dataInici
-	if !e.EndDate.IsZero() && day(e.EndDate).Before(day(e.StartDate)) {
+	// R5: dataFi >= dataInici. Full timestamp comparison matches PostgreSQL CHECK (EndDate >= StartDate).
+	if !e.EndDate.IsZero() && e.EndDate.Before(e.StartDate) {
 		return fmt.Errorf("%w: end date must not be before start date", ErrInvalidEventDates)
 	}
 

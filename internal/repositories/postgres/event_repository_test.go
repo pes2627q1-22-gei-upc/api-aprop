@@ -15,8 +15,8 @@ import (
 )
 
 func TestMapEventRowToModel(t *testing.T) {
-	start := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 10, 25, 18, 30, 0, 0, time.UTC)
+	end := time.Date(2026, 10, 26, 21, 0, 0, 0, time.UTC)
 
 	row := sqlc.ListMapEventsRow{
 		ID:           42,
@@ -44,8 +44,8 @@ func TestMapEventRowToModel(t *testing.T) {
 		Address:      toText("Plaça de la Vila, 1"),
 		Phone:        toText("930000000"),
 		Activityurl:  toText("https://example.cat/activity"),
-		Startdate:    toDate(start),
-		Enddate:      toDate(end),
+		Startdate:    toNullableTimestamptz(start),
+		Enddate:      toNullableTimestamptz(end),
 		IsOfficial:   true,
 		HasFriends:   true,
 	}
@@ -167,5 +167,38 @@ func TestGroupRecommendedEventRows(t *testing.T) {
 	}
 	if got[1].ID != 2 || got[1].IsOfficial || !slices.Equal(got[1].Categories, []string{"Teatre"}) {
 		t.Errorf("event[1] = %+v", got[1])
+	}
+}
+
+func TestToModel_PreservesTimestamp(t *testing.T) {
+	cet := time.FixedZone("CET", 3600)
+	start := time.Date(2027, 1, 15, 19, 0, 0, 0, cet) // 18:00:00Z
+	end := time.Date(2027, 1, 15, 21, 30, 0, 0, time.UTC)
+
+	tsStart := toNullableTimestamptz(start)
+	if !tsStart.Valid || !tsStart.Time.Equal(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)) {
+		t.Fatalf("toNullableTimestamptz(start) = %+v, want 2027-01-15T18:00:00Z", tsStart)
+	}
+	if zero := toNullableTimestamptz(time.Time{}); zero.Valid {
+		t.Fatalf("toNullableTimestamptz(zero) Valid = true, want false")
+	}
+
+	got := toModel(sqlc.Event{
+		ID:        10,
+		Title:     "Concert",
+		Startdate: tsStart,
+		Enddate:   toNullableTimestamptz(end),
+	}, 0)
+
+	if got.StartDate.Format(time.RFC3339) != "2027-01-15T18:00:00Z" {
+		t.Errorf("StartDate = %s, want 2027-01-15T18:00:00Z", got.StartDate.Format(time.RFC3339))
+	}
+	if got.EndDate.Format(time.RFC3339) != "2027-01-15T21:30:00Z" {
+		t.Errorf("EndDate = %s, want 2027-01-15T21:30:00Z", got.EndDate.Format(time.RFC3339))
+	}
+
+	gotNull := toModel(sqlc.Event{ID: 11, Title: "Sense data"}, 0)
+	if !gotNull.StartDate.IsZero() || !gotNull.EndDate.IsZero() {
+		t.Errorf("expected zero times for NULL dates, got start=%v end=%v", gotNull.StartDate, gotNull.EndDate)
 	}
 }

@@ -21,8 +21,8 @@ WITH area_events AS (
           ))) <= sqlc.arg(radius_km)::float8
       AND COALESCE(e.Modality::text, '') <> 'Online'
       AND e.StartDate IS NOT NULL
-      AND e.StartDate <= sqlc.arg(to_date)::date
-      AND COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::date ELSE e.StartDate END) >= sqlc.arg(from_date)::date
+      AND e.StartDate < (sqlc.arg(to_date)::date + INTERVAL '1 day')
+      AND COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz ELSE e.StartDate END) >= sqlc.arg(from_date)::date
 )
 SELECT
     COUNT(*)::int AS events_count,

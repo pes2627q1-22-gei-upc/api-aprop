@@ -159,8 +159,8 @@ type ListPendingGoogleExportRow struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Relatedurls  pgtype.Text
 	Urlnames     pgtype.Text
 }
@@ -373,8 +373,8 @@ type ListUserSignedUpEventsRow struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Relatedurls  pgtype.Text
 	Urlnames     pgtype.Text
 	Rating       pgtype.Float4

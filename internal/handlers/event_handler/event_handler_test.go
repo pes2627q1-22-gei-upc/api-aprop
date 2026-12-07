@@ -1256,3 +1256,102 @@ func TestCancelEventHandler_Body(t *testing.T) {
 		t.Errorf("body = %v", got)
 	}
 }
+
+func TestCreateAndUpdateEvent_TimestampsAndLegacyDateOnly(t *testing.T) {
+	t.Run("POST /events preserves RFC3339 start and end time", func(t *testing.T) {
+		s := &fakeEventService{}
+		body := `{"title":"Concert","description":"Concert al vespre","categories":["Música"],"start-date":"2027-01-15T18:00:00Z","end-date":"2027-01-15T21:30:00Z"}`
+		req := httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(requester.UserIDHeader, validUserID)
+
+		rec := serve(s, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201 (body %s)", rec.Code, rec.Body.String())
+		}
+		wantStart := time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)
+		wantEnd := time.Date(2027, 1, 15, 21, 30, 0, 0, time.UTC)
+		if !s.createdUnofficial.StartDate.Equal(wantStart) {
+			t.Errorf("service received StartDate = %v, want %v", s.createdUnofficial.StartDate, wantStart)
+		}
+		if !s.createdUnofficial.EndDate.Equal(wantEnd) {
+			t.Errorf("service received EndDate = %v, want %v", s.createdUnofficial.EndDate, wantEnd)
+		}
+
+		var resp map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if resp["start-date"] != "2027-01-15T18:00:00Z" {
+			t.Errorf("response start-date = %v, want 2027-01-15T18:00:00Z", resp["start-date"])
+		}
+		if resp["end-date"] != "2027-01-15T21:30:00Z" {
+			t.Errorf("response end-date = %v, want 2027-01-15T21:30:00Z", resp["end-date"])
+		}
+	})
+
+	t.Run("POST /events accepts legacy date-only strings as UTC midnight", func(t *testing.T) {
+		s := &fakeEventService{}
+		body := `{"title":"Fira","description":"Fira de poble","categories":["Festes"],"start-date":"2027-01-15","end-date":"2027-01-16"}`
+		req := httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(requester.UserIDHeader, validUserID)
+
+		rec := serve(s, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201 (body %s)", rec.Code, rec.Body.String())
+		}
+		wantStart := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+		wantEnd := time.Date(2027, 1, 16, 0, 0, 0, 0, time.UTC)
+		if !s.createdUnofficial.StartDate.Equal(wantStart) {
+			t.Errorf("service received StartDate = %v, want %v", s.createdUnofficial.StartDate, wantStart)
+		}
+		if !s.createdUnofficial.EndDate.Equal(wantEnd) {
+			t.Errorf("service received EndDate = %v, want %v", s.createdUnofficial.EndDate, wantEnd)
+		}
+	})
+
+	t.Run("PUT /events/{id} preserves RFC3339 and accepts legacy date-only", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			startJSON string
+			wantStart string
+		}{
+			{"rfc3339", "2027-01-15T18:00:00Z", "2027-01-15T18:00:00Z"},
+			{"date-only", "2027-01-15", "2027-01-15T00:00:00Z"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s := &fakeEventService{event: unofficialEvent(t, 7, validUserID)}
+				body := `{"title":"Taller","description":"Desc","categories":["Teatre"],"start-date":"` + tc.startJSON + `"}`
+				req := httptest.NewRequest(http.MethodPut, "/events/7", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set(requester.UserIDHeader, validUserID)
+
+				rec := serve(s, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+				}
+				var resp map[string]any
+				if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("decode response: %v", err)
+				}
+				if resp["start-date"] != tc.wantStart {
+					t.Errorf("response start-date = %v, want %s", resp["start-date"], tc.wantStart)
+				}
+			})
+		}
+	})
+
+	t.Run("POST /events rejects invalid date format", func(t *testing.T) {
+		s := &fakeEventService{}
+		body := `{"title":"Fira","description":"Desc","categories":["Festes"],"start-date":"15/01/2027"}`
+		req := httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(requester.UserIDHeader, validUserID)
+
+		rec := serve(s, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400 (body %s)", rec.Code, rec.Body.String())
+		}
+	})
+}

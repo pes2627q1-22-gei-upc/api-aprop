@@ -288,11 +288,17 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			},
 		},
 		{
-			name:   "end date on the start day but earlier is allowed",
+			name:    "end date on the start day before start time violates R5",
+			userID:  validUserID,
+			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: day(futureStart).Add(20 * time.Hour), EndDate: day(futureStart).Add(10 * time.Hour)},
+			wantErr: ErrInvalidEventDates,
+		},
+		{
+			name:   "same day event with later end time is allowed",
 			userID: validUserID,
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
-				StartDate: day(futureStart).Add(20 * time.Hour), EndDate: day(futureStart).Add(10 * time.Hour),
+				StartDate: day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(20*time.Hour + 30*time.Minute),
 			},
 		},
 		{

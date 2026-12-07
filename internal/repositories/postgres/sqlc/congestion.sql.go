@@ -31,8 +31,8 @@ WITH area_events AS (
           ))) <= $2::float8
       AND COALESCE(e.Modality::text, '') <> 'Online'
       AND e.StartDate IS NOT NULL
-      AND e.StartDate <= $4::date
-      AND COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::date ELSE e.StartDate END) >= $5::date
+      AND e.StartDate < ($4::date + INTERVAL '1 day')
+      AND COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz ELSE e.StartDate END) >= $5::date
 )
 SELECT
     COUNT(*)::int AS events_count,
