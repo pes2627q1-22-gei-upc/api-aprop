@@ -53,9 +53,9 @@ WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid AND s.attendance=true
 )
-AND (sqlc.narg(from_date)::timestamptz IS NULL OR e.EndDate >= sqlc.narg(from_date))
-AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate < (sqlc.narg(to_date)::timestamptz + INTERVAL '1 day'))
-ORDER BY e.StartDate ASC, e.id ASC;
+AND (sqlc.narg(from_date)::timestamptz IS NULL OR COALESCE(e.EndDate, e.StartDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz END) >= sqlc.narg(from_date))
+AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate IS NULL OR e.StartDate < (sqlc.narg(to_date)::timestamptz + INTERVAL '1 day'))
+ORDER BY e.StartDate ASC NULLS LAST, e.id ASC;
 
 -- name: SetSignUpAttendance :execrows
 -- Sets the attendance (NULL = unknown) of the user's sign up for the event.
@@ -81,7 +81,7 @@ WHERE EXISTS (
       AND s.UserID = sqlc.arg(user_id)::uuid
       AND s.ExportedGoogle = false
 )
-ORDER BY e.StartDate ASC, e.id ASC;
+ORDER BY e.StartDate ASC NULLS LAST, e.id ASC;
 
 -- name: CountExportedGoogleEvents :one
 -- Distinct agenda events whose every sign-up row is already exported.

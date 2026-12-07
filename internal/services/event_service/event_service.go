@@ -478,12 +478,12 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 	}
 
 	// R5: dataInici >= dataCreacio. Compared by UTC calendar day so legacy date-only
-	// events created for today (00:00:00Z) remain valid and editable.
-	if e.StartDate.IsZero() || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
+	// events created for today (00:00:00Z) remain valid and editable. Permanent events may have no start.
+	if e.StartDate.IsZero() && !e.Permanent.Bool || !e.StartDate.IsZero() && day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
 		return fmt.Errorf("%w: start date must not be before the creation date", ErrInvalidEventDates)
 	}
 	// R5: dataFi >= dataInici. Full timestamp comparison matches PostgreSQL CHECK (EndDate >= StartDate).
-	if !e.EndDate.IsZero() && e.EndDate.Before(e.StartDate) {
+	if !e.StartDate.IsZero() && !e.EndDate.IsZero() && e.EndDate.Before(e.StartDate) {
 		return fmt.Errorf("%w: end date must not be before start date", ErrInvalidEventDates)
 	}
 

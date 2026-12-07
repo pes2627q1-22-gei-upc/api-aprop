@@ -38,8 +38,8 @@ SELECT evlst.*, c.name as category FROM (
     WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate)
     and (@category::int = 0 or exists (select 1 from eventcategories ec where ec.event=e.id and ec.category = @category::int))   -- category filter
     and (@region::text = '' or e.region = @region::text)    -- region filter
-    and (@startbefore::timestamptz is null or e.startdate <= @startbefore::timestamptz)   -- start-before filter
-    and (@startafter::timestamptz is null or e.startdate >= @startafter::timestamptz)   -- start-after filter
+    and (@startbefore::timestamptz is null or e.startdate is null or e.startdate <= @startbefore::timestamptz)   -- start-before filter
+    and (@startafter::timestamptz is null or e.startdate is null or e.startdate >= @startafter::timestamptz)   -- start-after filter
     and (@endbefore::timestamptz is null or e.enddate <= @endbefore::timestamptz)   -- end-before filter
     and ((@endafter::timestamptz is null and (e.enddate is null or e.enddate > now())) or e.enddate >= @endafter::timestamptz)   -- end-after filter
     and (sqlc.narg('permanent')::boolean is null or e.permanent = sqlc.narg('permanent')::boolean)  -- permanent filter
