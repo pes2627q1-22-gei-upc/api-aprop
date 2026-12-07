@@ -481,7 +481,7 @@ func normalizeUnofficialEvent(e *event_model.Event) {
 // validateUnofficialEvent checks the fields required to publish an unofficial event and rule R5
 // against the date the event was created. Text limits match the Flutter form and count Unicode
 // code points, so accented Catalan letters count as one character.
-// TODO(DP-055): subtitle, municipality, tickets, url, tickets-url, related-urls, url-names,
+// TODO(DP-060): subtitle, municipality, tickets, url, tickets-url, related-urls, url-names,
 // email, phone, postal-code, region, images and videos have no maxLength on that form, so they
 // are not capped here. Place uses the directions limit because the client shows it in that field.
 func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {

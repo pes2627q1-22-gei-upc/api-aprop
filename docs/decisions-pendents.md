@@ -773,13 +773,13 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Opcions:** permetre desactivar moderadors (amb una confirmació a la webapp); resoldre també les denúncies d'esdeveniments en desactivar; permetre `DELETE /users/me` a un compte desactivat (caldria un camí d'autenticació que accepti els comptes desactivats només per a aquesta ruta, i decidir què es conserva de les denúncies) o un endpoint de moderador per esborrar-lo.
 - **Provisionalment:** els supòsits anteriors (`TODO(DP-059)` a la migració 000038 i a `user_handler.DeleteMyAccount`).
 - **Qui decideix:** backend + webapp (Tasques web de #338 i #42) + PO
-### DP-055 · Límits de longitud dels camps d'esdeveniment que el formulari no limita
+### DP-060 · Límits de longitud dels camps d'esdeveniment que el formulari no limita
 - **Estat:** oberta
 - **Obert per:** 2026-12-07 · Cursor (Grok 4.7) · Taiga #291
 - **Context:** `POST /events` i `PUT /events/{id}`, `event_service.validateUnofficialEvent`, formulari `create_activity_view_model.dart`.
 - **Dubte:** el formulari limita títol (80), descripció (1000), indicacions (200, desades a `address`), nota d'horari (120; l'horari desat inclou l'hora i arriba a 140) i categories (3), i exigeix `http`/`https` a l'enllaç en línia. No hi ha `maxLength` per a `subtitle`, `municipality`, `tickets`, `url`, `tickets-url`, `related-urls`, `url-names`, `email`, `phone`, `postal-code`, `region`, `images` ni `videos`. `place` tampoc no és un camp del formulari: el client només el mostra junt amb `address`.
 - **Opcions:** A) limitar només el que el formulari limita, i `place` amb el mateix màxim que les indicacions (200) · B) inventar un màxim comú per a la resta de textos.
-- **Provisionalment:** A. `TODO(DP-055)` a `validateUnofficialEvent`. No s'ha inventat cap màxim per als camps sense límit al client.
+- **Provisionalment:** A. `TODO(DP-060)` a `validateUnofficialEvent`. No s'ha inventat cap màxim per als camps sense límit al client.
 - **Qui decideix:** backend + frontend
 - **Resolució:**
 
