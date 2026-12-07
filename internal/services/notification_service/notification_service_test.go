@@ -19,6 +19,7 @@ type fakeNotificationRepository struct {
 	getNotificationTypesFunc      func() ([]notification_model.NotificationType, error)
 	getNotificationTypeByNameFunc func(string) (int, error)
 	createRemindersFunc           func() ([]int32, error)
+	createRatingRemindersFunc     func() ([]int32, error)
 	createFriendSignupFunc        func(pgtype.UUID, int, string) ([]int32, error)
 }
 
@@ -77,7 +78,12 @@ func (f *fakeNotificationRepository) CreateReminders() ([]int32, error) {
 	}
 	return nil, nil
 }
-func (f *fakeNotificationRepository) CreateRatingReminders() ([]int32, error) { return []int32{}, nil }
+func (f *fakeNotificationRepository) CreateRatingReminders() ([]int32, error) {
+	if f.createRatingRemindersFunc != nil {
+		return f.createRatingRemindersFunc()
+	}
+	return []int32{}, nil
+}
 func (f *fakeNotificationRepository) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
 
 func (f *fakeNotificationRepository) CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error) {
@@ -557,6 +563,79 @@ func TestCreateReminders(t *testing.T) {
 
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("reminder IDs = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Two plans of the same user enter the reminder window in one pass. The service
+// returns every id; it does not collapse them because they share a user.
+func TestCreateRemindersSeveralEventsSameUser(t *testing.T) {
+	want := []int32{11, 12}
+	svc := NewNotificationService(&fakeNotificationRepository{
+		createRemindersFunc: func() ([]int32, error) {
+			return want, nil
+		},
+	})
+
+	got, err := svc.CreateReminders()
+	if err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reminder IDs = %v, want both events of the same user", got)
+	}
+}
+
+func TestCreateRatingRemindersSeveralEventsSameUser(t *testing.T) {
+	want := []int32{21, 22}
+	svc := NewNotificationService(&fakeNotificationRepository{
+		createRatingRemindersFunc: func() ([]int32, error) {
+			return want, nil
+		},
+	})
+
+	got, err := svc.CreateRatingReminders()
+	if err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("rating reminder IDs = %v, want both events of the same user", got)
+	}
+}
+
+func TestCreateRatingReminders(t *testing.T) {
+	tests := []struct {
+		name    string
+		repo    *fakeNotificationRepository
+		want    []int32
+		wantErr error
+	}{
+		{
+			name: "no reminders created",
+			repo: &fakeNotificationRepository{},
+			want: []int32{},
+		},
+		{
+			name: "repository error",
+			repo: &fakeNotificationRepository{
+				createRatingRemindersFunc: func() ([]int32, error) {
+					return nil, errRepository
+				},
+			},
+			want:    []int32{},
+			wantErr: errRepository,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewNotificationService(tt.repo).CreateRatingReminders()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("rating reminder IDs = %v, want %v", got, tt.want)
 			}
 		})
 	}
