@@ -199,7 +199,8 @@ paths:
         El creador és l'usuari autenticat. `id`, `code`, `is-official`, `creator` i `date-created`
         els assigna el servidor. Cos de com a màxim 1 MiB.
         R5: la data d'inici no pot ser anterior a la de creació (marge de 2 minuts) i la de fi no
-        pot ser anterior a la d'inici.
+        pot ser anterior a la d'inici. Els textos segueixen els límits del formulari del client
+        (`maxLength` a `EventInput`): el recompte és en caràcters Unicode.
       requestBody:
         required: true
         content:
@@ -3533,6 +3534,9 @@ components:
             title:
               value:
                 error: title is required
+            length:
+              value:
+                error: 'event field exceeds the maximum length: title cannot exceed 80 characters'
             description:
               value:
                 error: description is required
@@ -4086,16 +4090,20 @@ components:
 
     EventInput:
       type: object
-      description: Camps editables d'un esdeveniment no oficial
+      description: |
+        Camps editables d'un esdeveniment no oficial. Els `maxLength` són caràcters Unicode
+        (el mateix recompte que el formulari del client).
       required: [title, description, categories, start-date]
       properties:
         title:
           type: string
+          maxLength: 80
           example: Concert de jazz a la plaça
         subtitle:
           type: string
         schedule:
           type: string
+          maxLength: 140
           description: Horari en text lliure. En els esdeveniments no oficials el servidor el genera automàticament a partir de `start-date` i `end-date` (en hora de `Europe/Madrid`) i sobreescriu qualsevol valor enviat pel client.
         tickets:
           type: string
@@ -4108,6 +4116,7 @@ components:
           description: URL per comprar entrades
         description:
           type: string
+          maxLength: 1000
         free:
           type: boolean
           nullable: true
@@ -4133,7 +4142,8 @@ components:
           type: string
         place:
           type: string
-          description: Nom de l'espai
+          maxLength: 200
+          description: Nom de l'espai. El client el mostra juntament amb `address` al camp d'indicacions (200).
         latitude:
           type: number
           format: float
@@ -4152,11 +4162,15 @@ components:
           type: string
         address:
           type: string
+          maxLength: 200
+          description: Indicacions per arribar-hi (camp del formulari, 200 caràcters).
         phone:
           type: string
         activity-url:
           type: string
-          description: URL on es fa l'activitat (esdeveniments en línia)
+          description: |
+            URL on es fa l'activitat (esdeveniments en línia). Buit si no n'hi ha; si n'hi ha,
+            ha de ser `http` o `https` amb host.
         start-date:
           type: string
           format: date-time
@@ -4168,7 +4182,8 @@ components:
         categories:
           type: array
           minItems: 1
-          description: Noms de les categories (`GET /categories`)
+          maxItems: 3
+          description: Noms de les categories (`GET /categories`). El formulari en permet com a màxim 3.
           items:
             type: string
           example: [concerts]

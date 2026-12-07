@@ -7,9 +7,11 @@ import (
 	"io"
 	"log"
 	"math"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"api-aprop/internal/clients/gencat_client"
 	"api-aprop/internal/clients/s3_client"
@@ -232,6 +234,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	}
 
 	now := time.Now().UTC()
+	normalizeUnofficialEvent(&e)
 	if err := validateUnofficialEvent(e, now); err != nil {
 		return event_model.Event{}, err
 	}
@@ -280,6 +283,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 		return event_model.Event{}, fmt.Errorf("update event %d: %w: state is %s", id, ErrEventNotActive, state)
 	}
 
+	normalizeUnofficialEvent(&e)
 	if err := validateUnofficialEvent(e, stored.DateCreated); err != nil {
 		return event_model.Event{}, err
 	}
@@ -464,17 +468,52 @@ func (s *EventService) GetCategory(id int) (event_model.Category, error) {
 	return cat, err
 }
 
+// normalizeUnofficialEvent trims the fields the form trims before sending them.
+func normalizeUnofficialEvent(e *event_model.Event) {
+	e.Title = strings.TrimSpace(e.Title)
+	e.Description = strings.TrimSpace(e.Description)
+	e.Address = strings.TrimSpace(e.Address)
+	e.Place = strings.TrimSpace(e.Place)
+	e.Schedule = strings.TrimSpace(e.Schedule)
+	e.ActivityURL = strings.TrimSpace(e.ActivityURL)
+}
+
 // validateUnofficialEvent checks the fields required to publish an unofficial event and rule R5
-// against the date the event was created.
+// against the date the event was created. Text limits match the Flutter form and count Unicode
+// code points, so accented Catalan letters count as one character.
+// TODO(DP-055): subtitle, municipality, tickets, url, tickets-url, related-urls, url-names,
+// email, phone, postal-code, region, images and videos have no maxLength on that form, so they
+// are not capped here. Place uses the directions limit because the client shows it in that field.
 func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
-	if strings.TrimSpace(e.Title) == "" {
+	if e.Title == "" {
 		return ErrInvalidEventTitle
 	}
-	if strings.TrimSpace(e.Description) == "" {
+	if err := checkMaxRunes("title", e.Title, event_model.MaxTitleRunes); err != nil {
+		return err
+	}
+	if e.Description == "" {
 		return ErrInvalidEventDescription
+	}
+	if err := checkMaxRunes("description", e.Description, event_model.MaxDescriptionRunes); err != nil {
+		return err
+	}
+	if err := checkMaxRunes("address", e.Address, event_model.MaxAddressRunes); err != nil {
+		return err
+	}
+	if err := checkMaxRunes("place", e.Place, event_model.MaxPlaceRunes); err != nil {
+		return err
+	}
+	if err := checkMaxRunes("schedule", e.Schedule, event_model.MaxScheduleRunes); err != nil {
+		return err
 	}
 	if len(e.Categories) == 0 {
 		return ErrInvalidEventCategory
+	}
+	if len(e.Categories) > event_model.MaxCategories {
+		return fmt.Errorf("%w: at most %d categories", ErrTooManyCategories, event_model.MaxCategories)
+	}
+	if err := validateActivityURL(e.ActivityURL); err != nil {
+		return err
 	}
 
 	// R5: dataInici >= dataCreacio. Compared by UTC calendar day so legacy date-only
@@ -492,6 +531,26 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 		if e.Latitude < -90 || e.Latitude > 90 || e.Longitude < -180 || e.Longitude > 180 {
 			return ErrInvalidCoordinates
 		}
+	}
+	return nil
+}
+
+func checkMaxRunes(field, value string, max int) error {
+	if n := utf8.RuneCountInString(value); n > max {
+		return fmt.Errorf("%w: %s cannot exceed %d characters", ErrEventFieldTooLong, field, max)
+	}
+	return nil
+}
+
+// validateActivityURL accepts an empty link. A non-empty one must be http or https with a host,
+// the same check as the online-link field of the form.
+func validateActivityURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("%w: activity-url must be an http or https url", ErrInvalidActivityURL)
 	}
 	return nil
 }
