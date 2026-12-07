@@ -33,5 +33,5 @@ WHERE (ue.id is null or ue.state='Active'::unofficialeventstate)
   AND e.Latitude <= sqlc.arg(max_lat)::real
   AND e.Longitude >= sqlc.arg(min_lng)::real
   AND e.Longitude <= sqlc.arg(max_lng)::real
-  AND e.enddate is null or e.enddate > now()
+  AND (e.enddate IS NULL OR e.enddate > now())
 ORDER BY e.StartDate NULLS LAST, e.ID;

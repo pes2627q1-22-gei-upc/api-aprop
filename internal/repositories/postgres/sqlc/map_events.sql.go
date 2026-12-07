@@ -44,7 +44,7 @@ WHERE (ue.id is null or ue.state='Active'::unofficialeventstate)
   AND e.Latitude <= $3::real
   AND e.Longitude >= $4::real
   AND e.Longitude <= $5::real
-  AND e.enddate is null or e.enddate > now()
+  AND (e.enddate IS NULL OR e.enddate > now())
 ORDER BY e.StartDate NULLS LAST, e.ID
 `
 
