@@ -607,3 +607,19 @@ func TestTranslateNotifications_TitleOnlyCacheUpgradesInTranslateEvent(t *testin
 		t.Errorf("expected full 6-field upgrade, got %+v", fullEv)
 	}
 }
+
+func TestTranslateNotifications_ReadErrorSkipsCacheWrite(t *testing.T) {
+	repo := &fakeRepo{getErr: errors.New("db read timeout")}
+	client := &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
+
+	got := svc.TranslateNotifications(context.Background(), "es", []notification_model.Notification{
+		{ID: 1, Event: pgtype.Int4{Int32: 77, Valid: true}, EventTitle: "Concert al Parc"},
+	})
+	if got[0].EventTitle != "[es] Concert al Parc" {
+		t.Errorf("expected translated title despite cache read error, got %q", got[0].EventTitle)
+	}
+	if repo.saved != 0 {
+		t.Errorf("expected 0 SaveTranslation calls when GetTranslations fails, got %d", repo.saved)
+	}
+}

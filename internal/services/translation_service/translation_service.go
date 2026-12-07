@@ -217,13 +217,19 @@ func (s *TranslationService) TranslateNotifications(ctx context.Context, lang st
 		return out
 	}
 
-	cached := s.loadCachedTranslations(ctx, lang, ids, "could not read the cached translations for notifications")
+	cached, cacheErr := s.repository.GetTranslations(ctx, lang, ids)
+	cacheReadOK := cacheErr == nil
+	if cacheErr != nil {
+		slog.Warn("could not read the cached translations for notifications", "lang", lang, "error", cacheErr)
+		cached = nil
+	}
 
 	resolved := make(map[int]string, len(ids))
 	var misses []notificationTitleMiss
 	for _, eventID := range ids {
 		origTitle := seen[eventID]
 		t, hasRow := cached[eventID]
+		// TODO(DP-047): reuses cached title without checking SourceHash on event rename.
 		if hasRow && strings.TrimSpace(t.Title) != "" {
 			resolved[eventID] = t.Title
 			continue
@@ -231,7 +237,7 @@ func (s *TranslationService) TranslateNotifications(ctx context.Context, lang st
 		misses = append(misses, notificationTitleMiss{
 			eventID: eventID,
 			title:   origTitle,
-			hasRow:  hasRow,
+			hasRow:  hasRow || !cacheReadOK,
 		})
 	}
 
