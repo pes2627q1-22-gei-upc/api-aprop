@@ -12,9 +12,7 @@ CREATE TABLE "public"."notifications" (
   "read"             boolean                     NOT NULL DEFAULT false,
   "text"             character varying           NOT NULL,
   "pushedat"         timestamp without time zone,
-  CONSTRAINT "notifications_check" CHECK ((userid <> friend)),
   CONSTRAINT "notifications_event_fkey" FOREIGN KEY (EVENT) REFERENCES public.events(id),
-  CONSTRAINT "notifications_friend_userid_requestdate_fkey" FOREIGN KEY (friend, userid, requestdate) REFERENCES public.friendrequests(sender, receiver, datesent),
   CONSTRAINT "notifications_pkey" PRIMARY KEY (id),
   CONSTRAINT "notifications_type_fkey" FOREIGN KEY (TYPE) REFERENCES public.notificationtypes(id),
   CONSTRAINT "userid_fkey" FOREIGN KEY (userid) REFERENCES public.users(id)

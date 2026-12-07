@@ -37,13 +37,15 @@ func TestNotificationsSchemaAllowsSeveralRemindersPerUser(t *testing.T) {
 		"primary key (userid, notificationdate)",
 		"unique (userid, notificationdate)",
 		"unique(userid, notificationdate)",
+		"notifications_check",
+		"friend_userid_requestdate",
 	} {
 		if strings.Contains(lower, forbidden) {
-			t.Errorf("schema still declares %q; two reminders of one user in one pass would fail", forbidden)
+			t.Errorf("schema still declares %q; obsolete or blocking constraint", forbidden)
 		}
 	}
 	if !strings.Contains(lower, "primary key (id)") {
-		t.Error("schema primary key = missing id; migration 000006 made id the primary key")
+		t.Error("schema primary key is not (id); migration 000006 made id the primary key")
 	}
 
 	up := strings.ToLower(readTestFile(t, "../../../migrations/000031_remove_notif_altkey.up.sql"))
