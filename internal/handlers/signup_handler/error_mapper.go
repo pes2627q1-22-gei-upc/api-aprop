@@ -30,7 +30,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, signup_service.ErrUserNotFound):
 		response.WriteError(w, http.StatusNotFound, "user not found")
 	case errors.Is(err, signup_service.ErrPrivatePlans):
-		response.WriteError(w, http.StatusBadRequest, "target user's plans are private to you")
+		response.WriteError(w, http.StatusForbidden, "target user's plans are private to you")
 	default:
 		log.Printf("internal error: %v", err)
 		response.WriteError(w, http.StatusInternalServerError, "internal server error")

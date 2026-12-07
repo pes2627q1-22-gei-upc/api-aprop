@@ -164,11 +164,11 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 }
 
 func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
-  uid, err := user_model.ParseID(userID)
+	uid, err := user_model.ParseID(userID)
 	if err != nil {
 		return nil, err
 	}
-  user, err := r.queries.GetUserByUUID(ctx, uid)
+	user, err := r.queries.GetUserByUUID(ctx, uid)
 	if err != nil {
 		return nil, signup_repository.ErrUserNotFound
 	}
