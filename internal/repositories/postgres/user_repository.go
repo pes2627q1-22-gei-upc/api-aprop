@@ -451,21 +451,6 @@ func (r *UserRepository) GetSettings(ctx context.Context, id int) (user_model.Se
 		return user_model.Settings{}, err
 	}
 
-	// The moderation notices (Administracio) are always sent, so they are not part of the settings (DP-057)
-	adminType, err := r.queries.GetNotificationTypeByName(ctx, notification_model.AdminTypeName)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return user_model.Settings{}, err
-	}
-	allowed := []int{}
-	if rows[0].Notificationtype != -1 {
-		for _, val := range rows {
-			if err == nil && val.Notificationtype == adminType {
-				continue
-			}
-			allowed = append(allowed, int(val.Notificationtype))
-		}
-	}
-
 	language, err := r.queries.GetSettingsLanguage(ctx, int32(id))
 	if err != nil {
 		return user_model.Settings{}, err
@@ -476,7 +461,26 @@ func (r *UserRepository) GetSettings(ctx context.Context, id int) (user_model.Se
 		return user_model.Settings{}, err
 	}
 
-	return user_model.Settings{ID: int(rows[0].ID), NotificationBefore: intervalToString(rows[0].Notificationbefore), ShowPlans: rows[0].Showplans, AllowedNotifTypes: allowed, Language: language, PushEnabled: pushEnabled}, nil
+	settings := toSettings(rows, language, pushEnabled)
+	// The moderation notices (Administracio) are always sent, so they are not part of the settings (DP-057)
+	adminType, err := r.queries.GetNotificationTypeByName(ctx, notification_model.AdminTypeName)
+	if err == nil {
+		settings.AllowedNotifTypes = slices.DeleteFunc(settings.AllowedNotifTypes, func(t int) bool { return t == int(adminType) })
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return user_model.Settings{}, err
+	}
+	return settings, nil
+}
+
+func toSettings(rows []sqlc.GetSettingsRow, language string, pushEnabled bool) user_model.Settings {
+	allowed := []int{}
+	if rows[0].Notificationtype != -1 {
+		for _, val := range rows {
+			allowed = append(allowed, int(val.Notificationtype))
+		}
+	}
+
+	return user_model.Settings{ID: int(rows[0].ID), NotificationBefore: intervalToString(rows[0].Notificationbefore), ShowPlans: rows[0].Showplans, AllowedNotifTypes: allowed, Language: language, PushEnabled: pushEnabled}
 }
 
 func toTimestamp(t time.Time) pgtype.Timestamp {
