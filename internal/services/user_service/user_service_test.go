@@ -702,6 +702,31 @@ func TestUpdateProfile_R1_Validations(t *testing.T) {
 		t.Errorf("expected ErrInvalidInput for too long name, got %v", err)
 	}
 
+	// Dots are allowed when the username starts and ends with a letter or digit (Issue #314).
+	dotted := "pepe.garcia"
+	profile, err := svc.UpdateProfile(context.Background(), "fb-alice", user_service.UpdateProfileInput{
+		Username: &dotted,
+	})
+	if err != nil {
+		t.Fatalf("username %q: unexpected error: %v", dotted, err)
+	}
+	if profile.Username != dotted || repo.usersByID[u.ID].Username != dotted {
+		t.Errorf("username = %q, stored = %q, want %q", profile.Username, repo.usersByID[u.ID].Username, dotted)
+	}
+
+	for _, bad := range []string{".pepe", "pepe.", "pepe..garcia", "pepe garcia", "pepe@garcia"} {
+		before := repo.usersByID[u.ID].Username
+		_, err := svc.UpdateProfile(context.Background(), "fb-alice", user_service.UpdateProfileInput{
+			Username: &bad,
+		})
+		if !errors.Is(err, user_service.ErrInvalidInput) {
+			t.Errorf("username %q: err = %v, want ErrInvalidInput", bad, err)
+		}
+		if repo.usersByID[u.ID].Username != before {
+			t.Errorf("username %q was stored", bad)
+		}
+	}
+
 	// Bio too long (> 500)
 	longBio := strings.Repeat("B", 501)
 	_, err = svc.UpdateProfile(context.Background(), "fb-alice", user_service.UpdateProfileInput{

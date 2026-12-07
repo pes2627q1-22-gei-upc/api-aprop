@@ -131,8 +131,23 @@ func TestSync_UpdatesEmailChangedInFirebase(t *testing.T) {
 	}
 }
 
+func TestSync_AcceptsUsernameWithDot(t *testing.T) {
+	repo := newFakeRepository()
+
+	result, err := NewAuthService(repo).Sync(context.Background(), firebaseUID, "pepe@example.com", " pepe.garcia ")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !result.Created || repo.gotUsername != "pepe.garcia" {
+		t.Errorf("Created = %v, username = %q, want pepe.garcia stored", result.Created, repo.gotUsername)
+	}
+}
+
 func TestSync_InvalidUsername(t *testing.T) {
-	for _, username := range []string{"", "  ", "ab", "this-username-is-way-too-long-for-us"} {
+	for _, username := range []string{
+		"", "  ", "ab", "this-username-is-way-too-long-for-us",
+		".pepe", "pepe.", "pepe..garcia", "pepe garcia", "pepe@garcia",
+	} {
 		repo := newFakeRepository()
 		_, err := NewAuthService(repo).Sync(context.Background(), firebaseUID, "", username)
 		if !errors.Is(err, ErrInvalidUsername) {

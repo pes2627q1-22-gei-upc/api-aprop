@@ -100,7 +100,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: 'invalid username: must have between 3 and 30 characters'
+                error: 'invalid username: must be 3-30 characters, start and end with a letter or digit, and contain only letters, digits, underscores, hyphens and dots without consecutive dots'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1265,7 +1265,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: 'invalid input: username must be 3-30 characters long and contain only letters, numbers and underscores'
+                error: 'invalid input: username must be 3-30 characters, start and end with a letter or digit, and contain only letters, digits, underscores, hyphens and dots without consecutive dots'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4451,7 +4451,11 @@ components:
           type: string
           minLength: 3
           maxLength: 30
-          description: Només cal el primer cop (quan es crea l'usuari)
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{1,28}[a-zA-Z0-9]$'
+          description: |
+            Només cal el primer cop (quan es crea l'usuari).
+            Lletres ASCII, dígits, `_`, `-` i `.`; comença i acaba amb lletra o dígit.
+            El patró admet `..`; el servidor el rebutja igualment.
 
     BlockedUser:
       type: object
@@ -4639,7 +4643,12 @@ components:
           maxLength: 100
         username:
           type: string
-          pattern: '^[a-zA-Z0-9_]{3,30}$'
+          minLength: 3
+          maxLength: 30
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{1,28}[a-zA-Z0-9]$'
+          description: |
+            Lletres ASCII, dígits, `_`, `-` i `.`; comença i acaba amb lletra o dígit.
+            El patró admet `..`; el servidor el rebutja igualment.
         biography:
           type: string
           maxLength: 500

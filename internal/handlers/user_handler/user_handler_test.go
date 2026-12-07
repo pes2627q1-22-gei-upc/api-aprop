@@ -364,6 +364,36 @@ func TestGetUserProfile_Success(t *testing.T) {
 	}
 }
 
+// A dot is a normal character in one path segment. GET /users/pepe.garcia must reach the handler
+// with the username intact (Issue #314).
+func TestGetUserProfile_UsernameWithDot(t *testing.T) {
+	svc := &fakeUserService{
+		profiles: map[string]user_model.UserProfile{
+			"pepe.garcia": {
+				ID:             testID(2),
+				Username:       "pepe.garcia",
+				DateRegistered: time.Now(),
+			},
+		},
+	}
+	mux := setupMux(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/users/pepe.garcia", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var res user_model.UserProfile
+	if err := json.NewDecoder(w.Body).Decode(&res); err != nil {
+		t.Fatalf("failed to decode json: %v", err)
+	}
+	if res.Username != "pepe.garcia" {
+		t.Errorf("username = %q, want pepe.garcia", res.Username)
+	}
+}
+
 func TestGetUserProfile_NotFound(t *testing.T) {
 	svc := &fakeUserService{profiles: make(map[string]user_model.UserProfile)}
 	mux := setupMux(svc)

@@ -6,20 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"unicode/utf8"
 
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/repositories/auth_repository"
 )
 
-const (
-	minUsernameLength = 3
-	maxUsernameLength = 30
-
-	// accountDeactivated is the account state of the users deactivated by a moderator (AccountStates.Name)
-	accountDeactivated = "Deactivated"
-)
+// accountDeactivated is the account state of the users deactivated by a moderator (AccountStates.Name)
+const accountDeactivated = "Deactivated"
 
 type AuthService struct {
 	authRepository auth_repository.Repository
@@ -132,12 +126,11 @@ func (s *AuthService) syncEmail(ctx context.Context, user user_model.User, email
 	return s.authRepository.UpdateEmail(ctx, user.ID, email)
 }
 
-// normalizeUsername trims the username and checks its length.
+// normalizeUsername trims the username and checks the shared username rule.
 func normalizeUsername(username string) (string, error) {
 	username = strings.TrimSpace(username)
-	length := utf8.RuneCountInString(username)
-	if length < minUsernameLength || length > maxUsernameLength {
-		return "", fmt.Errorf("%w: must have between %d and %d characters", ErrInvalidUsername, minUsernameLength, maxUsernameLength)
+	if !user_model.ValidUsername(username) {
+		return "", fmt.Errorf("%w: %s", ErrInvalidUsername, user_model.UsernameRule)
 	}
 	return username, nil
 }
