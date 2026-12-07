@@ -61,7 +61,10 @@ candidates AS (
     join eventcategories ec on ec.event=e.id join userpreferences up on up.userid=u.id and up.category=ec.category -- Get categories and weights
     cross join lateral (select count(*) as total_signs from signup su where su.userid=u.id) ts   -- Get total signups
     cross join lateral (select count(*) as category_signs from signup su join eventcategories sec on su.event=sec.event where su.userid=u.id and sec.category=ec.category) cs   -- Get signups for that category
-    WHERE not exists(select * from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+    left join unofficialevents ue on ue.id=e.id
+    WHERE (ue.id is null OR ue.State='Active')  -- Exclude cancelled/withdrawn events
+    AND not exists(select * from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+    AND not exists(select * from signups su where su.userid=u.id and su.event=e.id) -- Only events the user is not signed up to
     GROUP BY u.id, e.id, nt.id, ts.total_signs
     HAVING PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) > (sqlc.arg(thresh)::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with high weight. Values both interest test and signups
 ),
