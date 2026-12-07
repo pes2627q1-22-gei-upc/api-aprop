@@ -65,3 +65,38 @@ WHERE UserID = sqlc.arg(user_id)::uuid AND Event = sqlc.arg(event_id)::integer;
 
 -- name: GetAttendance :one
 SELECT attendance from signup where userid = $1 and event = $2;
+
+-- name: ListPendingGoogleExport :many
+-- Agenda events with at least one sign-up row not yet exported to Google Calendar.
+-- EXISTS returns each event once even if SignUp contains duplicated rows.
+SELECT
+    e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
+    e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
+    e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
+    e.startdate, e.enddate, e.relatedurls, e.urlnames
+FROM Events e
+WHERE EXISTS (
+    SELECT 1 FROM SignUp s
+    WHERE s.Event = e.id
+      AND s.UserID = sqlc.arg(user_id)::uuid
+      AND s.ExportedGoogle = false
+)
+ORDER BY e.StartDate ASC, e.id ASC;
+
+-- name: CountExportedGoogleEvents :one
+-- Distinct agenda events whose every sign-up row is already exported.
+SELECT COUNT(*)::bigint FROM (
+    SELECT s.Event
+    FROM SignUp s
+    WHERE s.UserID = sqlc.arg(user_id)::uuid
+    GROUP BY s.Event
+    HAVING bool_and(s.ExportedGoogle)
+) exported;
+
+-- name: MarkSignUpExportedGoogle :execrows
+-- Marks every sign-up row of the user for the event as exported (exportadaGoogle).
+UPDATE SignUp
+SET ExportedGoogle = true
+WHERE UserID = sqlc.arg(user_id)::uuid
+  AND Event = sqlc.arg(event_id)::integer
+  AND ExportedGoogle = false;

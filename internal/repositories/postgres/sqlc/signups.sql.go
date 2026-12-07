@@ -24,6 +24,24 @@ func (q *Queries) CountEventSignUps(ctx context.Context, eventID int32) (int64, 
 	return column_1, err
 }
 
+const countExportedGoogleEvents = `-- name: CountExportedGoogleEvents :one
+SELECT COUNT(*)::bigint FROM (
+    SELECT s.Event
+    FROM SignUp s
+    WHERE s.UserID = $1::uuid
+    GROUP BY s.Event
+    HAVING bool_and(s.ExportedGoogle)
+) exported
+`
+
+// Distinct agenda events whose every sign-up row is already exported.
+func (q *Queries) CountExportedGoogleEvents(ctx context.Context, userID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countExportedGoogleEvents, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createSignUp = `-- name: CreateSignUp :execrows
 INSERT INTO SignUp (UserID, Event)
 SELECT $1::uuid, $2::integer
@@ -99,6 +117,102 @@ func (q *Queries) IsUserSignedUp(ctx context.Context, arg IsUserSignedUpParams) 
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const listPendingGoogleExport = `-- name: ListPendingGoogleExport :many
+SELECT
+    e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
+    e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
+    e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
+    e.startdate, e.enddate, e.relatedurls, e.urlnames
+FROM Events e
+WHERE EXISTS (
+    SELECT 1 FROM SignUp s
+    WHERE s.Event = e.id
+      AND s.UserID = $1::uuid
+      AND s.ExportedGoogle = false
+)
+ORDER BY e.StartDate ASC, e.id ASC
+`
+
+type ListPendingGoogleExportRow struct {
+	ID           int32
+	Title        string
+	Subtitle     pgtype.Text
+	Description  pgtype.Text
+	Schedule     pgtype.Text
+	Url          pgtype.Text
+	Tickets      pgtype.Text
+	Ticketsurl   pgtype.Text
+	Free         pgtype.Bool
+	Permanent    pgtype.Bool
+	Modality     pgtype.Text
+	Images       pgtype.Text
+	Videos       pgtype.Text
+	Email        pgtype.Text
+	Place        pgtype.Text
+	Latitude     pgtype.Float4
+	Longitude    pgtype.Float4
+	PostalCode   pgtype.Text
+	Municipality pgtype.Text
+	Region       pgtype.Text
+	Address      pgtype.Text
+	Phone        pgtype.Text
+	Activityurl  pgtype.Text
+	Startdate    pgtype.Date
+	Enddate      pgtype.Date
+	Relatedurls  pgtype.Text
+	Urlnames     pgtype.Text
+}
+
+// Agenda events with at least one sign-up row not yet exported to Google Calendar.
+// EXISTS returns each event once even if SignUp contains duplicated rows.
+func (q *Queries) ListPendingGoogleExport(ctx context.Context, userID pgtype.UUID) ([]ListPendingGoogleExportRow, error) {
+	rows, err := q.db.Query(ctx, listPendingGoogleExport, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingGoogleExportRow
+	for rows.Next() {
+		var i ListPendingGoogleExportRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Subtitle,
+			&i.Description,
+			&i.Schedule,
+			&i.Url,
+			&i.Tickets,
+			&i.Ticketsurl,
+			&i.Free,
+			&i.Permanent,
+			&i.Modality,
+			&i.Images,
+			&i.Videos,
+			&i.Email,
+			&i.Place,
+			&i.Latitude,
+			&i.Longitude,
+			&i.PostalCode,
+			&i.Municipality,
+			&i.Region,
+			&i.Address,
+			&i.Phone,
+			&i.Activityurl,
+			&i.Startdate,
+			&i.Enddate,
+			&i.Relatedurls,
+			&i.Urlnames,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUserAttendedEvents = `-- name: ListUserAttendedEvents :many
@@ -323,6 +437,28 @@ func (q *Queries) ListUserSignedUpEvents(ctx context.Context, arg ListUserSigned
 		return nil, err
 	}
 	return items, nil
+}
+
+const markSignUpExportedGoogle = `-- name: MarkSignUpExportedGoogle :execrows
+UPDATE SignUp
+SET ExportedGoogle = true
+WHERE UserID = $1::uuid
+  AND Event = $2::integer
+  AND ExportedGoogle = false
+`
+
+type MarkSignUpExportedGoogleParams struct {
+	UserID  pgtype.UUID
+	EventID int32
+}
+
+// Marks every sign-up row of the user for the event as exported (exportadaGoogle).
+func (q *Queries) MarkSignUpExportedGoogle(ctx context.Context, arg MarkSignUpExportedGoogleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markSignUpExportedGoogle, arg.UserID, arg.EventID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setSignUpAttendance = `-- name: SetSignUpAttendance :execrows
