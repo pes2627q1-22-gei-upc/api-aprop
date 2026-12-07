@@ -33,6 +33,9 @@ func (f *fakeSignups) Delete(context.Context, string, int) (bool, error) { retur
 func (f *fakeSignups) ListUserEvents(context.Context, string, signup_model.DateRange) ([]event_model.Event, error) {
 	return nil, nil
 }
+func (f *fakeSignups) ListUserAttendedEvents(context.Context, string, string, signup_model.DateRange) ([]event_model.Event, error) {
+	return nil, nil
+}
 func (f *fakeSignups) CountSignUps(context.Context, int) (int, error) { return 0, nil }
 func (f *fakeSignups) SetAttendance(context.Context, string, int, *bool, *xp_model.Award) (bool, error) {
 	return false, nil
