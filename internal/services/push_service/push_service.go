@@ -34,6 +34,7 @@ var titles = map[string]string{
 	"Recomanacio":                    "Recomanació",
 	"Cancelacio":                     "Esdeveniment cancel·lat",
 	notification_model.AdminTypeName: "Administració",
+	"SolicitudAmistat":               "Sol·licitud d'amistat",
 }
 
 type PushService struct {
