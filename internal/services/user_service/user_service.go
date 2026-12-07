@@ -318,10 +318,10 @@ func (s *userService) UpdateProfile(ctx context.Context, requesterIdentifier str
 		return user_model.UserProfile{}, fmt.Errorf("%w: language must be ca, es or en", ErrInvalidInput)
 	}
 
-	// Validation R1: Username
+	// Validation R1: Username (skip re-validating an unchanged legacy username on bio/name edits)
 	if input.Username != nil {
 		trimmedUser := strings.TrimSpace(*input.Username)
-		if !user_model.ValidUsername(trimmedUser) {
+		if trimmedUser != user.Username && !user_model.ValidUsername(trimmedUser) {
 			return user_model.UserProfile{}, fmt.Errorf("%w: username %s", ErrInvalidInput, user_model.UsernameRule)
 		}
 		input.Username = &trimmedUser
