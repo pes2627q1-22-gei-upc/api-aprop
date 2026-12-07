@@ -9,7 +9,10 @@ info:
     - Totes les claus JSON de peticions i respostes són en **kebab-case**.
     - Tots els endpoints passen pel middleware d'autenticació (`internal/middleware/auth_middleware`):
       cal la capçalera `Authorization: Bearer <Firebase ID token>`. Sense token o amb un token
-      invàlid, revocat, d'un usuari desactivat o inexistent es respon `401`.
+      invàlid, revocat o d'un usuari inexistent es respon `401`.
+    - Si un moderador ha desactivat el compte (US #42), qualsevol endpoint autenticat, també
+      `POST /auth/sync`, respon `403` amb `{"error": "account deactivated"}`, encara que Firebase no
+      s'hagi pogut deshabilitar. El client l'ha de distingir del `401` per mostrar que el compte està desactivat.
     - L'usuari autenticat s'identifica pel seu UID de Firebase, que el backend tradueix al seu
       ID de base de dades (UUID). Si l'usuari encara no s'ha sincronitzat amb `POST /auth/sync`,
       els endpoints que necessiten el seu ID responen `401 user not registered`.
@@ -80,6 +83,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '409':
           description: El nom d'usuari ja està agafat
           content:
@@ -182,6 +187,8 @@ paths:
                   $ref: '#/components/schemas/Event'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -210,6 +217,8 @@ paths:
           $ref: '#/components/responses/InvalidEvent'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -253,6 +262,8 @@ paths:
                 $ref: '#/components/schemas/SearchResult'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -353,6 +364,8 @@ paths:
                     error: invalid user id
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -381,6 +394,8 @@ paths:
           $ref: '#/components/responses/InvalidBoundingBox'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -406,6 +421,8 @@ paths:
           $ref: '#/components/responses/InvalidBoundingBox'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -433,6 +450,8 @@ paths:
           $ref: '#/components/responses/InvalidEventId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -594,6 +613,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -610,6 +631,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -626,6 +649,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -647,6 +672,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -662,6 +689,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -681,6 +710,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -711,6 +742,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
     
@@ -805,6 +838,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -825,6 +860,8 @@ paths:
           $ref: '#/components/responses/InvalidEventId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -928,6 +965,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -948,6 +987,8 @@ paths:
           $ref: '#/components/responses/InvalidEventId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -1073,6 +1114,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -1108,6 +1151,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no hi està inscrit
           content:
@@ -1139,6 +1184,8 @@ paths:
                   $ref: '#/components/schemas/Category'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1171,6 +1218,8 @@ paths:
                 error: invalid category id
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1189,6 +1238,8 @@ paths:
           $ref: '#/components/responses/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1276,6 +1327,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1320,6 +1373,8 @@ paths:
                     error: missing 'avatar' or 'file' multipart field
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1442,6 +1497,8 @@ paths:
           $ref: '#/components/responses/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1466,6 +1523,8 @@ paths:
                   $ref: '#/components/schemas/Event'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1491,6 +1550,8 @@ paths:
                     $ref: '#/components/responses/UserRatingResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1513,6 +1574,8 @@ paths:
                   $ref: '#/components/schemas/BlockedUser'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1540,6 +1603,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1561,6 +1626,8 @@ paths:
           description: Dispositiu oblidat
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1596,6 +1663,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
@@ -1622,6 +1691,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'usuari no existeix o no estava bloquejat
           content:
@@ -1688,6 +1759,8 @@ paths:
                     error: 'invalid date range: from must not be after to'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1712,6 +1785,8 @@ paths:
                 - "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
   
   /users/me/friend-requests:
     get:
@@ -1730,6 +1805,8 @@ paths:
                   $ref: '#/components/schemas/FriendRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
   
   /users/{id}/friends:
     get:
@@ -1762,6 +1839,8 @@ paths:
           $ref: '#/components/responses/InvalidUserId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
   
@@ -1813,6 +1892,8 @@ paths:
                     error: 'invalid date range: from must not be after to'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
   
@@ -1859,6 +1940,8 @@ paths:
                     error: requester and target cannot be the same
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: Usuari o sol·licitud d'amistat no existeixen
           content:
@@ -1916,6 +1999,8 @@ paths:
                     error: requester and target cannot be the same
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: Usuari o sol·licitud d'amistat no existeixen
           content:
@@ -1974,6 +2059,8 @@ paths:
                     error: requester and target cannot be the same
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
   
@@ -1991,6 +2078,8 @@ paths:
                 $ref: '#/components/schemas/Settings'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
 
   /notifications/{id}:
     get:
@@ -2010,6 +2099,8 @@ paths:
           $ref: '#/components/responses/InvalidNotificationId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/NotificationNotFound'
         '500':
@@ -2035,6 +2126,8 @@ paths:
           $ref: '#/components/responses/InvalidNotificationId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/NotificationNotFound'
         '500':
@@ -2065,6 +2158,8 @@ paths:
           $ref: '#/components/responses/InvalidUserId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -2088,6 +2183,8 @@ paths:
           $ref: '#/components/responses/InvalidUserId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -2112,6 +2209,8 @@ paths:
                   $ref: '#/components/schemas/NotificationType'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2144,6 +2243,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -2176,6 +2277,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2199,6 +2302,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2218,6 +2323,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2239,6 +2346,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2282,6 +2391,8 @@ paths:
                     error: 'invalid message: the text must have between 1 and 1000 characters'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
         '429':
@@ -2323,6 +2434,8 @@ paths:
                 $ref: '#/components/schemas/Conversation'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'usuari encara no té cap conversa
           content:
@@ -2359,6 +2472,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'usuari no té cap missatge del xatbot amb aquesta clau
           content:
@@ -2397,6 +2512,8 @@ paths:
                       type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
 
   /admin/me:
     get:
@@ -2458,6 +2575,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'usuari denunciat no existeix
           content:
@@ -2510,6 +2629,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '409':
@@ -3271,6 +3392,14 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: internal server error
+    AccountDeactivated:
+      description: Un moderador ha desactivat el compte de l'usuari (US #42). Ho pot respondre qualsevol endpoint autenticat
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: account deactivated
     AdminForbidden:
       description: L'usuari no té el rol de moderador o el seu compte no està actiu
       content:

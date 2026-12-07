@@ -32,6 +32,27 @@ func (q *Queries) AcceptPendingUserReports(ctx context.Context, arg AcceptPendin
 	return result.RowsAffected(), nil
 }
 
+const confirmWithdrawalByDeactivation = `-- name: ConfirmWithdrawalByDeactivation :execrows
+UPDATE UnofficialEvents
+SET PreviousState = NULL, WithdrawnByDeactivation = false, ReviewedBy = $1::uuid, ReviewedAt = now()
+WHERE ID = $2::integer AND WithdrawnByDeactivation
+`
+
+type ConfirmWithdrawalByDeactivationParams struct {
+	Admin   pgtype.UUID
+	EventID int32
+}
+
+// A report about an event that the deactivation of its creator withdrew is accepted: the event stays withdrawn for its
+// own sake, so a reactivation of the creator does not restore it (R7, R15).
+func (q *Queries) ConfirmWithdrawalByDeactivation(ctx context.Context, arg ConfirmWithdrawalByDeactivationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, confirmWithdrawalByDeactivation, arg.Admin, arg.EventID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countUsersForModeration = `-- name: CountUsersForModeration :one
 SELECT COUNT(*)
 FROM Users u

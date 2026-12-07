@@ -92,6 +92,13 @@ SET State = PreviousState::UnofficialEventState, PreviousState = NULL, Withdrawn
     ReviewStatus = 'Pending', ReviewedBy = NULL, ReviewedAt = NULL
 WHERE Creator = sqlc.arg(user_id)::uuid AND WithdrawnByDeactivation;
 
+-- name: ConfirmWithdrawalByDeactivation :execrows
+-- A report about an event that the deactivation of its creator withdrew is accepted: the event stays withdrawn for its
+-- own sake, so a reactivation of the creator does not restore it (R7, R15).
+UPDATE UnofficialEvents
+SET PreviousState = NULL, WithdrawnByDeactivation = false, ReviewedBy = sqlc.arg(admin)::uuid, ReviewedAt = now()
+WHERE ID = sqlc.arg(event_id)::integer AND WithdrawnByDeactivation;
+
 -- name: GetReportTarget :one
 -- What a report is about, read before locking its target.
 SELECT r.Type, r.ReportedUser, r.ReportedEvent

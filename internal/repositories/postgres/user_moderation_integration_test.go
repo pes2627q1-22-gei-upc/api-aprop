@@ -220,6 +220,27 @@ func TestModerationRepository_Users_Integration(t *testing.T) {
 		t.Fatalf("ex officio user reports = %d, %v; want only the first deactivation", exOfficioReports, err)
 	}
 
+	// An event withdrawn by the deactivation whose report is accepted stays withdrawn after a reactivation (R7, R15)
+	if state, _, byDeactivation := eventState(t, pool, cancelledID); state != event_model.UnofficialStateWithdrawn || !byDeactivation {
+		t.Fatalf("event of the deactivated creator: %s, by deactivation %v", state, byDeactivation)
+	}
+	withdrawnReport, err := reports.CreateEventReport(ctx, reporter, cancelledID, "contingut il·lícit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := repo.ResolveReport(ctx, withdrawnReport, moderator, moderation_model.DecisionAccept, "confirmat", nil); err != nil || resolved.Withdrawal != nil {
+		t.Fatalf("ResolveReport(withdrawn event) = %+v, %v", resolved, err)
+	}
+	if state, _, byDeactivation := eventState(t, pool, cancelledID); state != event_model.UnofficialStateWithdrawn || byDeactivation {
+		t.Fatalf("event after accepting its report: %s, by deactivation %v", state, byDeactivation)
+	}
+	if _, err := repo.ReactivateUser(ctx, creator, moderator, nil); err != nil {
+		t.Fatalf("ReactivateUser: %v", err)
+	}
+	if state, _, _ := eventState(t, pool, cancelledID); state != event_model.UnofficialStateWithdrawn {
+		t.Fatalf("the event withdrawn by an accepted report came back on reactivation: %s", state)
+	}
+
 	// The resolved report reaches the check as not pending (R15); unknown reports are not found
 	var state string
 	_, _ = repo.ResolveReport(ctx, rejected, moderator, moderation_model.DecisionAccept, "x", func(rt moderation_model.ReportTarget) error {

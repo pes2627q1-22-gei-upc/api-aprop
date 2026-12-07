@@ -173,6 +173,13 @@ func (r *ModerationRepository) ResolveReport(ctx context.Context, id int, admin 
 				return err
 			}
 			result.Withdrawal = &withdrawal
+		case target.Type == report_model.TypeEvent:
+			// Already withdrawn: if it was by the deactivation of its creator, it must not come back on a reactivation
+			if _, err := q.ConfirmWithdrawalByDeactivation(ctx, sqlc.ConfirmWithdrawalByDeactivationParams{
+				Admin: admin, EventID: reported.Reportedevent.Int32,
+			}); err != nil {
+				return fmt.Errorf("confirm the withdrawal of event %d: %w", reported.Reportedevent.Int32, err)
+			}
 		}
 		return nil
 	})
