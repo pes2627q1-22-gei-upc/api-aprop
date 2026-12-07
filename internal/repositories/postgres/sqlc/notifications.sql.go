@@ -209,12 +209,48 @@ func (q *Queries) CreateReminders(ctx context.Context) ([]int32, error) {
 }
 
 const getNotification = `-- name: GetNotification :one
-SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat FROM notifications where id = $1
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.id = $1
 `
 
-func (q *Queries) GetNotification(ctx context.Context, id int32) (Notification, error) {
+type GetNotificationRow struct {
+	Notificationdate pgtype.Timestamp
+	Requestdate      pgtype.Timestamp
+	Event            pgtype.Int4
+	Type             int32
+	ID               int32
+	Read             bool
+	Userid           pgtype.UUID
+	Friend           pgtype.UUID
+	Text             string
+	Pushedat         pgtype.Timestamp
+	TypeName         string
+	FriendUsername   string
+	FriendName       string
+	EventTitle       string
+}
+
+func (q *Queries) GetNotification(ctx context.Context, id int32) (GetNotificationRow, error) {
 	row := q.db.QueryRow(ctx, getNotification, id)
-	var i Notification
+	var i GetNotificationRow
 	err := row.Scan(
 		&i.Notificationdate,
 		&i.Requestdate,
@@ -226,6 +262,10 @@ func (q *Queries) GetNotification(ctx context.Context, id int32) (Notification, 
 		&i.Friend,
 		&i.Text,
 		&i.Pushedat,
+		&i.TypeName,
+		&i.FriendUsername,
+		&i.FriendName,
+		&i.EventTitle,
 	)
 	return i, err
 }
@@ -266,9 +306,28 @@ func (q *Queries) GetNotificationTypes(ctx context.Context) ([]Notificationtype,
 }
 
 const getUserNotifications = `-- name: GetUserNotifications :many
-SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat FROM notifications where userid = $1
-and ($2::integer = 0 or type = $2::integer)
-ORDER BY notificationdate desc
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.userid = $1
+  AND ($2::integer = 0 OR n.type = $2::integer)
+ORDER BY n.notificationdate DESC
 `
 
 type GetUserNotificationsParams struct {
@@ -276,15 +335,32 @@ type GetUserNotificationsParams struct {
 	Filtertype int32
 }
 
-func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]Notification, error) {
+type GetUserNotificationsRow struct {
+	Notificationdate pgtype.Timestamp
+	Requestdate      pgtype.Timestamp
+	Event            pgtype.Int4
+	Type             int32
+	ID               int32
+	Read             bool
+	Userid           pgtype.UUID
+	Friend           pgtype.UUID
+	Text             string
+	Pushedat         pgtype.Timestamp
+	TypeName         string
+	FriendUsername   string
+	FriendName       string
+	EventTitle       string
+}
+
+func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]GetUserNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, getUserNotifications, arg.Userid, arg.Filtertype)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Notification
+	var items []GetUserNotificationsRow
 	for rows.Next() {
-		var i Notification
+		var i GetUserNotificationsRow
 		if err := rows.Scan(
 			&i.Notificationdate,
 			&i.Requestdate,
@@ -296,6 +372,10 @@ func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificat
 			&i.Friend,
 			&i.Text,
 			&i.Pushedat,
+			&i.TypeName,
+			&i.FriendUsername,
+			&i.FriendName,
+			&i.EventTitle,
 		); err != nil {
 			return nil, err
 		}

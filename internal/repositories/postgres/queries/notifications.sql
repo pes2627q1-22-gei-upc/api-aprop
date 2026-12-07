@@ -1,10 +1,48 @@
 -- name: GetNotification :one
-SELECT * FROM notifications where id = $1;
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.id = $1;
 
 -- name: GetUserNotifications :many
-SELECT * FROM notifications where userid = $1
-and (sqlc.arg(filtertype)::integer = 0 or type = sqlc.arg(filtertype)::integer)
-ORDER BY notificationdate desc;
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.userid = $1
+  AND (sqlc.arg(filtertype)::integer = 0 OR n.type = sqlc.arg(filtertype)::integer)
+ORDER BY n.notificationdate DESC;
 
 -- name: CreateNotification :one
 INSERT INTO notifications (userid, notificationdate, friend, requestdate, event, type, text) VALUES ($1, now(), $2, $3, $4, $5, $6) RETURNING id;

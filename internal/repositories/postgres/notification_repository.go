@@ -160,7 +160,7 @@ func (r *NotificationRepository) GetUserNotifications(id pgtype.UUID, params map
 
 	notifs := []notification_model.Notification{}
 	for _, row := range rows {
-		notifs = append(notifs, toNotification(row))
+		notifs = append(notifs, toNotification(sqlc.GetNotificationRow(row)))
 	}
 
 	return notifs, nil
@@ -191,18 +191,24 @@ func (r *NotificationRepository) ReadUserNotifications(id pgtype.UUID) error {
 	return nil
 }
 
-func toNotification(row sqlc.Notification) notification_model.Notification {
-	return notification_model.Notification{
+func toNotification(row sqlc.GetNotificationRow) notification_model.Notification {
+	n := notification_model.Notification{
 		ID:               int(row.ID),
 		NotificationDate: row.Notificationdate,
 		RequestDate:      row.Requestdate,
 		Event:            row.Event,
 		Type:             int(row.Type),
+		TypeName:         row.TypeName,
+		FriendUsername:   row.FriendUsername,
+		FriendName:       row.FriendName,
+		EventTitle:       row.EventTitle,
 		Read:             row.Read,
 		UserID:           row.Userid,
 		Friend:           row.Friend,
 		Text:             row.Text,
 	}
+	n.Action = notification_model.DeriveAction(n)
+	return n
 }
 
 func (r *NotificationRepository) CreateReminders() ([]int32, error) {

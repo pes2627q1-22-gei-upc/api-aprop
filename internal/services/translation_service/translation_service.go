@@ -14,6 +14,7 @@ import (
 	"api-aprop/internal/clients/translate_client"
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/language_model"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/preference_model"
 	"api-aprop/internal/repositories/translation_repository"
 )
@@ -26,12 +27,18 @@ const (
 	// maxQuestionMisses covers a full interest test (25 questions, only title and description per event).
 	maxQuestionMisses = 25
 
+	// maxNotificationMisses bounds how many distinct notification event titles are translated per request.
+	maxNotificationMisses = 25
+
 	// batchSize splits uncached events into small translation calls so each batch finishes quickly and caches
 	// independently even if another batch fails or times out (kept at 3 now that up to 6 fields per event are translated).
 	batchSize = 3
 
 	// questionBatchSize batches uncached interest-test questions (at most 2 texts per question).
 	questionBatchSize = 5
+
+	// notificationBatchSize batches uncached notification event titles (1 text per event).
+	notificationBatchSize = 10
 
 	// maxConcurrentBatches limits how many batches run in parallel for a single request.
 	maxConcurrentBatches = 4
@@ -178,6 +185,112 @@ func (s *TranslationService) translateQuestionBatch(tctx, saveCtx context.Contex
 	}
 }
 
+type notificationTitleMiss struct {
+	eventID    int
+	title      string
+	translated string
+	hasRow     bool
+}
+
+// TranslateNotifications translates the event-title of notifications into lang using the shared
+// EventTranslations cache and upstream translator, falling back to the original Catalan title on any error.
+func (s *TranslationService) TranslateNotifications(ctx context.Context, lang string, notifications []notification_model.Notification) []notification_model.Notification {
+	if !needsTranslation(lang) || len(notifications) == 0 {
+		return notifications
+	}
+	out := make([]notification_model.Notification, len(notifications))
+	copy(out, notifications)
+
+	seen := make(map[int]string)
+	var ids []int
+	for _, n := range out {
+		if !n.Event.Valid || strings.TrimSpace(n.EventTitle) == "" {
+			continue
+		}
+		eventID := int(n.Event.Int32)
+		if _, ok := seen[eventID]; !ok {
+			seen[eventID] = n.EventTitle
+			ids = append(ids, eventID)
+		}
+	}
+	if len(ids) == 0 {
+		return out
+	}
+
+	cached := s.loadCachedTranslations(ctx, lang, ids, "could not read the cached translations for notifications")
+
+	resolved := make(map[int]string, len(ids))
+	var misses []notificationTitleMiss
+	for _, eventID := range ids {
+		origTitle := seen[eventID]
+		t, hasRow := cached[eventID]
+		if hasRow && strings.TrimSpace(t.Title) != "" {
+			resolved[eventID] = t.Title
+			continue
+		}
+		misses = append(misses, notificationTitleMiss{
+			eventID: eventID,
+			title:   origTitle,
+			hasRow:  hasRow,
+		})
+	}
+
+	if len(misses) > maxNotificationMisses {
+		misses = misses[:maxNotificationMisses]
+	}
+	if len(misses) > 0 {
+		runTranslationBatches(ctx, len(misses), notificationBatchSize, func(tctx context.Context, start, end int) {
+			s.translateNotificationTitleBatch(tctx, ctx, lang, misses[start:end])
+		})
+		for _, m := range misses {
+			if strings.TrimSpace(m.translated) != "" {
+				resolved[m.eventID] = m.translated
+			}
+		}
+	}
+
+	for i := range out {
+		if !out[i].Event.Valid || strings.TrimSpace(out[i].EventTitle) == "" {
+			continue
+		}
+		if title, ok := resolved[int(out[i].Event.Int32)]; ok {
+			out[i].EventTitle = title
+		}
+	}
+	return out
+}
+
+func (s *TranslationService) translateNotificationTitleBatch(tctx, saveCtx context.Context, lang string, batch []notificationTitleMiss) {
+	texts := newTextBatch()
+	for _, m := range batch {
+		texts.add(m.title)
+	}
+	lookup := s.translateTexts(tctx, lang, texts, "notification event titles", "events", len(batch))
+	if lookup == nil {
+		return
+	}
+
+	for i := range batch {
+		m := &batch[i]
+		translated, ok := lookup(m.title)
+		if !ok {
+			slog.Warn("upstream translator returned blank text for notification event title; skipping cache", "event", m.eventID, "lang", lang)
+			continue
+		}
+		m.translated = translated
+		// Only cache a title-only row when no cached row exists yet so fuller event translations are never overwritten.
+		if m.hasRow {
+			continue
+		}
+		if err := s.repository.SaveTranslation(saveCtx, lang, m.eventID, translation_repository.Translation{
+			Title:      translated,
+			SourceHash: titleSourceHash(m.title),
+		}); err != nil {
+			slog.Warn("could not cache the translation of the notification event title", "event", m.eventID, "lang", lang, "error", err)
+		}
+	}
+}
+
 func needsTranslation(lang string) bool {
 	return lang != language_model.Default && language_model.Valid(lang)
 }
@@ -309,7 +422,7 @@ func (s *TranslationService) translate(ctx context.Context, lang string, events 
 				e.URLnames = t.URLNames
 				continue
 			}
-			if t.SourceHash == questionSourceHash(e.Title, e.Description) {
+			if t.SourceHash == questionSourceHash(e.Title, e.Description) || t.SourceHash == titleSourceHash(e.Title) {
 				partialCached[e.ID] = t
 			}
 		}
@@ -401,6 +514,11 @@ func collectTexts(batch []*event_model.Event) *textBatch {
 		}
 	}
 	return b
+}
+
+// titleSourceHash identifies the single title field translated by TranslateNotifications.
+func titleSourceHash(title string) string {
+	return sourceHash(&event_model.Event{Title: title})
 }
 
 // questionSourceHash identifies the 2 fields translated by TranslateTestQuestions.

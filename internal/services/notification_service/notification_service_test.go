@@ -650,3 +650,65 @@ func TestCreateRatingReminders(t *testing.T) {
 		})
 	}
 }
+
+func TestDerivesActionWhenMissingFromRepository(t *testing.T) {
+	repo := &fakeNotificationRepository{
+		getFunc: func(id int) (notification_model.Notification, error) {
+			return notification_model.Notification{
+				ID:         id,
+				UserID:     validUUID,
+				Type:       2,
+				TypeName:   "Recordatori",
+				Event:      pgtype.Int4{Int32: 7, Valid: true},
+				EventTitle: "Concert",
+				Text:       "Concert comença aviat. No hi faltis!",
+			}, nil
+		},
+		getUserNotificationsFunc: func(id pgtype.UUID, p map[string]any) ([]notification_model.Notification, error) {
+			return []notification_model.Notification{
+				{
+					ID:             1,
+					UserID:         id,
+					Type:           1,
+					TypeName:       "Social",
+					FriendUsername: "anna",
+					Event:          pgtype.Int4{Int32: 7, Valid: true},
+					EventTitle:     "Concert",
+					Text:           "anna s'ha apuntat a Concert",
+				},
+				{
+					ID:       2,
+					UserID:   id,
+					Type:     5,
+					TypeName: "Cancelacio",
+					Action:   notification_model.ActionEventCancelled,
+					Text:     "Concert s'ha cancel·lat.",
+				},
+			}, nil
+		},
+	}
+
+	svc := NewNotificationService(repo)
+
+	gotOne, err := svc.GetNotification(10)
+	if err != nil {
+		t.Fatalf("GetNotification error: %v", err)
+	}
+	if gotOne.Action != notification_model.ActionReminder {
+		t.Errorf("GetNotification.Action = %q, want %q", gotOne.Action, notification_model.ActionReminder)
+	}
+
+	gotList, err := svc.GetUserNotifications(validUUID, map[string]any{"filterType": ""})
+	if err != nil {
+		t.Fatalf("GetUserNotifications error: %v", err)
+	}
+	if len(gotList) != 2 {
+		t.Fatalf("got %d notifications, want 2", len(gotList))
+	}
+	if gotList[0].Action != notification_model.ActionFriendSignup {
+		t.Errorf("gotList[0].Action = %q, want %q", gotList[0].Action, notification_model.ActionFriendSignup)
+	}
+	if gotList[1].Action != notification_model.ActionEventCancelled {
+		t.Errorf("gotList[1].Action = %q, want %q", gotList[1].Action, notification_model.ActionEventCancelled)
+	}
+}

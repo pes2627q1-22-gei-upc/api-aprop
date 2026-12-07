@@ -2156,6 +2156,7 @@ paths:
       summary: Detall d'una notificació
       parameters:
         - $ref: '#/components/parameters/NotificationId'
+        - $ref: '#/components/parameters/Lang'
       responses:
         '200':
           description: Notificació
@@ -2208,6 +2209,7 @@ paths:
       summary: Notificacions d'un usuari
       parameters:
         - $ref: '#/components/parameters/NotificationUserId'
+        - $ref: '#/components/parameters/Lang'
         - name: filterType
           in: query
           description: ID del tipus de notificació (`GET /notificationtypes`). Absent, tots.
@@ -4713,7 +4715,7 @@ components:
 
     Notification:
       type: object
-      required: [id, user-id, notification-date, friend-id, request-date, event, type, read]
+      required: [id, user-id, notification-date, friend-id, request-date, event, type, read, text]
       properties:
         id:
           type: integer
@@ -4738,8 +4740,38 @@ components:
         type:
           type: integer
           description: ID del tipus (`GET /notificationtypes`)
+        type-name:
+          type: string
+          description: Nom del tipus de notificació (`Social`, `Recordatori`, `Recomanacio`, `Valoracio`, `Cancelacio`, `SolicitudAmistat`)
+        action:
+          type: string
+          description: Subtipus canònic per localitzar la notificació al client sense analitzar el text
+          enum:
+            - reminder
+            - rating-reminder
+            - recommendation
+            - event-cancelled
+            - friend-request
+            - friend-accepted
+            - friend-rejected
+            - friend-removed
+            - friend-signup
+            - friend-unenroll
+            - event-published
+        friend-username:
+          type: string
+          description: Nom d'usuari de l'amic relacionat, si n'hi ha
+        friend-name:
+          type: string
+          description: Nom visible de l'amic relacionat, si n'hi ha
+        event-title:
+          type: string
+          description: Títol de l'esdeveniment relacionat (traduït segons `lang` o l'idioma de l'usuari amb retorn a l'original)
         read:
           type: boolean
+        text:
+          type: string
+          description: Text llegible (català) conservat per retrocompatibilitat i notificacions push
 
     CreateNotificationRequest:
       type: object

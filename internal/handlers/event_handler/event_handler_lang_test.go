@@ -11,6 +11,7 @@ import (
 	"api-aprop/internal/clients/firebase_client"
 	"api-aprop/internal/middleware/auth_middleware"
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/preference_model"
 )
 
@@ -63,6 +64,10 @@ func (f *fakeTranslator) TranslateMapEvents(_ context.Context, lang string, even
 
 func (f *fakeTranslator) TranslateTestQuestions(_ context.Context, _ string, questions []preference_model.TestQuestion) []preference_model.TestQuestion {
 	return questions
+}
+
+func (f *fakeTranslator) TranslateNotifications(_ context.Context, _ string, notifications []notification_model.Notification) []notification_model.Notification {
+	return notifications
 }
 
 func serveWithTranslator(s *fakeEventService, tr *fakeTranslator, req *http.Request) *httptest.ResponseRecorder {
