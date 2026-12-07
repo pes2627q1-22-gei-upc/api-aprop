@@ -163,6 +163,78 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 	return events, nil
 }
 
+func (r *SignUpRepository) ListPendingGoogleExport(ctx context.Context, userID string) ([]event_model.Event, error) {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.queries.ListPendingGoogleExport(ctx, uid)
+	if err != nil {
+		return nil, fmt.Errorf("list events pending google export for user %s: %w", userID, err)
+	}
+	events := make([]event_model.Event, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, pendingExportEventToModel(row))
+	}
+	return events, nil
+}
+
+func (r *SignUpRepository) CountExportedGoogle(ctx context.Context, userID string) (int, error) {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return 0, err
+	}
+	count, err := r.queries.CountExportedGoogleEvents(ctx, uid)
+	if err != nil {
+		return 0, fmt.Errorf("count google exports of user %s: %w", userID, err)
+	}
+	return int(count), nil
+}
+
+func (r *SignUpRepository) MarkExportedGoogle(ctx context.Context, userID string, eventID int) error {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return err
+	}
+	if _, err := r.queries.MarkSignUpExportedGoogle(ctx, sqlc.MarkSignUpExportedGoogleParams{UserID: uid, EventID: int32(eventID)}); err != nil {
+		return fmt.Errorf("mark event %d exported to google for user %s: %w", eventID, userID, err)
+	}
+	return nil
+}
+
+// pendingExportEventToModel reuses the agenda mapping. The two sqlc rows have the same fields.
+func pendingExportEventToModel(row sqlc.ListPendingGoogleExportRow) event_model.Event {
+	return signedUpEventToModel(sqlc.ListUserSignedUpEventsRow{
+		ID:           row.ID,
+		Title:        row.Title,
+		Subtitle:     row.Subtitle,
+		Description:  row.Description,
+		Schedule:     row.Schedule,
+		Url:          row.Url,
+		Tickets:      row.Tickets,
+		Ticketsurl:   row.Ticketsurl,
+		Free:         row.Free,
+		Permanent:    row.Permanent,
+		Modality:     row.Modality,
+		Images:       row.Images,
+		Videos:       row.Videos,
+		Email:        row.Email,
+		Place:        row.Place,
+		Latitude:     row.Latitude,
+		Longitude:    row.Longitude,
+		PostalCode:   row.PostalCode,
+		Municipality: row.Municipality,
+		Region:       row.Region,
+		Address:      row.Address,
+		Phone:        row.Phone,
+		Activityurl:  row.Activityurl,
+		Startdate:    row.Startdate,
+		Enddate:      row.Enddate,
+		Relatedurls:  row.Relatedurls,
+		Urlnames:     row.Urlnames,
+	})
+}
+
 // signedUpEventToModel reuses toModel so both queries map events the same way.
 func signedUpEventToModel(row sqlc.ListUserSignedUpEventsRow) event_model.Event {
 	return toModelExtended(sqlc.GetEventRow{
