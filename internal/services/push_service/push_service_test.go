@@ -316,6 +316,45 @@ func TestDispatchPendingProcessesEveryBatch(t *testing.T) {
 	}
 }
 
+// One pass can create several reminders for the same user (Taiga #349). Dispatch sends
+// each of them: two upcoming events and two events pending a rating.
+func TestDispatchPendingPushesSeveralRemindersForTheSameUser(t *testing.T) {
+	repo := newFakeRepo()
+	repo.devices[userA] = []string{"fid:a"}
+	repo.pending = []push_model.PendingPush{
+		{ID: 11, UserID: userA, Type: "Recordatori", Text: "Concert comença aviat. No hi faltis!", EventID: intPtr(1), PushEnabled: true},
+		{ID: 12, UserID: userA, Type: "Recordatori", Text: "Exposició comença aviat. No hi faltis!", EventID: intPtr(2), PushEnabled: true},
+		{ID: 21, UserID: userA, Type: "Valoracio", Text: "No t'oblidis de valorar l'esdeveniment Concert!", EventID: intPtr(3), PushEnabled: true},
+		{ID: 22, UserID: userA, Type: "Valoracio", Text: "No t'oblidis de valorar l'esdeveniment Exposició!", EventID: intPtr(4), PushEnabled: true},
+	}
+	sender := &fakeSender{}
+
+	delivered, err := NewPushService(repo, sender).DispatchPending(context.Background())
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if delivered != 4 {
+		t.Errorf("delivered = %d, want 4", delivered)
+	}
+	if got := pushedIDs(repo); !reflect.DeepEqual(got, []int{11, 12, 21, 22}) {
+		t.Errorf("pushed = %v, want every reminder of the user", got)
+	}
+	if len(sender.sent) != 4 {
+		t.Fatalf("sent %d pushes, want 4", len(sender.sent))
+	}
+	got := map[string]string{}
+	for _, sent := range sender.sent {
+		if !reflect.DeepEqual(sent.tokens, []string{"fid:a"}) {
+			t.Errorf("tokens = %v, want the user's device", sent.tokens)
+		}
+		got[sent.msg.Data["notification-id"]] = sent.msg.Data["event-id"]
+	}
+	want := map[string]string{"11": "1", "12": "2", "21": "3", "22": "4"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("pushed notification → event = %v, want %v", got, want)
+	}
+}
+
 func TestBuildMessageTitlesAndBody(t *testing.T) {
 	cases := map[string]string{
 		"Social":           "Social",
