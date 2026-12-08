@@ -5,17 +5,35 @@ import (
 	"net/http"
 	"strconv"
 
+	"api-aprop/internal/handlers/language"
+	"api-aprop/internal/handlers/requester"
 	"api-aprop/internal/handlers/response"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/services/notification_service"
+	"api-aprop/internal/services/translation_service"
 )
 
 type NotificationHandler struct {
 	notificationService notification_service.Service
+	resolver            requester.Resolver
+	translator          translation_service.Service // optional: without it event titles and moderation notices stay in Catalan
 }
 
 func NewNotificationHandler(notificationService notification_service.Service) *NotificationHandler {
 	return &NotificationHandler{notificationService: notificationService}
+}
+
+// WithResolver sets the requester resolver used when resolving the user's preferred language.
+func (h *NotificationHandler) WithResolver(r requester.Resolver) *NotificationHandler {
+	h.resolver = r
+	return h
+}
+
+// WithTranslator sets the service that translates notification event-title fields and Administracio texts when ?lang= or user language requests it.
+func (h *NotificationHandler) WithTranslator(t translation_service.Service) *NotificationHandler {
+	h.translator = t
+	return h
 }
 
 func (h *NotificationHandler) RegisterRoutes(mux *http.ServeMux) {
@@ -32,11 +50,21 @@ func (h *NotificationHandler) GetNotification(w http.ResponseWriter, r *http.Req
 		response.WriteError(w, http.StatusBadRequest, "invalid notification id")
 		return
 	}
+	lang, ok := language.Resolve(w, r, h.translator, h.resolver)
+	if !ok {
+		return
+	}
 
 	notif, err := h.notificationService.GetNotification(id)
 	if err != nil {
 		writeServiceError(w, err)
 		return
+	}
+	if h.translator != nil {
+		translated := h.translator.TranslateNotifications(r.Context(), lang, []notification_model.Notification{notif})
+		if len(translated) > 0 {
+			notif = translated[0]
+		}
 	}
 	response.WriteJSON(w, http.StatusOK, notif)
 }
@@ -59,6 +87,10 @@ func (h *NotificationHandler) GetUserNotifications(w http.ResponseWriter, r *htt
 		response.WriteError(w, http.StatusBadRequest, "invalid user id")
 		return
 	}
+	lang, ok := language.Resolve(w, r, h.translator, h.resolver)
+	if !ok {
+		return
+	}
 	params := map[string]any{}
 	params["filterType"] = r.URL.Query().Get("filterType")
 
@@ -66,6 +98,9 @@ func (h *NotificationHandler) GetUserNotifications(w http.ResponseWriter, r *htt
 	if err != nil {
 		writeServiceError(w, err)
 		return
+	}
+	if h.translator != nil {
+		notifs = h.translator.TranslateNotifications(r.Context(), lang, notifs)
 	}
 	response.WriteJSON(w, http.StatusOK, notifs)
 }

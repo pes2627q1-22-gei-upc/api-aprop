@@ -348,7 +348,7 @@ func main() {
 	messageHandler := message_handler.NewMessageHandler(messageService, authService)
 	authHandler := auth_handler.NewAuthHandler(authService)
 	userHandler := user_handler.NewUserHandler(userService, authService).WithTranslator(translationService).WithXPService(xpService)
-	notificationHandler := notification_handler.NewNotificationHandler(notificationService)
+	notificationHandler := notification_handler.NewNotificationHandler(notificationService).WithResolver(authService).WithTranslator(translationService)
 	preferenceHandler := preference_handler.NewPreferenceHandler(preferenceService, authService).WithTranslator(translationService)
 	congestionHandler := congestion_handler.NewCongestionHandler(congestionService)
 	passwordResetHandler := password_reset_handler.NewPasswordResetHandler(passwordResetService)

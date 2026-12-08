@@ -25,6 +25,9 @@ func (s *NotificationService) GetNotification(id int) (notification_model.Notifi
 	} else if err != nil {
 		return notification_model.Notification{}, err
 	}
+	if n.Action == "" {
+		n.Action = notification_model.DeriveAction(n)
+	}
 	return n, nil
 }
 
@@ -50,6 +53,11 @@ func (s *NotificationService) GetUserNotifications(id pgtype.UUID, params map[st
 		return []notification_model.Notification{}, ErrUserNotFound
 	} else if err != nil {
 		return []notification_model.Notification{}, err
+	}
+	for i := range notifs {
+		if notifs[i].Action == "" {
+			notifs[i].Action = notification_model.DeriveAction(notifs[i])
+		}
 	}
 	return notifs, nil
 }
