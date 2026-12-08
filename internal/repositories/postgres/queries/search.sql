@@ -13,7 +13,9 @@ SELECT evlst.*, c.name as category FROM (
     FROM events e
     LEFT JOIN officialevents oe ON e.id = oe.id
     LEFT JOIN unofficialevents ue ON e.id = ue.id
-    WHERE (
+    WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
+    AND (e.enddate IS NULL OR e.enddate > now())
+    AND (
         e.title ILIKE '%' || sqlc.arg(query)::text || '%'
         OR e.place ILIKE '%' || sqlc.arg(query)::text || '%'
         OR e.municipality ILIKE '%' || sqlc.arg(query)::text || '%'
@@ -28,7 +30,10 @@ LEFT JOIN categories c ON ec.category = c.id;
 -- name: CountSearchEvents :one
 SELECT COUNT(*)::bigint
 FROM events e
-WHERE (
+LEFT JOIN unofficialevents ue ON e.id = ue.id
+WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
+AND (e.enddate IS NULL OR e.enddate > now())
+AND (
     e.title ILIKE '%' || sqlc.arg(query)::text || '%'
     OR e.place ILIKE '%' || sqlc.arg(query)::text || '%'
     OR e.municipality ILIKE '%' || sqlc.arg(query)::text || '%'

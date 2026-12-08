@@ -14,7 +14,10 @@ import (
 const countSearchEvents = `-- name: CountSearchEvents :one
 SELECT COUNT(*)::bigint
 FROM events e
-WHERE (
+LEFT JOIN unofficialevents ue ON e.id = ue.id
+WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
+AND (e.enddate IS NULL OR e.enddate > now())
+AND (
     e.title ILIKE '%' || $1::text || '%'
     OR e.place ILIKE '%' || $1::text || '%'
     OR e.municipality ILIKE '%' || $1::text || '%'
@@ -44,7 +47,9 @@ SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule,
     FROM events e
     LEFT JOIN officialevents oe ON e.id = oe.id
     LEFT JOIN unofficialevents ue ON e.id = ue.id
-    WHERE (
+    WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
+    AND (e.enddate IS NULL OR e.enddate > now())
+    AND (
         e.title ILIKE '%' || $3::text || '%'
         OR e.place ILIKE '%' || $3::text || '%'
         OR e.municipality ILIKE '%' || $3::text || '%'
