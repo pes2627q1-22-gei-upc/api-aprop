@@ -13,13 +13,15 @@ const (
 	ActionRatingReminder = "rating-reminder"
 	ActionRecommendation = "recommendation"
 	ActionEventCancelled = "event-cancelled"
+	ActionEventWithdrawn = "event-withdrawn"
 	ActionFriendRequest  = "friend-request"
 	ActionFriendAccepted = "friend-accepted"
 	ActionFriendRejected = "friend-rejected"
 	ActionFriendRemoved  = "friend-removed"
 	ActionFriendSignup   = "friend-signup"
 	ActionFriendUnenroll = "friend-unenroll"
-	ActionEventPublished = "event-published"
+	ActionLevelUp        = "level-up"
+	ActionModeration     = "moderation"
 )
 
 type Notification struct {
@@ -70,14 +72,31 @@ func DeriveAction(n Notification) string {
 	case "recomanacio":
 		return ActionRecommendation
 	case "cancelacio", "cancellacio":
-		return ActionEventCancelled
+		return deriveCancellationAction(n)
 	case "solicitudamistat", "sollicitudamistat":
 		return ActionFriendRequest
 	case "social":
 		return deriveSocialAction(n)
+	case "nivell":
+		return ActionLevelUp
+	case "administracio":
+		return ActionModeration
 	default:
 		return ""
 	}
+}
+
+func deriveCancellationAction(n Notification) string {
+	body := strings.ToLower(strings.TrimSpace(n.Text))
+	if prefix := strings.ToLower(strings.TrimSpace(n.EventTitle)); prefix != "" {
+		if strings.HasPrefix(body, prefix) {
+			body = strings.TrimSpace(strings.TrimPrefix(body, prefix))
+		}
+	}
+	if containsAny(body, "retirat") {
+		return ActionEventWithdrawn
+	}
+	return ActionEventCancelled
 }
 
 func normalizeTypeName(name string) string {
@@ -124,8 +143,6 @@ func deriveSocialAction(n Notification) string {
 		return ActionFriendUnenroll
 	case containsAny(body, "apuntat", "inscrit"):
 		return ActionFriendSignup
-	case containsAny(body, "publicat", "creat"):
-		return ActionEventPublished
 	case containsAny(body, "sol·licitud", "solicitud", "vol ser"):
 		return ActionFriendRequest
 	case n.RequestDate.Valid && !n.Event.Valid:

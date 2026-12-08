@@ -20,6 +20,7 @@ func TestConfigurable(t *testing.T) {
 		{name: "Recomanacio", want: true},
 		{name: "Valoracio", want: true},
 		{name: "Cancelacio", want: true},
+		{name: "Nivell", want: true},
 	}
 
 	for _, tt := range tests {
@@ -90,13 +91,60 @@ func TestDeriveAction(t *testing.T) {
 			want: ActionEventCancelled,
 		},
 		{
+			name: "event withdrawn by cancellation type",
+			n: Notification{
+				TypeName:   "Cancelacio",
+				Event:      eventID,
+				EventTitle: "Taller de Ceràmica",
+				Text:       "Taller de Ceràmica s'ha retirat.",
+			},
+			want: ActionEventWithdrawn,
+		},
+		{
+			name: "keyword retirat in event title does not misclassify cancellation",
+			n: Notification{
+				TypeName:   "Cancelacio",
+				Event:      eventID,
+				EventTitle: "Art retirat",
+				Text:       "Art retirat s'ha cancel·lat.",
+			},
+			want: ActionEventCancelled,
+		},
+		{
 			name: "friend request by dedicated type",
 			n: Notification{
-				TypeName:       "SolicitudAmistat",
+				TypeName:       FriendRequestTypeName,
 				FriendUsername: "anna",
 				RequestDate:    now,
+				Text:           "anna t'ha enviat una sol·licitud d'amistat.",
 			},
 			want: ActionFriendRequest,
+		},
+		{
+			name: "level up by type",
+			n: Notification{
+				TypeName: "Nivell",
+				Text:     `Has assolit el nivell "Explorador/a". Enhorabona!`,
+			},
+			want: ActionLevelUp,
+		},
+		{
+			name: "moderation by Administracio type",
+			n: Notification{
+				TypeName:   AdminTypeName,
+				Event:      eventID,
+				EventTitle: "Taller de Ceràmica",
+				Text:       "El teu esdeveniment Taller de Ceràmica s'ha retirat per moderació. Motiu: Contingut inapropiat",
+			},
+			want: ActionModeration,
+		},
+		{
+			name: "moderation by accented Administració type",
+			n: Notification{
+				TypeName: "Administració",
+				Text:     "Avís de moderació",
+			},
+			want: ActionModeration,
 		},
 		{
 			name: "social friend accepted",
@@ -150,7 +198,7 @@ func TestDeriveAction(t *testing.T) {
 			want: ActionFriendUnenroll,
 		},
 		{
-			name: "social event published with publicat",
+			name: "social unmapped text returns empty action",
 			n: Notification{
 				TypeName:       "Social",
 				FriendUsername: "anna",
@@ -158,18 +206,7 @@ func TestDeriveAction(t *testing.T) {
 				EventTitle:     "Caminada nocturna",
 				Text:           "anna ha publicat Caminada nocturna",
 			},
-			want: ActionEventPublished,
-		},
-		{
-			name: "social event published with creat",
-			n: Notification{
-				TypeName:       "Social",
-				FriendUsername: "anna",
-				Event:          eventID,
-				EventTitle:     "Caminada nocturna",
-				Text:           "anna ha creat un nou esdeveniment: Caminada nocturna",
-			},
-			want: ActionEventPublished,
+			want: "",
 		},
 		{
 			name: "social pending friend request by text",

@@ -684,6 +684,22 @@ func TestDerivesActionWhenMissingFromRepository(t *testing.T) {
 					Action:   notification_model.ActionEventCancelled,
 					Text:     "Concert s'ha cancel·lat.",
 				},
+				{
+					ID:       3,
+					UserID:   id,
+					Type:     6,
+					TypeName: "Nivell",
+					Text:     `Has assolit el nivell "Explorador/a". Enhorabona!`,
+				},
+				{
+					ID:         4,
+					UserID:     id,
+					Type:       7,
+					TypeName:   notification_model.AdminTypeName,
+					Event:      pgtype.Int4{Int32: 7, Valid: true},
+					EventTitle: "Concert",
+					Text:       "El teu esdeveniment Concert s'ha retirat per moderació. Motiu: Spam",
+				},
 			}, nil
 		},
 	}
@@ -702,13 +718,19 @@ func TestDerivesActionWhenMissingFromRepository(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserNotifications error: %v", err)
 	}
-	if len(gotList) != 2 {
-		t.Fatalf("got %d notifications, want 2", len(gotList))
+	if len(gotList) != 4 {
+		t.Fatalf("got %d notifications, want 4", len(gotList))
 	}
 	if gotList[0].Action != notification_model.ActionFriendSignup {
 		t.Errorf("gotList[0].Action = %q, want %q", gotList[0].Action, notification_model.ActionFriendSignup)
 	}
 	if gotList[1].Action != notification_model.ActionEventCancelled {
 		t.Errorf("gotList[1].Action = %q, want %q", gotList[1].Action, notification_model.ActionEventCancelled)
+	}
+	if gotList[2].Action != notification_model.ActionLevelUp {
+		t.Errorf("gotList[2].Action = %q, want %q", gotList[2].Action, notification_model.ActionLevelUp)
+	}
+	if gotList[3].Action != notification_model.ActionModeration {
+		t.Errorf("gotList[3].Action = %q, want %q", gotList[3].Action, notification_model.ActionModeration)
 	}
 }

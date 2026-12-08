@@ -27,8 +27,11 @@ const (
 	// maxQuestionMisses covers a full interest test (25 questions, only title and description per event).
 	maxQuestionMisses = 25
 
-	// maxNotificationMisses bounds how many distinct notification event titles are translated per request.
+	// maxNotificationMisses bounds how many distinct notification event titles or moderation texts are translated per request.
 	maxNotificationMisses = 25
+
+	// maxTextCacheEntries bounds the in-memory translation cache for free-text moderation notification texts.
+	maxTextCacheEntries = 512
 
 	// batchSize splits uncached events into small translation calls so each batch finishes quickly and caches
 	// independently even if another batch fails or times out (kept at 3 now that up to 6 fields per event are translated).
@@ -48,16 +51,27 @@ const (
 // Kept below the HTTP server WriteTimeout (15s) so responses are never aborted mid-flight.
 var translateTimeout = 12 * time.Second
 
+type textCacheKey struct {
+	lang string
+	hash string
+}
+
 // TODO(DP-043): translates title, subtitle, description, schedule, tickets and url-names with no cache expiry; see the DP for the assumptions.
 type TranslationService struct {
-	repository translation_repository.Repository
-	client     translate_client.Client
+	repository  translation_repository.Repository
+	client      translate_client.Client
+	textCacheMu sync.RWMutex
+	textCache   map[textCacheKey]string
 }
 
 var _ Service = (*TranslationService)(nil)
 
 func NewTranslationService(repository translation_repository.Repository, client translate_client.Client) *TranslationService {
-	return &TranslationService{repository: repository, client: client}
+	return &TranslationService{
+		repository: repository,
+		client:     client,
+		textCache:  make(map[textCacheKey]string),
+	}
 }
 
 func (s *TranslationService) UserLanguage(ctx context.Context, userID string) (string, error) {
@@ -192,8 +206,17 @@ type notificationTitleMiss struct {
 	hasRow     bool
 }
 
-// TranslateNotifications translates the event-title of notifications into lang using the shared
-// EventTranslations cache and upstream translator, falling back to the original Catalan title on any error.
+type notificationTextMiss struct {
+	text       string
+	hash       string
+	translated string
+}
+
+// TranslateNotifications translates the event-title of event-linked notifications (via EventTranslations)
+// and the full text of Administracio moderation notifications (which contain free-text moderator reasons,
+// cached in memory by language and source hash). Other notification types (Social, SolicitudAmistat, Nivell,
+// Recordatori, Valoracio, Recomanacio, Cancelacio) keep their original Catalan text and rely on structured
+// fields for client localization. Falls back to the original Catalan text on any error.
 func (s *TranslationService) TranslateNotifications(ctx context.Context, lang string, notifications []notification_model.Notification) []notification_model.Notification {
 	if !needsTranslation(lang) || len(notifications) == 0 {
 		return notifications
@@ -201,6 +224,15 @@ func (s *TranslationService) TranslateNotifications(ctx context.Context, lang st
 	out := make([]notification_model.Notification, len(notifications))
 	copy(out, notifications)
 
+	tctx, cancel := context.WithTimeout(ctx, translateTimeout)
+	defer cancel()
+
+	s.translateNotificationEventTitles(ctx, tctx, lang, out)
+	s.translateAdminNotificationTexts(tctx, lang, out)
+	return out
+}
+
+func (s *TranslationService) translateNotificationEventTitles(saveCtx, tctx context.Context, lang string, out []notification_model.Notification) {
 	seen := make(map[int]string)
 	var ids []int
 	for _, n := range out {
@@ -214,10 +246,10 @@ func (s *TranslationService) TranslateNotifications(ctx context.Context, lang st
 		}
 	}
 	if len(ids) == 0 {
-		return out
+		return
 	}
 
-	cached, cacheErr := s.repository.GetTranslations(ctx, lang, ids)
+	cached, cacheErr := s.repository.GetTranslations(saveCtx, lang, ids)
 	cacheReadOK := cacheErr == nil
 	if cacheErr != nil {
 		slog.Warn("could not read the cached translations for notifications", "lang", lang, "error", cacheErr)
@@ -245,8 +277,8 @@ func (s *TranslationService) TranslateNotifications(ctx context.Context, lang st
 		misses = misses[:maxNotificationMisses]
 	}
 	if len(misses) > 0 {
-		runTranslationBatches(ctx, len(misses), notificationBatchSize, func(tctx context.Context, start, end int) {
-			s.translateNotificationTitleBatch(tctx, ctx, lang, misses[start:end])
+		runTranslationBatches(tctx, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
+			s.translateNotificationTitleBatch(batchCtx, saveCtx, lang, misses[start:end])
 		})
 		for _, m := range misses {
 			if strings.TrimSpace(m.translated) != "" {
@@ -263,7 +295,111 @@ func (s *TranslationService) TranslateNotifications(ctx context.Context, lang st
 			out[i].EventTitle = title
 		}
 	}
-	return out
+}
+
+func (s *TranslationService) translateAdminNotificationTexts(tctx context.Context, lang string, out []notification_model.Notification) {
+	seen := make(map[string]struct{})
+	var uniqueTexts []string
+	for _, n := range out {
+		if !isAdminNotification(n) {
+			continue
+		}
+		trimmed := strings.TrimSpace(n.Text)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; !ok {
+			seen[trimmed] = struct{}{}
+			uniqueTexts = append(uniqueTexts, trimmed)
+		}
+	}
+	if len(uniqueTexts) == 0 {
+		return
+	}
+
+	resolved := make(map[string]string, len(uniqueTexts))
+	var misses []notificationTextMiss
+	for _, text := range uniqueTexts {
+		hash := textSourceHash(text)
+		if cached, ok := s.getCachedText(lang, hash); ok {
+			resolved[text] = cached
+			continue
+		}
+		misses = append(misses, notificationTextMiss{text: text, hash: hash})
+	}
+
+	if len(misses) > maxNotificationMisses {
+		misses = misses[:maxNotificationMisses]
+	}
+	if len(misses) > 0 {
+		runTranslationBatches(tctx, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
+			s.translateNotificationTextBatch(batchCtx, lang, misses[start:end])
+		})
+		for _, m := range misses {
+			if strings.TrimSpace(m.translated) != "" {
+				resolved[m.text] = m.translated
+			}
+		}
+	}
+
+	for i := range out {
+		if !isAdminNotification(out[i]) {
+			continue
+		}
+		if translated, ok := resolved[strings.TrimSpace(out[i].Text)]; ok {
+			out[i].Text = translated
+		}
+	}
+}
+
+func (s *TranslationService) translateNotificationTextBatch(tctx context.Context, lang string, batch []notificationTextMiss) {
+	texts := newTextBatch()
+	for _, m := range batch {
+		texts.add(m.text)
+	}
+	lookup := s.translateTexts(tctx, lang, texts, "moderation notification texts", "notifications", len(batch))
+	if lookup == nil {
+		return
+	}
+
+	for i := range batch {
+		m := &batch[i]
+		translated, ok := lookup(m.text)
+		if !ok {
+			slog.Warn("upstream translator returned blank text for moderation notification; skipping cache", "lang", lang)
+			continue
+		}
+		m.translated = translated
+		s.putCachedText(lang, m.hash, translated)
+	}
+}
+
+func isAdminNotification(n notification_model.Notification) bool {
+	return n.Action == notification_model.ActionModeration ||
+		notification_model.DeriveAction(n) == notification_model.ActionModeration
+}
+
+func (s *TranslationService) getCachedText(lang, hash string) (string, bool) {
+	s.textCacheMu.RLock()
+	defer s.textCacheMu.RUnlock()
+	if s.textCache == nil {
+		return "", false
+	}
+	translated, ok := s.textCache[textCacheKey{lang: lang, hash: hash}]
+	return translated, ok
+}
+
+func (s *TranslationService) putCachedText(lang, hash, translated string) {
+	key := textCacheKey{lang: lang, hash: hash}
+	s.textCacheMu.Lock()
+	defer s.textCacheMu.Unlock()
+	if s.textCache == nil {
+		s.textCache = make(map[textCacheKey]string)
+	}
+	if _, exists := s.textCache[key]; !exists && len(s.textCache) >= maxTextCacheEntries {
+		clear(s.textCache)
+	}
+	s.textCache[key] = translated
 }
 
 func (s *TranslationService) translateNotificationTitleBatch(tctx, saveCtx context.Context, lang string, batch []notificationTitleMiss) {
@@ -520,6 +656,12 @@ func collectTexts(batch []*event_model.Event) *textBatch {
 		}
 	}
 	return b
+}
+
+// textSourceHash identifies a free-text notification body cached in memory by TranslateNotifications.
+func textSourceHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }
 
 // titleSourceHash identifies the single title field translated by TranslateNotifications.

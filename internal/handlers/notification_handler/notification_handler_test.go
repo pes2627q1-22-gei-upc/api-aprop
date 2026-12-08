@@ -367,6 +367,26 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 				FriendName:       "Maria Vila",
 				Text:             "maria ha acceptat la teva sol·licitud d'amistat",
 			},
+			3: {
+				ID:               3,
+				UserID:           user1,
+				NotificationDate: now,
+				Event:            pgtype.Int4{Int32: 101, Valid: true},
+				Type:             7,
+				TypeName:         notification_model.AdminTypeName,
+				Action:           notification_model.ActionModeration,
+				EventTitle:       "Concert de Jazz",
+				Text:             "El teu esdeveniment Concert de Jazz s'ha retirat per moderació. Motiu: Spam",
+			},
+			4: {
+				ID:               4,
+				UserID:           user1,
+				NotificationDate: now,
+				Type:             6,
+				TypeName:         "Nivell",
+				Action:           notification_model.ActionLevelUp,
+				Text:             `Has assolit el nivell "Explorador/a". Enhorabona!`,
+			},
 		}
 	}
 
@@ -399,6 +419,31 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 		}
 	})
 
+	t.Run("GET /notifications/{id}?lang=es translates Administracio text and event-title", func(t *testing.T) {
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, signedIn("/notifications/3?lang=es"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+		}
+		var got notification_model.Notification
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if got.TypeName != notification_model.AdminTypeName ||
+			got.Action != notification_model.ActionModeration ||
+			got.EventTitle != "[es] Concert de Jazz" ||
+			got.Text != "[es] El teu esdeveniment Concert de Jazz s'ha retirat per moderació. Motiu: Spam" {
+			t.Errorf("unexpected moderation notification: %+v", got)
+		}
+	})
+
 	t.Run("GET /notifications/user/{id}?lang=en translates event-title and leaves friend-only untouched", func(t *testing.T) {
 		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
 		mux := http.NewServeMux()
@@ -416,14 +461,23 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		if len(got) != 2 {
-			t.Fatalf("got %d notifications, want 2", len(got))
+		if len(got) != 4 {
+			t.Fatalf("got %d notifications, want 4", len(got))
 		}
 		if got[0].EventTitle != "[en] Concert de Jazz" || got[0].Action != notification_model.ActionFriendSignup {
 			t.Errorf("got[0] = %+v", got[0])
 		}
 		if got[1].EventTitle != "" || got[1].Action != notification_model.ActionFriendAccepted {
 			t.Errorf("got[1] = %+v", got[1])
+		}
+		if got[2].EventTitle != "[en] Concert de Jazz" ||
+			got[2].Action != notification_model.ActionModeration ||
+			got[2].Text != "[en] El teu esdeveniment Concert de Jazz s'ha retirat per moderació. Motiu: Spam" {
+			t.Errorf("got[2] (Administracio) = %+v", got[2])
+		}
+		if got[3].Action != notification_model.ActionLevelUp ||
+			got[3].Text != `Has assolit el nivell "Explorador/a". Enhorabona!` {
+			t.Errorf("got[3] (Nivell) = %+v", got[3])
 		}
 	})
 

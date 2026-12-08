@@ -623,3 +623,130 @@ func TestTranslateNotifications_ReadErrorSkipsCacheWrite(t *testing.T) {
 		t.Errorf("expected 0 SaveTranslation calls when GetTranslations fails, got %d", repo.saved)
 	}
 }
+
+func TestTranslateNotifications_AdministracioTranslatesFullTextAndCaches(t *testing.T) {
+	repo, client := &fakeRepo{}, &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
+
+	adminWithEvent := "El teu esdeveniment Concert de Jazz s'ha retirat per moderació. Motiu: Contingut promocional"
+	adminWithoutEvent := "Avís de moderació. Motiu: Comportament inadequat"
+	levelText := `Has assolit el nivell "Explorador/a". Enhorabona!`
+	friendReqText := "anna t'ha enviat una sol·licitud d'amistat."
+
+	in := []notification_model.Notification{
+		{
+			ID:         1,
+			TypeName:   notification_model.AdminTypeName,
+			Action:     notification_model.ActionModeration,
+			Event:      pgtype.Int4{Int32: 10, Valid: true},
+			EventTitle: "Concert de Jazz",
+			Text:       adminWithEvent,
+		},
+		{
+			ID:         2,
+			TypeName:   notification_model.AdminTypeName,
+			Action:     notification_model.ActionModeration,
+			Event:      pgtype.Int4{Int32: 10, Valid: true},
+			EventTitle: "Concert de Jazz",
+			Text:       adminWithEvent,
+		},
+		{
+			ID:       3,
+			TypeName: notification_model.AdminTypeName,
+			Text:     adminWithoutEvent,
+		},
+		{
+			ID:       4,
+			TypeName: "Nivell",
+			Action:   notification_model.ActionLevelUp,
+			Text:     levelText,
+		},
+		{
+			ID:             5,
+			TypeName:       notification_model.FriendRequestTypeName,
+			Action:         notification_model.ActionFriendRequest,
+			FriendUsername: "anna",
+			Text:           friendReqText,
+		},
+	}
+
+	// Catalan keeps original texts with zero upstream calls.
+	ca := svc.TranslateNotifications(context.Background(), "ca", in)
+	if ca[0].Text != adminWithEvent || ca[0].EventTitle != "Concert de Jazz" || client.Calls() != 0 {
+		t.Fatalf("catalan should not translate: got=%+v calls=%d", ca[0], client.Calls())
+	}
+
+	got := svc.TranslateNotifications(context.Background(), "en", in)
+	if got[0].EventTitle != "[en] Concert de Jazz" || got[0].Text != "[en] "+adminWithEvent {
+		t.Errorf("got[0] = %+v", got[0])
+	}
+	if got[1].EventTitle != "[en] Concert de Jazz" || got[1].Text != "[en] "+adminWithEvent {
+		t.Errorf("got[1] (deduplicated) = %+v", got[1])
+	}
+	if got[2].EventTitle != "" || got[2].Text != "[en] "+adminWithoutEvent {
+		t.Errorf("got[2] (admin without event) = %+v", got[2])
+	}
+	if got[3].Text != levelText {
+		t.Errorf("Nivell text should stay untranslated like other structured types, got %q", got[3].Text)
+	}
+	if got[4].Text != friendReqText {
+		t.Errorf("SolicitudAmistat text should stay untranslated like other structured types, got %q", got[4].Text)
+	}
+	if in[0].Text != adminWithEvent {
+		t.Error("input slice must not be modified")
+	}
+	// 1 call for event title + 1 call for the 2 deduplicated Administracio texts = 2 calls.
+	if client.Calls() != 2 || client.LastBatch() != 2 {
+		t.Errorf("calls = %d (want 2), lastBatch = %d (want 2)", client.Calls(), client.LastBatch())
+	}
+
+	// Second call in same language hits both EventTranslations cache and in-memory text cache.
+	got2 := svc.TranslateNotifications(context.Background(), "en", in)
+	if got2[0].EventTitle != "[en] Concert de Jazz" || got2[0].Text != "[en] "+adminWithEvent || got2[2].Text != "[en] "+adminWithoutEvent {
+		t.Errorf("cache hit mismatch: got2 = %+v", got2)
+	}
+	if client.Calls() != 2 {
+		t.Errorf("expected cache hit with 0 extra translator calls, got total calls = %d", client.Calls())
+	}
+
+	// Different target language translates independently and does not collide in cache.
+	gotES := svc.TranslateNotifications(context.Background(), "es", []notification_model.Notification{in[2]})
+	if gotES[0].Text != "[es] "+adminWithoutEvent {
+		t.Errorf("es translation = %q, want %q", gotES[0].Text, "[es] "+adminWithoutEvent)
+	}
+	if client.Calls() != 3 {
+		t.Errorf("expected 3 total calls after es miss, got %d", client.Calls())
+	}
+}
+
+func TestTranslateNotifications_AdministracioFallbackOnErrorAndBlank(t *testing.T) {
+	origText := "El teu esdeveniment Taller s'ha retirat per moderació. Motiu: Duplicat"
+	tests := []struct {
+		name   string
+		client translate_client.Client
+	}{
+		{"client error", &translate_client.FakeClient{Err: errors.New("translator down")}},
+		{"client disabled", &translate_client.FakeClient{Err: translate_client.ErrDisabled}},
+		{"blank upstream translation", blankAtIndexClient{blankIdx: 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewTranslationService(&fakeRepo{}, tt.client)
+			in := []notification_model.Notification{
+				{
+					ID:       1,
+					TypeName: notification_model.AdminTypeName,
+					Action:   notification_model.ActionModeration,
+					Text:     origText,
+				},
+			}
+			got := svc.TranslateNotifications(context.Background(), "es", in)
+			if got[0].Text != origText {
+				t.Errorf("got Text = %q, want original %q", got[0].Text, origText)
+			}
+			if _, cached := svc.getCachedText("es", textSourceHash(origText)); cached {
+				t.Error("failed or blank translation must not be cached")
+			}
+		})
+	}
+}

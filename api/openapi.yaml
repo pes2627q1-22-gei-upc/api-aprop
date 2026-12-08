@@ -4742,7 +4742,7 @@ components:
           description: ID del tipus (`GET /notificationtypes`)
         type-name:
           type: string
-          description: Nom del tipus de notificació (`Social`, `Recordatori`, `Recomanacio`, `Valoracio`, `Cancelacio`, `SolicitudAmistat`)
+          description: Nom del tipus de notificació (`Social`, `Recordatori`, `Recomanacio`, `Valoracio`, `Cancelacio`, `Nivell`, `Administracio`, `SolicitudAmistat`)
         action:
           type: string
           description: Subtipus canònic per localitzar la notificació al client sense analitzar el text
@@ -4751,13 +4751,15 @@ components:
             - rating-reminder
             - recommendation
             - event-cancelled
+            - event-withdrawn
             - friend-request
             - friend-accepted
             - friend-rejected
             - friend-removed
             - friend-signup
             - friend-unenroll
-            - event-published
+            - level-up
+            - moderation
         friend-username:
           type: string
           description: Nom d'usuari de l'amic relacionat, si n'hi ha
@@ -4771,7 +4773,10 @@ components:
           type: boolean
         text:
           type: string
-          description: Text llegible (català) conservat per retrocompatibilitat i notificacions push
+          description: >
+            Text llegible conservat per retrocompatibilitat i notificacions push. En les notificacions de tipus
+            `Administracio` (que inclouen el motiu de moderació en text lliure) es tradueix segons `lang` o l'idioma
+            de l'usuari amb retorn a l'original; en la resta de tipus es manté en català.
 
     CreateNotificationRequest:
       type: object
