@@ -45,6 +45,17 @@ func (r *AuthRepository) GetByFirebaseUID(ctx context.Context, firebaseUID strin
 	return toUserModel(row), nil
 }
 
+func (r *AuthRepository) GetAccountState(ctx context.Context, firebaseUID string) (pgtype.UUID, string, error) {
+	row, err := r.queries.GetUserAccessByFirebaseUID(ctx, firebaseUID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, "", fmt.Errorf("get account state of %s: %w", firebaseUID, auth_repository.ErrUserNotFound)
+	}
+	if err != nil {
+		return pgtype.UUID{}, "", fmt.Errorf("get account state of %s: %w", firebaseUID, err)
+	}
+	return row.ID, row.AccountState, nil
+}
+
 func (r *AuthRepository) Create(ctx context.Context, firebaseUID, username, email string) (user_model.User, error) {
 	row, err := r.queries.CreateUser(ctx, sqlc.CreateUserParams{
 		FirebaseUid: firebaseUID,

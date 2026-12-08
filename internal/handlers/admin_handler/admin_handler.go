@@ -11,8 +11,9 @@ import (
 	"api-aprop/internal/services/moderation_service"
 )
 
-// AdminHandler serves the session of the moderators (US #332), the moderation of the unofficial events (US #335, #43) and
-// the alerts of illicit content (US #306, #307).
+// AdminHandler serves the session of the moderators (US #332), the moderation of the unofficial events (US #335, #43),
+// the alerts of illicit content (US #306, #307), the moderation of users (US #338, #42) and the resolution of reports
+// (US #44).
 type AdminHandler struct {
 	moderation moderation_service.Service
 }
@@ -29,6 +30,11 @@ func (h *AdminHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/events/{id}/approve", h.ApproveEvent)
 	mux.HandleFunc("POST /admin/events/{id}/withdraw", h.WithdrawEvent)
 	mux.HandleFunc("POST /admin/events/{id}/image-scan", h.ScanImage)
+	mux.HandleFunc("GET /admin/users", h.ListUsers)
+	mux.HandleFunc("GET /admin/users/{id}", h.GetUser)
+	mux.HandleFunc("POST /admin/users/{id}/deactivate", h.DeactivateUser)
+	mux.HandleFunc("POST /admin/users/{id}/reactivate", h.ReactivateUser)
+	mux.HandleFunc("POST /admin/reports/{id}/resolve", h.ResolveReport)
 }
 
 // Me handles GET /admin/me: the webapp calls it after signing in with Firebase to know whether the user is a moderator.

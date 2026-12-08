@@ -272,8 +272,9 @@ func main() {
 	corsMiddleware := cors_middleware.New(cors_middleware.ParseOrigins(corsOrigins, os.Getenv(corsEnvAdminOrigins)))
 
 	var authMiddleware func(http.Handler) http.Handler
-	var accountDeleter firebase_client.AccountDeleter // nil without Firebase: accounts are only deleted from the database
-	var pushSender firebase_client.PushSender         // nil without Firebase: notifications only reach the inbox
+	var accountDeleter firebase_client.AccountDeleter   // nil without Firebase: accounts are only deleted from the database
+	var pushSender firebase_client.PushSender           // nil without Firebase: notifications only reach the inbox
+	var accountDisabler firebase_client.AccountDisabler // nil without Firebase: deactivated users are only rejected by the API
 	if _, err := os.Stat(firebaseCredentialsFile); err == nil {
 		firebaseClient, err := firebase_client.NewFirebaseClient(context.Background(), firebaseCredentialsFile)
 		if err != nil {
@@ -283,6 +284,7 @@ func main() {
 		authMiddleware = auth_middleware.NewAuthMiddleware(firebaseClient)
 		accountDeleter = firebaseClient
 		pushSender = firebaseClient
+		accountDisabler = firebaseClient
 	} else {
 		slog.Warn("Firebase credentials file not found; running without auth middleware for local development", "file", firebaseCredentialsFile)
 		authMiddleware = func(next http.Handler) http.Handler { return next }
@@ -329,6 +331,9 @@ func main() {
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
 	moderationService := moderation_service.NewModerationService(moderationRepository, reportService).WithAvatarSigner(s3Client)
+	if accountDisabler != nil {
+		moderationService.WithAccountDisabler(accountDisabler)
+	}
 	textModerator := newTextModerator(moderationRepository)
 	if textModerator != nil {
 		eventService.WithTextModerator(textModerator)

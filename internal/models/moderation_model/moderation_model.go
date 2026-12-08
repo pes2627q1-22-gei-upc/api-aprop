@@ -45,6 +45,8 @@ type UnofficialEvent struct {
 	Creator      Creator                 `json:"creator"`
 	// PendingReports counts the pending DenúnciaEsdeveniment about the event
 	PendingReports int `json:"pending-reports"`
+	// WithdrawnByDeactivation marks the events withdrawn because their creator was deactivated (R7)
+	WithdrawnByDeactivation bool `json:"withdrawn-by-deactivation"`
 	ContentAlerts
 }
 
@@ -122,8 +124,10 @@ type EventFilter struct {
 	OnlyFlagged bool
 	// ImageScanned keeps the events whose image was (true) or was not (false) analysed yet
 	ImageScanned *bool
-	PageNum      int
-	PageSize     int
+	// Creator keeps the events of one user
+	Creator  pgtype.UUID
+	PageNum  int
+	PageSize int
 }
 
 // EventPage is a page of GET /admin/events/unofficial. Total counts the events that match the filter and PendingCount

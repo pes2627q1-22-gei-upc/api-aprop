@@ -33,6 +33,58 @@ type fakeRepository struct {
 	gotImage    string
 	gotScan     moderation_model.ImageModeration
 	scanned     int
+	// Users and reports
+	userTarget   moderation_model.UserTarget
+	reportTarget moderation_model.ReportTarget
+	deactivated  int
+	reactivated  int
+	gotDecision  string
+	resolveRes   moderation_repository.ResolveResult
+}
+
+func (f *fakeRepository) ListUsers(context.Context, moderation_model.UserFilter) ([]moderation_model.User, int64, error) {
+	return nil, 0, nil
+}
+
+func (f *fakeRepository) GetUser(_ context.Context, id pgtype.UUID) (moderation_model.User, error) {
+	if f.lockErr != nil {
+		return moderation_model.User{}, f.lockErr
+	}
+	return moderation_model.User{UserSummary: user_model.UserSummary{ID: id}, AccountState: moderation_model.AccountDeactivated}, nil
+}
+
+func (f *fakeRepository) DeactivateUser(_ context.Context, id, _ pgtype.UUID, reason string, check moderation_repository.UserCheckFunc) (moderation_repository.DeactivateResult, error) {
+	if f.lockErr != nil {
+		return moderation_repository.DeactivateResult{}, f.lockErr
+	}
+	if err := check(f.userTarget); err != nil {
+		return moderation_repository.DeactivateResult{}, err
+	}
+	f.deactivated++
+	f.gotReason = reason
+	return moderation_repository.DeactivateResult{UserID: id, ReportID: 11, WithdrawnEvents: 2, FirebaseUID: f.userTarget.FirebaseUID}, nil
+}
+
+func (f *fakeRepository) ReactivateUser(_ context.Context, _, _ pgtype.UUID, check moderation_repository.UserCheckFunc) (moderation_repository.ReactivateResult, error) {
+	if f.lockErr != nil {
+		return moderation_repository.ReactivateResult{}, f.lockErr
+	}
+	if err := check(f.userTarget); err != nil {
+		return moderation_repository.ReactivateResult{}, err
+	}
+	f.reactivated++
+	return moderation_repository.ReactivateResult{RestoredEvents: 2, FirebaseUID: f.userTarget.FirebaseUID}, nil
+}
+
+func (f *fakeRepository) ResolveReport(_ context.Context, _ int, _ pgtype.UUID, decision, resolution string, check moderation_repository.ReportCheckFunc) (moderation_repository.ResolveResult, error) {
+	if f.lockErr != nil {
+		return moderation_repository.ResolveResult{}, f.lockErr
+	}
+	if err := check(f.reportTarget); err != nil {
+		return moderation_repository.ResolveResult{}, err
+	}
+	f.gotDecision, f.gotReason = decision, resolution
+	return f.resolveRes, nil
 }
 
 func (f *fakeRepository) SetTextModeration(context.Context, int, moderation_model.TextModeration) error {
@@ -94,6 +146,10 @@ func (f *fakeRepository) WithdrawEvent(_ context.Context, _ int, _ pgtype.UUID, 
 }
 
 type fakeReports struct{ filter report_model.Filter }
+
+func (f *fakeReports) GetReport(_ context.Context, id int) (report_model.Report, error) {
+	return report_model.Report{ID: id, State: report_model.StateAccepted}, nil
+}
 
 func (f *fakeReports) ListReports(_ context.Context, filter report_model.Filter) (report_model.Page, error) {
 	f.filter = filter

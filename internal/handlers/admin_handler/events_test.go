@@ -21,6 +21,10 @@ type fakeModeration struct {
 	gotID     int
 	gotReason string
 	gotScan   moderation_model.ImageScan
+	// Users and reports
+	gotUserFilter moderation_model.UserFilter
+	gotUserID     string
+	gotDecision   string
 }
 
 func (f *fakeModeration) ListUnofficialEvents(_ context.Context, filter moderation_model.EventFilter) (moderation_model.EventPage, error) {
@@ -46,6 +50,31 @@ func (f *fakeModeration) WithdrawEvent(_ context.Context, admin admin_model.Admi
 func (f *fakeModeration) ScanImage(_ context.Context, admin admin_model.Admin, id int, scan moderation_model.ImageScan) (moderation_model.UnofficialEvent, error) {
 	f.gotAdmin, f.gotID, f.gotScan = admin, id, scan
 	return moderation_model.UnofficialEvent{ID: id}, f.err
+}
+
+func (f *fakeModeration) ListUsers(_ context.Context, filter moderation_model.UserFilter) (moderation_model.UserPage, error) {
+	f.gotUserFilter = filter
+	return moderation_model.UserPage{Users: []moderation_model.User{}}, f.err
+}
+
+func (f *fakeModeration) GetUser(_ context.Context, id string) (moderation_model.UserDetail, error) {
+	f.gotUserID = id
+	return moderation_model.UserDetail{}, f.err
+}
+
+func (f *fakeModeration) DeactivateUser(_ context.Context, admin admin_model.Admin, id, reason string) (moderation_model.Deactivation, error) {
+	f.gotAdmin, f.gotUserID, f.gotReason = admin, id, reason
+	return moderation_model.Deactivation{}, f.err
+}
+
+func (f *fakeModeration) ReactivateUser(_ context.Context, admin admin_model.Admin, id string) (moderation_model.Reactivation, error) {
+	f.gotAdmin, f.gotUserID = admin, id
+	return moderation_model.Reactivation{}, f.err
+}
+
+func (f *fakeModeration) ResolveReport(_ context.Context, admin admin_model.Admin, id int, decision, resolution string) (moderation_model.ReportResolution, error) {
+	f.gotAdmin, f.gotID, f.gotDecision, f.gotReason = admin, id, decision, resolution
+	return moderation_model.ReportResolution{}, f.err
 }
 
 func asModerator(method, path, body string) *http.Request {
