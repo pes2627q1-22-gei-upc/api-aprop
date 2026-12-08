@@ -534,7 +534,7 @@ func (s *userService) SendFriendRequest(ctx context.Context, userid string, targ
 	// If creating the notification fails, SendFriendRequest should still succeed.
 	// SolicitudAmistat does not have its own Settings toggle: it respects the receiver's Social preference.
 	if s.isSocialNotificationAllowed(ctx, targetuser.Settings) {
-		if nottype, err := s.notificationRepo.GetNotificationTypeByName("SolicitudAmistat"); err == nil {
+		if nottype, err := s.notificationRepo.GetNotificationTypeByName(notification_model.FriendRequestTypeName); err == nil {
 			_, _ = s.notificationRepo.Create(notification_model.Notification{
 				UserID:      targetuuid,
 				Friend:      id,

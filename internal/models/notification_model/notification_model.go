@@ -16,9 +16,20 @@ type Notification struct {
 	Text             string           `json:"text"`
 }
 
-// AdminTypeName is the notification type of the moderation notices (NotificationTypes.Name, DP-057). It is not
-// configurable: GET /notificationtypes and the settings leave it out, and its notifications are always sent.
-const AdminTypeName = "Administracio"
+const (
+	// AdminTypeName is the notification type of the moderation notices (NotificationTypes.Name, DP-057). It is not
+	// configurable: GET /notificationtypes and the settings leave it out, and its notifications are always sent.
+	AdminTypeName = "Administracio"
+
+	// FriendRequestTypeName is the notification type for incoming friend requests (Taiga #353). It is not
+	// configurable on its own: GET /notificationtypes and the settings leave it out, and it follows Social.
+	FriendRequestTypeName = "SolicitudAmistat"
+)
+
+// Configurable reports whether a notification type (NotificationTypes.Name) can be configured in AllowedNotifications.
+func Configurable(name string) bool {
+	return name != AdminTypeName && name != FriendRequestTypeName
+}
 
 type NotificationType struct {
 	ID   int    `json:"id"`

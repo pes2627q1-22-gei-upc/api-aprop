@@ -221,10 +221,10 @@ func (r *UserRepository) UpdateSettings(ctx context.Context, settings user_model
 	if err != nil {
 		return err
 	}
-	// The moderation notices (Administracio) are not configurable (DP-057)
+	// Non-configurable types (Administracio, SolicitudAmistat) cannot be toggled in settings.
 	for _, v := range settings.AllowedNotifTypes {
 		if !slices.ContainsFunc(nottypes, func(i1 sqlc.Notificationtype) bool {
-			return i1.ID == int32(v) && i1.Name != notification_model.AdminTypeName
+			return i1.ID == int32(v) && notification_model.Configurable(i1.Name)
 		}) {
 			return user_repository.ErrInvalidNotificationType
 		}
@@ -462,10 +462,14 @@ func (r *UserRepository) GetSettings(ctx context.Context, id int) (user_model.Se
 	}
 
 	settings := toSettings(rows, language, pushEnabled)
-	// The moderation notices (Administracio) are always sent, so they are not part of the settings (DP-057)
-	adminType, err := r.queries.GetNotificationTypeByName(ctx, notification_model.AdminTypeName)
+	// Non-configurable types (Administracio, SolicitudAmistat) are not part of the settings.
+	nottypes, err := r.queries.GetNotificationTypes(ctx)
 	if err == nil {
-		settings.AllowedNotifTypes = slices.DeleteFunc(settings.AllowedNotifTypes, func(t int) bool { return t == int(adminType) })
+		settings.AllowedNotifTypes = slices.DeleteFunc(settings.AllowedNotifTypes, func(t int) bool {
+			return slices.ContainsFunc(nottypes, func(nt sqlc.Notificationtype) bool {
+				return int(nt.ID) == t && !notification_model.Configurable(nt.Name)
+			})
+		})
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return user_model.Settings{}, err
 	}

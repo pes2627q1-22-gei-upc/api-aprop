@@ -3,6 +3,8 @@ package postgres
 import (
 	"errors"
 	"testing"
+
+	"api-aprop/internal/models/notification_model"
 )
 
 func TestResolveAllowedNotificationType(t *testing.T) {
@@ -17,7 +19,7 @@ func TestResolveAllowedNotificationType(t *testing.T) {
 		switch name {
 		case notificationTypeSocial:
 			return socialID, nil
-		case notificationTypeFriendRequest:
+		case notification_model.FriendRequestTypeName:
 			return solicitudAmistatID, nil
 		default:
 			return 0, lookupErr
@@ -48,7 +50,7 @@ func TestResolveAllowedNotificationType(t *testing.T) {
 
 	t.Run("error looking up Social for SolicitudAmistat is returned", func(t *testing.T) {
 		lookup := func(name string) (int32, error) {
-			if name == notificationTypeFriendRequest {
+			if name == notification_model.FriendRequestTypeName {
 				return solicitudAmistatID, nil
 			}
 			return 0, lookupErr

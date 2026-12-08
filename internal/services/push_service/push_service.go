@@ -29,12 +29,12 @@ const (
 
 // titles is the title of the push of each notification type (NotificationTypes.Name).
 var titles = map[string]string{
-	"Social":                         "Social",
-	"Recordatori":                    "Recordatori",
-	"Recomanacio":                    "Recomanació",
-	"Cancelacio":                     "Esdeveniment cancel·lat",
-	notification_model.AdminTypeName: "Administració",
-	"SolicitudAmistat":               "Sol·licitud d'amistat",
+	"Social":                                 "Social",
+	"Recordatori":                            "Recordatori",
+	"Recomanacio":                            "Recomanació",
+	"Cancelacio":                             "Esdeveniment cancel·lat",
+	notification_model.AdminTypeName:         "Administració",
+	notification_model.FriendRequestTypeName: "Sol·licitud d'amistat",
 }
 
 type PushService struct {

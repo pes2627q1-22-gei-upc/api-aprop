@@ -200,6 +200,16 @@ func TestGetNotificationTypes(t *testing.T) {
 			want: validTypes,
 		},
 		{
+			name: "friend request notices are not configurable",
+			repo: &fakeNotificationRepository{
+				getNotificationTypesFunc: func() ([]notification_model.NotificationType, error) {
+					return append(append([]notification_model.NotificationType{}, validTypes...),
+						notification_model.NotificationType{ID: 7, Name: notification_model.FriendRequestTypeName}), nil
+				},
+			},
+			want: validTypes,
+		},
+		{
 			name: "empty notification types",
 			repo: &fakeNotificationRepository{
 				getNotificationTypesFunc: func() ([]notification_model.NotificationType, error) {

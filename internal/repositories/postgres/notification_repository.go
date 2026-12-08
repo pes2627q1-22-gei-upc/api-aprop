@@ -24,8 +24,7 @@ var _ notification_repository.Repository = (*NotificationRepository)(nil)
 const (
 	NumNotificationTypes int = 8
 
-	notificationTypeSocial        = "Social"
-	notificationTypeFriendRequest = "SolicitudAmistat"
+	notificationTypeSocial = "Social"
 )
 const recommendation_threshold = 1.3 // In order for an event to be recommended, its combined weight must be 1.3x the average weight in the user's preferences
 
@@ -84,7 +83,7 @@ func (r *NotificationRepository) GetNotificationTypes() ([]notification_model.No
 // AllowedNotifications. SolicitudAmistat does not have its own Settings toggle and
 // follows the Social preference instead.
 func resolveAllowedNotificationType(typeID int32, lookup func(name string) (int32, error)) (int32, error) {
-	reqTypeID, err := lookup(notificationTypeFriendRequest)
+	reqTypeID, err := lookup(notification_model.FriendRequestTypeName)
 	if err != nil || typeID != reqTypeID {
 		return typeID, nil
 	}
