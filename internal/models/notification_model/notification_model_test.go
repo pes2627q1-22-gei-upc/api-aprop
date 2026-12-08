@@ -329,3 +329,32 @@ func TestNotificationJSONSerialization(t *testing.T) {
 		}
 	})
 }
+
+func TestDeriveActionIgnoresKeywordsInRenamedTitles(t *testing.T) {
+	cases := []struct {
+		name string
+		n    Notification
+		want string
+	}{
+		{
+			name: "cancelled event whose old title contains retirat",
+			n:    Notification{TypeName: "Cancelacio", Text: "Concert retirat del mercat s'ha cancel·lat.", EventTitle: "Concert nou"},
+			want: ActionEventCancelled,
+		},
+		{
+			name: "withdrawn event",
+			n:    Notification{TypeName: "Cancelacio", Text: "Concert s'ha retirat.", EventTitle: "Concert"},
+			want: ActionEventWithdrawn,
+		},
+		{
+			name: "signup to an event whose old title contains acceptat i eliminat",
+			n:    Notification{TypeName: "Social", Text: "anna s'ha apuntat a Festa acceptat eliminat", FriendUsername: "anna", EventTitle: "Festa"},
+			want: ActionFriendSignup,
+		},
+	}
+	for _, tc := range cases {
+		if got := DeriveAction(tc.n); got != tc.want {
+			t.Errorf("%s: DeriveAction = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

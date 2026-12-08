@@ -783,6 +783,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + frontend
 - **Resolució:**
 
+### DP-061 · Traducció dels avisos d'Administració amb una cau en memòria (#355)
+- **Estat:** oberta
+- **Obert per:** 2026-12-08 · Claude Code (Opus 5.5) · branca `feature/fix-avisos-multiidioma-355` (Taiga #355, revisió de la PR #110)
+- **Context:** `translation_service.TranslateNotifications`, `translateAdminNotificationTexts`, `textCache`.
+- **Dubte:** el text dels avisos `Administracio` inclou el motiu lliure del moderador, que no depèn de cap esdeveniment, i per això no es pot desar a `EventTranslations` (clau per esdeveniment i `SourceHash`). Els altres tipus només tradueixen `event-title`; el seu `text` es queda en català.
+- **Opcions:** A) cau en memòria per procés, clau (idioma, SHA-256 del text) · B) taula nova `NotificationTranslations` persistent.
+- **Provisionalment:** A. Màxim 512 entrades (en arribar-hi es buida sencera) i 25 traduccions noves per petició dins el límit de 12 s; es perd en reiniciar, i cada instància té la seva. Si falla la traducció es retorna el text en català i no es desa. `TODO(DP-061)` a `translation_service.go`.
+- **Qui decideix:** backend
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

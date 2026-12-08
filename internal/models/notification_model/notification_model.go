@@ -86,14 +86,11 @@ func DeriveAction(n Notification) string {
 	}
 }
 
+// deriveCancellationAction tells a cancellation ("<title> s'ha cancel·lat.") from a moderator withdrawal
+// ("<title> s'ha retirat."). It matches the fixed ending, so a title that contains "retirat" or was renamed
+// since the notification was written cannot change the action.
 func deriveCancellationAction(n Notification) string {
-	body := strings.ToLower(strings.TrimSpace(n.Text))
-	if prefix := strings.ToLower(strings.TrimSpace(n.EventTitle)); prefix != "" {
-		if strings.HasPrefix(body, prefix) {
-			body = strings.TrimSpace(strings.TrimPrefix(body, prefix))
-		}
-	}
-	if containsAny(body, "retirat") {
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(n.Text)), "s'ha retirat.") {
 		return ActionEventWithdrawn
 	}
 	return ActionEventCancelled
@@ -117,46 +114,31 @@ func normalizeTypeName(name string) string {
 	return replacer.Replace(s)
 }
 
+// deriveSocialAction matches the fixed phrase that follows the actor's username in the Social texts
+// (user_service, CreateFriendSignupNotifications). Usernames have no spaces, so the phrase starts after the
+// first space; matching it as a prefix keeps keywords inside event titles, even renamed ones, from changing the action.
 func deriveSocialAction(n Notification) string {
 	body := strings.ToLower(strings.TrimSpace(n.Text))
-	// Strip known actor username prefix and event title suffix so keywords inside
-	// usernames or event titles cannot misclassify the notification action.
-	if prefix := strings.ToLower(strings.TrimSpace(n.FriendUsername)); prefix != "" {
-		if strings.HasPrefix(body, prefix+" ") {
-			body = strings.TrimSpace(strings.TrimPrefix(body, prefix+" "))
-		}
-	}
-	if suffix := strings.ToLower(strings.TrimSpace(n.EventTitle)); suffix != "" {
-		if strings.HasSuffix(body, suffix) {
-			body = strings.TrimSpace(strings.TrimSuffix(body, suffix))
-		}
+	if _, rest, ok := strings.Cut(body, " "); ok {
+		body = rest
 	}
 
 	switch {
-	case containsAny(body, "acceptat"):
+	case strings.HasPrefix(body, "ha acceptat la teva sol·licitud"):
 		return ActionFriendAccepted
-	case containsAny(body, "rebutjat", "denegat"):
+	case strings.HasPrefix(body, "ha rebutjat la teva sol·licitud"):
 		return ActionFriendRejected
-	case containsAny(body, "eliminat", "deixat de ser"):
+	case strings.HasPrefix(body, "ha eliminat la seva amistat"):
 		return ActionFriendRemoved
-	case containsAny(body, "desapuntat", "donat de baixa"):
+	case strings.HasPrefix(body, "s'ha desapuntat de "):
 		return ActionFriendUnenroll
-	case containsAny(body, "apuntat", "inscrit"):
+	case strings.HasPrefix(body, "s'ha apuntat a "):
 		return ActionFriendSignup
-	case containsAny(body, "sol·licitud", "solicitud", "vol ser"):
+	case strings.HasPrefix(body, "t'ha enviat una sol·licitud"):
 		return ActionFriendRequest
 	case n.RequestDate.Valid && !n.Event.Valid:
 		return ActionFriendRequest
 	default:
 		return ""
 	}
-}
-
-func containsAny(s string, needles ...string) bool {
-	for _, needle := range needles {
-		if strings.Contains(s, needle) {
-			return true
-		}
-	}
-	return false
 }

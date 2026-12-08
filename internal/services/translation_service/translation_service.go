@@ -51,6 +51,7 @@ const (
 // Kept below the HTTP server WriteTimeout (15s) so responses are never aborted mid-flight.
 var translateTimeout = 12 * time.Second
 
+// TODO(DP-061): in-memory cache of the translated Administracio notification texts (lost on restart, emptied at 512 entries).
 type textCacheKey struct {
 	lang string
 	hash string
