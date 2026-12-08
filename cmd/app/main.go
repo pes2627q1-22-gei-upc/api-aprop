@@ -10,20 +10,21 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 	_ "time/tzdata" // the runtime image has no time zone database
 
 	"github.com/joho/godotenv"
-	"github.com/rs/cors"
 
 	"api-aprop/internal/clients/firebase_client"
 	"api-aprop/internal/clients/gencat_client"
+	"api-aprop/internal/clients/google_calendar_client"
 	"api-aprop/internal/clients/groq_client"
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/clients/talaia_client"
 	"api-aprop/internal/clients/translate_client"
 	"api-aprop/internal/drivers/postgres_driver"
+	"api-aprop/internal/handlers/admin_handler"
+	"api-aprop/internal/handlers/agenda_handler"
 	"api-aprop/internal/handlers/assistant_handler"
 	"api-aprop/internal/handlers/auth_handler"
 	"api-aprop/internal/handlers/congestion_handler"
@@ -34,24 +35,31 @@ import (
 	"api-aprop/internal/handlers/preference_handler"
 	"api-aprop/internal/handlers/push_handler"
 	"api-aprop/internal/handlers/rating_handler"
-	"api-aprop/internal/handlers/requester"
+	"api-aprop/internal/handlers/report_handler"
 	"api-aprop/internal/handlers/signup_handler"
 	"api-aprop/internal/handlers/user_handler"
+	"api-aprop/internal/middleware/admin_middleware"
 	"api-aprop/internal/middleware/apikey_middleware"
 	"api-aprop/internal/middleware/auth_middleware"
+	"api-aprop/internal/middleware/cors_middleware"
 	postgres_repository "api-aprop/internal/repositories/postgres"
 	"api-aprop/internal/router"
+	"api-aprop/internal/services/admin_service"
 	"api-aprop/internal/services/assistant_service"
 	"api-aprop/internal/services/auth_service"
+	"api-aprop/internal/services/calendar_export_service"
 	"api-aprop/internal/services/congestion_service"
 	"api-aprop/internal/services/event_service"
 	"api-aprop/internal/services/message_service"
+	"api-aprop/internal/services/moderation_service"
 	"api-aprop/internal/services/notification_service"
 	"api-aprop/internal/services/password_reset_service"
 	"api-aprop/internal/services/preference_service"
 	"api-aprop/internal/services/push_service"
 	"api-aprop/internal/services/rating_service"
+	"api-aprop/internal/services/report_service"
 	"api-aprop/internal/services/signup_service"
+	"api-aprop/internal/services/text_moderation_service"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
 	"api-aprop/internal/services/xp_service"
@@ -78,6 +86,8 @@ const (
 	// CORS environment variable: comma separated origins that can call the API from a browser
 	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS" // optional, defaults to defaultCORSOrigins
 	defaultCORSOrigins    = "*"                    // any origin
+	// Origins of the admin webapp (US #332), added to the allowed ones. Only needed when CORS_ALLOWED_ORIGINS is not *
+	corsEnvAdminOrigins = "CORS_ADMIN_ORIGINS" // optional
 
 	// Mobilicat environment variables
 	mobilicatEnvAPIKey      = "MOBILICAT_API_KEY"      // optional: without it the congestion endpoint answers 503
@@ -93,6 +103,9 @@ const (
 	// Push notifications (Taiga #275): how often the outbox of Notifications is pushed through FCM
 	pushEnvDispatchInterval     = "PUSH_DISPATCH_INTERVAL" // optional, a Go duration, defaults to defaultPushDispatchInterval
 	defaultPushDispatchInterval = 30 * time.Second
+
+	// Automatic check of the text of the unofficial events (US #306): "lexical" (default) or "off"
+	textModerationEnv = "TEXT_MODERATION" // optional
 )
 
 func runDaily(task func()) {
@@ -248,6 +261,7 @@ func main() {
 		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar uploads answer 503 and stored avatars are hidden")
 	}
 	talaiaClient := talaia_client.NewTalaiaClient(httpClient, talaiaEventsURL, talaiaAPIKey)
+	calendarClient := google_calendar_client.New(httpClient, "")
 
 	// CORS: it wraps the auth middleware (see router.NewRouter) because browsers send the preflight without the token.
 	// Requests without an Origin header (mobile app, curl) are not affected.
@@ -255,20 +269,12 @@ func main() {
 	if corsOrigins == "" {
 		corsOrigins = defaultCORSOrigins
 	}
-	allowedOrigins := strings.Split(corsOrigins, ",")
-	for i, origin := range allowedOrigins {
-		allowedOrigins[i] = strings.TrimSpace(origin)
-	}
-	corsMiddleware := cors.New(cors.Options{
-		AllowedOrigins: allowedOrigins,
-		AllowedMethods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
-		AllowedHeaders: []string{"Authorization", "Content-Type", requester.UserIDHeader},
-		MaxAge:         600, // seconds the browser caches the preflight response
-	}).Handler
+	corsMiddleware := cors_middleware.New(cors_middleware.ParseOrigins(corsOrigins, os.Getenv(corsEnvAdminOrigins)))
 
 	var authMiddleware func(http.Handler) http.Handler
-	var accountDeleter firebase_client.AccountDeleter // nil without Firebase: accounts are only deleted from the database
-	var pushSender firebase_client.PushSender         // nil without Firebase: notifications only reach the inbox
+	var accountDeleter firebase_client.AccountDeleter   // nil without Firebase: accounts are only deleted from the database
+	var pushSender firebase_client.PushSender           // nil without Firebase: notifications only reach the inbox
+	var accountDisabler firebase_client.AccountDisabler // nil without Firebase: deactivated users are only rejected by the API
 	if _, err := os.Stat(firebaseCredentialsFile); err == nil {
 		firebaseClient, err := firebase_client.NewFirebaseClient(context.Background(), firebaseCredentialsFile)
 		if err != nil {
@@ -278,6 +284,7 @@ func main() {
 		authMiddleware = auth_middleware.NewAuthMiddleware(firebaseClient)
 		accountDeleter = firebaseClient
 		pushSender = firebaseClient
+		accountDisabler = firebaseClient
 	} else {
 		slog.Warn("Firebase credentials file not found; running without auth middleware for local development", "file", firebaseCredentialsFile)
 		authMiddleware = func(next http.Handler) http.Handler { return next }
@@ -298,6 +305,9 @@ func main() {
 	congestionRepository := postgres_repository.NewCongestionRepository(postgresDriver.Pool())
 	translationRepository := postgres_repository.NewTranslationRepository(postgresDriver.Pool())
 	pushRepository := postgres_repository.NewPushRepository(postgresDriver.Pool())
+	adminRepository := postgres_repository.NewAdminRepository(postgresDriver.Pool())
+	reportRepository := postgres_repository.NewReportRepository(postgresDriver.Pool())
+	moderationRepository := postgres_repository.NewModerationRepository(postgresDriver.Pool())
 
 	// Services
 	eventService := event_service.NewEventService(eventRepository, preferenceRepository, gencatClient, s3Client, talaiaClient).WithUserRepository(userRepository)
@@ -306,6 +316,7 @@ func main() {
 		func() time.Time { return time.Now().In(location) }, assistant_service.ReplyTimeout,
 	).WithPreferences(preferenceRepository)
 	signUpService := signup_service.NewSignUpService(signUpRepository, eventRepository, notificationRepository)
+	calendarExportService := calendar_export_service.New(signUpRepository, calendarClient)
 	ratingService := rating_service.NewRatingService(ratingRepository, eventRepository, userRepository)
 	messageService := message_service.NewMessageService(messageRepository, eventRepository).WithAvatarSigner(s3Client)
 	authService := auth_service.NewAuthService(authRepository).WithAvatarSigner(s3Client)
@@ -317,11 +328,22 @@ func main() {
 
 	translationService := translation_service.NewTranslationService(translationRepository, translateClient())
 	pushService := push_service.NewPushService(pushRepository, pushSender)
+	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
+	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
+	moderationService := moderation_service.NewModerationService(moderationRepository, reportService).WithAvatarSigner(s3Client)
+	if accountDisabler != nil {
+		moderationService.WithAccountDisabler(accountDisabler)
+	}
+	textModerator := newTextModerator(moderationRepository)
+	if textModerator != nil {
+		eventService.WithTextModerator(textModerator)
+	}
 
 	// Handlers
 	eventHandler := event_handler.NewEventHandler(eventService, authService).WithTranslator(translationService)
 	assistantHandler := assistant_handler.NewAssistantHandler(assistantService, authService)
 	signUpHandler := signup_handler.NewSignUpHandler(signUpService, authService).WithTranslator(translationService)
+	agendaHandler := agenda_handler.NewAgendaHandler(calendarExportService, authService)
 	ratingHandler := rating_handler.NewRatingHandler(ratingService, authService)
 	messageHandler := message_handler.NewMessageHandler(messageService, authService)
 	authHandler := auth_handler.NewAuthHandler(authService)
@@ -331,6 +353,11 @@ func main() {
 	congestionHandler := congestion_handler.NewCongestionHandler(congestionService)
 	passwordResetHandler := password_reset_handler.NewPasswordResetHandler(passwordResetService)
 	pushHandler := push_handler.NewPushHandler(pushService, authService)
+	adminHandler := admin_handler.NewAdminHandler(moderationService)
+	reportHandler := report_handler.NewReportHandler(reportService, authService)
+	// Admin webapp (US #332): every /admin/* endpoint goes through RequireAdmin, after the auth middleware
+	requireAdmin := admin_middleware.NewRequireAdmin(authService, adminService)
+	adminGroup := router.NewAdminGroup(requireAdmin, adminHandler, reportHandler.AdminRoutes())
 
 	// Initial data
 	load := func() {
@@ -339,6 +366,15 @@ func main() {
 		}
 		if err := eventService.LoadAstronomicalEvents(context.Background()); err != nil {
 			log.Printf("could not load astronomical events: %v", err)
+		}
+
+		if textModerator != nil {
+			checked, err := textModerator.Backfill(context.Background())
+			if err != nil {
+				log.Printf("could not check the text of the unofficial events (%d checked before the error): %v", checked, err)
+			} else {
+				log.Printf("checked the text of %d unofficial events", checked)
+			}
 		}
 
 		ids, err := notificationService.CreateRatingReminders()
@@ -390,7 +426,7 @@ func main() {
 	mux.Handle(congestion_handler.EstimatePattern, apikey_middleware.New(mobilicatAPIKey)(http.HandlerFunc(congestionHandler.Estimate)))
 	// Public endpoint: whoever forgot the password has no Firebase token. The CORS preflight goes through the router
 	mux.Handle(password_reset_handler.ResetPattern, corsMiddleware(http.HandlerFunc(passwordResetHandler.Reset)))
-	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler))
+	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, agendaHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, reportHandler, adminGroup))
 
 	// Server: HTTP/1.1 and HTTP/2 without TLS (h2c)
 	protocols := new(http.Protocols)
@@ -410,6 +446,20 @@ func main() {
 	log.Printf("listening on %s", srv.Addr)
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("server error: %v", err)
+	}
+}
+
+// newTextModerator returns the automatic check of the text of the unofficial events, or nil when TEXT_MODERATION=off.
+func newTextModerator(store text_moderation_service.Store) *text_moderation_service.Moderator {
+	switch mode := os.Getenv(textModerationEnv); mode {
+	case "", "lexical":
+		return text_moderation_service.NewModerator(text_moderation_service.NewLexicalChecker(), store)
+	case "off":
+		log.Printf("%s=off: the text of the unofficial events is not checked", textModerationEnv)
+		return nil
+	default:
+		log.Fatalf("invalid %s %q: use lexical or off", textModerationEnv, mode)
+		return nil
 	}
 }
 

@@ -28,12 +28,19 @@ func (s *NotificationService) GetNotification(id int) (notification_model.Notifi
 	return n, nil
 }
 
+// GetNotificationTypes returns the types a user can turn on or off: the moderation notices are always sent (DP-057).
 func (s *NotificationService) GetNotificationTypes() ([]notification_model.NotificationType, error) {
 	n, err := s.notificationRepository.GetNotificationTypes()
 	if err != nil {
 		return []notification_model.NotificationType{}, err
 	}
-	return n, nil
+	configurable := make([]notification_model.NotificationType, 0, len(n))
+	for _, t := range n {
+		if t.Name != notification_model.AdminTypeName {
+			configurable = append(configurable, t)
+		}
+	}
+	return configurable, nil
 }
 
 func (s *NotificationService) GetUserNotifications(id pgtype.UUID, params map[string]any) ([]notification_model.Notification, error) {

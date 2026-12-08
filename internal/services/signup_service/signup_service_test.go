@@ -169,11 +169,26 @@ func (f *fakeRepository) GetAttendance(_ context.Context, userID string, eventID
 	return nil, nil
 }
 
+func (f *fakeRepository) ListPendingGoogleExport(context.Context, string) ([]event_model.Event, error) {
+	return nil, nil
+}
+
+func (f *fakeRepository) CountExportedGoogle(context.Context, string) (int, error) {
+	return 0, nil
+}
+
+func (f *fakeRepository) MarkExportedGoogle(context.Context, string, int) error {
+	return nil
+}
+
 func (f *fakeRepository) ListUserEvents(_ context.Context, userID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
 	f.listCalls++
 	f.gotUserID = userID
 	f.gotRange = dateRange
 	return f.events, f.listErr
+}
+func (f *fakeRepository) ListUserAttendedEvents(_ context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	return []event_model.Event{}, nil
 }
 
 func date(s string) *time.Time {

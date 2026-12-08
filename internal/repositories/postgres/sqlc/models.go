@@ -333,6 +333,21 @@ type Preferencetestprogress struct {
 	Updatedat pgtype.Timestamp
 }
 
+type Report struct {
+	ID            int32
+	Type          string
+	Reporter      pgtype.UUID
+	Reporteduser  pgtype.UUID
+	Reportedevent pgtype.Int4
+	Reason        string
+	State         string
+	Datecreated   pgtype.Timestamp
+	Resolvedby    pgtype.UUID
+	Dateresolved  pgtype.Timestamp
+	Resolution    pgtype.Text
+	Exofficio     bool
+}
+
 type Setting struct {
 	ID                 int32
 	Showplans          bool
@@ -342,17 +357,33 @@ type Setting struct {
 }
 
 type Signup struct {
-	Userid     pgtype.UUID
-	Event      int32
-	Signupdate pgtype.Timestamp
-	Attendance pgtype.Bool
+	Userid         pgtype.UUID
+	Event          int32
+	Signupdate     pgtype.Timestamp
+	Attendance     pgtype.Bool
+	Exportedgoogle bool
 }
 
 type Unofficialevent struct {
-	ID          int32
-	Creator     pgtype.UUID
-	Datecreated pgtype.Timestamp
-	State       Unofficialeventstate
+	ID                      int32
+	Creator                 pgtype.UUID
+	Datecreated             pgtype.Timestamp
+	State                   Unofficialeventstate
+	Reviewstatus            string
+	Reviewedby              pgtype.UUID
+	Reviewedat              pgtype.Timestamp
+	Textwarning             bool
+	Textwarningreason       pgtype.Text
+	Textriskscore           pgtype.Float4
+	Textcheckedat           pgtype.Timestamp
+	Imagescanned            bool
+	Imagewarning            bool
+	Imagewarninglabel       pgtype.Text
+	Imageriskscore          pgtype.Float4
+	Imagescannedat          pgtype.Timestamp
+	Imagescannedby          pgtype.UUID
+	Withdrawnbydeactivation bool
+	Previousstate           pgtype.Text
 }
 
 type User struct {
@@ -371,6 +402,10 @@ type User struct {
 	ID                   pgtype.UUID
 	Interesttestprompted bool
 	Activebadge          pgtype.Int4
+	Isadmin              bool
+	Deactivatedby        pgtype.UUID
+	Deactivatedat        pgtype.Timestamp
+	Deactivationreason   pgtype.Text
 }
 
 type Userlevel struct {

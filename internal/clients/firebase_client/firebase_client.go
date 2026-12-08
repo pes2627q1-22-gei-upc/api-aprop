@@ -61,6 +61,33 @@ func (c *FirebaseClient) DeleteUser(ctx context.Context, uid string) error {
 	return nil
 }
 
+var _ AccountDisabler = (*FirebaseClient)(nil)
+
+func (c *FirebaseClient) DisableUser(ctx context.Context, uid string) error {
+	if err := c.setDisabled(ctx, uid, true); err != nil {
+		return err
+	}
+	if err := c.authClient.RevokeRefreshTokens(ctx, uid); err != nil && !auth.IsUserNotFound(err) {
+		return fmt.Errorf("revoke the tokens of firebase user: %w", err)
+	}
+	return nil
+}
+
+func (c *FirebaseClient) EnableUser(ctx context.Context, uid string) error {
+	return c.setDisabled(ctx, uid, false)
+}
+
+func (c *FirebaseClient) setDisabled(ctx context.Context, uid string, disabled bool) error {
+	if uid == "" {
+		return nil
+	}
+	_, err := c.authClient.UpdateUser(ctx, uid, (&auth.UserToUpdate{}).Disabled(disabled))
+	if err != nil && !auth.IsUserNotFound(err) {
+		return fmt.Errorf("set firebase user disabled=%t: %w", disabled, err)
+	}
+	return nil
+}
+
 func mapAuthError(err error) error {
 	switch {
 	case auth.IsUserNotFound(err):

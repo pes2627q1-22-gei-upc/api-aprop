@@ -70,6 +70,12 @@ func TestID(t *testing.T) {
 			wantStatus: http.StatusUnauthorized, wantUID: firebaseUID,
 		},
 		{
+			name:       "deactivated account returns 403",
+			req:        request("", true),
+			resolver:   &fakeResolver{err: auth_service.ErrAccountDeactivated},
+			wantStatus: http.StatusForbidden, wantUID: firebaseUID,
+		},
+		{
 			name:       "resolver failure returns 500",
 			req:        request("", true),
 			resolver:   &fakeResolver{err: errors.New("db down")},

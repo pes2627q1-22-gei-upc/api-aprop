@@ -37,3 +37,11 @@ type DateRange struct {
 	From *time.Time
 	To   *time.Time
 }
+
+// GoogleExport is the result of copying the user's agenda to Google Calendar.
+// Exported counts events created in this call. Skipped counts events already marked exportadaGoogle.
+type GoogleExport struct {
+	Exported int `json:"exported"`
+	Skipped  int `json:"skipped"`
+	Failed   int `json:"failed"`
+}

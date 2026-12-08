@@ -28,6 +28,7 @@ Totes les respostes i cossos de petició utilitzen claus JSON en **kebab-case**.
 |---|---|---|---|
 | `POST /events/{id}/signup` | `SignUpHandler.SignUp` | Inscripció d'un usuari a un esdeveniment | Implementat |
 | `GET /users/{userId}/events` | `SignUpHandler.ListUserEvents` | Consulta de les activitats a les quals s'ha apuntat l'usuari (Agenda) | Implementat |
+| `POST /users/me/agenda/export-google` | `AgendaHandler.ExportGoogle` | Exporta a Google Calendar les activitats futures no marcades (`exportadaGoogle`). Cos `{"access-token"}`; `200` `{"exported","skipped","failed"}`; `400` cos/token invàlid; `401` sense sessió o `google token rejected`; `502` si la primera crida a Google falla | Implementat (US #57, Tasca #200, DP-052) |
 
 ### Valoracions (`rating_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
@@ -111,6 +112,39 @@ Traducció: `translate_client` (`POST {TRANSLATOR_URL}/translate`, `TRANSLATOR_A
 originals: si l'esdeveniment canvia, es torna a traduir). Sense `TRANSLATOR_URL`, o si el servei falla, es retorna el text original
 (i es registra el motiu); mai no falla la petició. Detalls i supòsits a DP-043.
 
+### Webapp d'administració (`admin_handler`, US #332)
+Endpoints de la webapp dels moderadors. Es registren amb `router.NewAdminGroup`: tot `/admin/*` passa pel middleware
+`RequireAdmin` (`internal/middleware/admin_middleware`) després del de Firebase. Només hi entren els usuaris amb el rol
+`Users.IsAdmin` i el compte `Active`: sense identitat `401`; sense el rol o amb el compte no actiu `403` (també a les rutes
+`/admin/*` que no existeixen). El rol no es pot donar per API: el designa algú de l'equip des de la BD (DP-055).
+La webapp crida l'API des d'un altre origen: cal afegir-lo a `CORS_ADMIN_ORIGINS` si `CORS_ALLOWED_ORIGINS` no és `*`.
+
+| Mètode i ruta | Handler | Descripció | Estat |
+|---|---|---|---|
+| `GET /admin/me` | `AdminHandler.Me` | Moderador autenticat: `200` amb `{id, username, name, email, profile-picture, account-state, is-admin}`; `401` sense identitat o usuari no registrat; `403` `admin role required` o `account is not active` | Implementat (Tasca #333, DP-055) |
+| `GET /admin/events/unofficial?status=&q=&flagged=&image-scanned=&pageNum=&pageSize=` | `AdminHandler.ListUnofficialEvents` | Backlog d'esdeveniments `NoOficial` per `review-status` (`Pending` per defecte, `Approved`, `Withdrawn` o `all`) i cerca `q` al títol o al nom d'usuari/correu del creador. Pendents del més antic al més recent. `flagged=true`: llista prioritària, només els que tenen alerta de text o d'imatge, del risc més alt al més baix (US #306/#307); `image-scanned=false`: els que la webapp encara ha d'analitzar amb nsfwjs. Resposta `{total, pending-count, page-num, page-size, events}`; cada esdeveniment amb `state`, `review-status`, `reviewed-by`, `reviewed-at`, `creator` (amb `email` i `account-state`), `pending-reports` i les alertes (`text-warning`, `text-warning-reason`, `text-risk-score`, `text-checked-at`, `image-scanned`, `image-warning`, `image-warning-label`, `image-risk-score`, `image-scanned-at`) | Implementat (Tasques #336, #328 i #330; DP-057, DP-058) |
+| `GET /admin/events/{id}` | `AdminHandler.GetUnofficialEvent` | Fitxa de moderació: l'esdeveniment i `reports` (totes les denúncies sobre ell). `404` inexistent; `422` oficial o extern | Implementat (Tasca #336, DP-057) |
+| `POST /admin/events/{id}/approve` | `AdminHandler.ApproveEvent` | Marca l'esdeveniment com a revisat (`review-status` `Approved`, `reviewed-by`, `reviewed-at`) i surt del backlog. Torna a `Pending` si el creador en canvia el títol, la descripció o la imatge. `403` si és seu (R14); `409` ja retirat; `422` oficial o extern | Implementat (Tasca #336, DP-057) |
+| `POST /admin/events/{id}/image-scan` | `AdminHandler.ScanImage` | Desa l'anàlisi nsfwjs que la webapp ha fet de la imatge: `{"image": "<URL analitzada>", "predictions": [{"class-name": "Porn", "probability": 0.93}, ...]}` (classes `Drawing`, `Hentai`, `Neutral`, `Porn`, `Sexy`). El backend calcula l'alerta (classe de risc més probable, avís des de 0,6). `200` amb l'esdeveniment; `400` prediccions invàlides; `403` R14; `409` la imatge ja no és la de l'esdeveniment; `422` oficial o extern | Implementat (Tasca #330, DP-058) |
+| `POST /admin/events/{id}/withdraw` | `AdminHandler.WithdrawEvent` | Cos `{"reason": "..."}`. En una transacció: denúncia d'ofici `Accepted` (R7, R15), accepta les denúncies pendents de l'esdeveniment, `state` i `review-status` passen a `Withdrawn` i es notifica els inscrits (tipus `Cancelacio`) i el creador (amb el motiu, tipus `Administracio`, que no es pot desactivar). `200` amb `{event, report-id, accepted-reports, notified-users}`; `403` R14; `409` ja retirat; `422` oficial o extern (R7) | Implementat (Tasca #176, DP-057) |
+
+### Denúncies (`report_handler`, US #41 i #44)
+Taula `Reports` (migració 000035): `Type` `User` (DenúnciaUsuari) o `Event` (DenúnciaEsdeveniment, només `NoOficial`), `State`
+`Pending`/`Accepted`/`Rejected`, `ResolvedBy` i `DateResolved` (R15, amb `CHECK`) i `ExOfficio` per a les denúncies d'ofici que crea el
+backend en la moderació proactiva. R14 al backend (i `CHECK` per a l'autodenúncia). Supòsits a DP-056.
+
+| Mètode i ruta | Handler | Descripció | Estat |
+|---|---|---|---|
+| `POST /reports/users` | `ReportHandler.ReportUser` | Cos `{"user-id": "<uuid>", "reason": "..."}` (motiu obligatori, ≤ 1000 caràcters). `201` amb la denúncia `Pending`; `400` cos invàlid o `you cannot report yourself` (R14); `404` usuari inexistent; `409` ja té una denúncia pendent contra aquest usuari | Implementat (Tasca #173, DP-056) |
+| `POST /reports/events` | `ReportHandler.ReportEvent` | Cos `{"event-id": 12, "reason": "..."}`. `201`; `400` o `you cannot report your own event` (R14); `404` esdeveniment inexistent; `409` denúncia pendent repetida; `422` esdeveniment oficial, extern o ja retirat | Implementat (Tasca #173, DP-056) |
+| `GET /admin/reports?state=&type=&event-id=&user-id=&pageNum=&pageSize=` | `ReportHandler.ListReports` | **Moderadors** (`RequireAdmin`). Denúncies de la més recent a la més antiga, filtrables per estat (`Pending`/`Accepted`/`Rejected`, sense distingir majúscules), tipus (`User`/`Event`), esdeveniment i usuari implicat (denúncies contra l'usuari i contra els seus esdeveniments). Paginació com `GET /users?q=` (`pageNum` des de 0, `pageSize` 20, màx. 50). Resposta `{total, page-num, page-size, reports}` | Implementat (Tasca #177, DP-056) |
+| `POST /admin/reports/{id}/resolve` | `AdminHandler.ResolveReport` | **Moderadors**. Cos `{"decision": "accept"|"reject", "resolution": "..."}`. `reject` tanca la denúncia; `accept` a més desactiva l'usuari (DenúnciaUsuari, R6) o retira l'esdeveniment (DenúnciaEsdeveniment, R7) amb aquesta denúncia com a justificació, si no ho estaven. `200` amb `{report, deactivation?, withdrawal?}`; `400`; `403` R14 (denúncia contra el moderador o sobre un esdeveniment seu, o acceptar-ne una contra un altre moderador); `404`; `409` ja resolta (R15) | Implementat (Tasca #175, DP-059) |
+| `GET /admin/users?q=&state=&reported=&pageNum=&pageSize=` | `AdminHandler.ListUsers` | **Moderadors** (US #338). Usuaris amb `account-state` (`Active`/`Deactivated`), `is-admin`, `pending-reports`, `accepted-reports`, `unofficial-events` i les dades de desactivació (`deactivated-by`, `deactivated-at`, `deactivation-reason`). Cerca `q` al nom d'usuari, nom o correu; `state` (`all` per defecte); `reported=true` només els denunciats, els més denunciats primer. Paginació com la resta (`pageNum`, `pageSize` 20, màx. 50) | Implementat (Tasca #339, DP-059) |
+| `GET /admin/users/{id}` | `AdminHandler.GetUser` | **Moderadors**. Fitxa: l'usuari, `events` (els seus no oficials, amb les alertes i `withdrawn-by-deactivation`) i `reports` (contra ell i els seus esdeveniments). `400` id invàlid; `404` | Implementat (Tasca #339, DP-059) |
+| `POST /admin/users/{id}/deactivate` | `AdminHandler.DeactivateUser` | **Moderadors** (US #42). Cos `{"reason": "..."}`. En una transacció: denúncia d'ofici `Accepted` (R6, R15), accepta les denúncies pendents contra l'usuari, compte `Deactivated` i retira els seus no oficials (R7) notificant els inscrits dels actius. Després deshabilita el compte de Firebase i revoca les sessions (`firebase-synced`). `200` amb `{user, report-id, accepted-reports, withdrawn-events, notified-users, firebase-synced}`; `403` R14 (ell mateix) o un altre moderador; `404`; `409` ja desactivat | Implementat (Tasca #175, DP-059) |
+| `POST /admin/users/{id}/reactivate` | `AdminHandler.ReactivateUser` | **Moderadors**. Compte `Active`, restaura els esdeveniments retirats per la desactivació (tornen a `Pending`) i rehabilita Firebase. `200` amb `{user, restored-events, firebase-synced}`; `403` ell mateix; `404`; `409` no desactivat | Implementat (Tasca #175, DP-059) |
+| `GET /admin/reports/{id}` | `ReportHandler.GetReport` | **Moderadors**. Detall amb els mateixos camps que la llista: `id`, `type`, `state`, `reason`, `date-created`, `ex-officio`, `reporter`, `reported-user` (o `null`; inclou `account-state`), `reported-event` (o `null`; `id`, `title`, `description`, `images`, `start-date`, `state` i `creator`), `resolved-by`, `date-resolved` i `resolution`. `404` si no existeix | Implementat (Tasca #177, DP-056) |
+
 ### Integració amb Mobilicat (`congestion_handler`)
 Fora del router i del middleware de Firebase: s'autentica amb la capçalera `X-API-Key` (`MOBILICAT_API_KEY`).
 **Excepció:** claus JSON en **snake_case**, segons el contracte acordat amb Mobilicat (DP-032).
@@ -152,5 +186,6 @@ Fora del router i del middleware de Firebase: s'autentica amb la capçalera `X-A
 | **Groq AI (Llama 3.3 70B)** | Processament de llenguatge natural i orquestració de consultes per al xatbot | Error 502/504 en el xatbot; la resta de l'app funciona normalment |
 | **Servidor MCP (`cmd/mcp`)** | Eines de catàleg per a Groq AI mitjançant el protocol MCP | Error 502 en el xatbot |
 | **Google Maps API** | Geocodificació i visualització de mapa interactiu | El llistat d'esdeveniments continua actiu |
+| **Google Calendar API v3** | Exportació unidireccional de l'agenda (`google_calendar_client`, token OAuth de l'usuari) | `502` en `POST /users/me/agenda/export-google`; l'agenda interna segueix igual |
 | **Talaia (PES)** | Activitats astronòmiques externes | Mostra únicament activitats locals |
 | **Mobilicat (PES)** | Ens consumeix: estimació de congestió (`POST /api/v1/congestion/estimate`) a partir dels esdeveniments i les inscripcions | Contracte provisional a DP-032; autenticació amb `X-API-Key` |

@@ -21,7 +21,7 @@ type NotificationRepository struct {
 
 var _ notification_repository.Repository = (*NotificationRepository)(nil)
 
-const NumNotificationTypes int = 5
+const NumNotificationTypes int = 6
 const recommendation_threshold = 1.3 // In order for an event to be recommended, its combined weight must be 1.3x the average weight in the user's preferences
 
 func (r *NotificationRepository) loadNotificationTypes() error {

@@ -14,4 +14,5 @@ type Service interface {
 	SetAttendance(ctx context.Context, userID string, eventID int, attendance *bool) (signup_model.Attendance, error)
 	GetEnrollmentStatus(ctx context.Context, userID string, eventID int) (signup_model.EnrollmentStatus, error)
 	ListUserEvents(ctx context.Context, userID string, dateRange signup_model.DateRange) ([]event_model.Event, error)
+	ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error)
 }

@@ -146,6 +146,7 @@ func (h *UserHandler) UpdateMyProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteMyAccount erases the account of the requester and all its data (RGPD). Responds 204 on success.
+// TODO(DP-059): a deactivated account gets 403 account deactivated from requester.ID, so it cannot delete itself.
 func (h *UserHandler) DeleteMyAccount(w http.ResponseWriter, r *http.Request) {
 	requesterID, ok := requester.ID(w, r, h.resolver)
 	if !ok {

@@ -2,6 +2,7 @@ CREATE TABLE "public"."signup" (
   "userid"     uuid                        NOT NULL,
   "event"      integer                     NOT NULL,
   "signupdate" timestamp without time zone NOT NULL,
+  "exportedgoogle" boolean                 NOT NULL DEFAULT false,
   CONSTRAINT "signup_event_fkey" FOREIGN KEY (EVENT) REFERENCES public.events(id),
   CONSTRAINT "signup_pkey" PRIMARY KEY (userid, EVENT, signupdate)
 );

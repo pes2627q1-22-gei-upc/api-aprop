@@ -190,6 +190,16 @@ func TestGetNotificationTypes(t *testing.T) {
 			want: validTypes,
 		},
 		{
+			name: "moderation notices are not configurable",
+			repo: &fakeNotificationRepository{
+				getNotificationTypesFunc: func() ([]notification_model.NotificationType, error) {
+					return append(append([]notification_model.NotificationType{}, validTypes...),
+						notification_model.NotificationType{ID: 6, Name: notification_model.AdminTypeName}), nil
+				},
+			},
+			want: validTypes,
+		},
+		{
 			name: "empty notification types",
 			repo: &fakeNotificationRepository{
 				getNotificationTypesFunc: func() ([]notification_model.NotificationType, error) {
