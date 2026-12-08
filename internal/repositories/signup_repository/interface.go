@@ -18,6 +18,7 @@ type Repository interface {
 	// SetAttendance stores the attendance (nil = unknown); false when the user is not signed up.
 	SetAttendance(ctx context.Context, userID string, eventID int, attendance *bool, award *xp_model.Award) (bool, error)
 	IsSignedUp(ctx context.Context, userID string, eventID int) (bool, error)
+	// GetAttendance returns the recorded attendance (nil if unknown or not signed up).
 	GetAttendance(ctx context.Context, userID string, eventID int) (*bool, error)
 	// ListPendingGoogleExport returns agenda events that are not yet marked exportadaGoogle.
 	ListPendingGoogleExport(ctx context.Context, userID string) ([]event_model.Event, error)

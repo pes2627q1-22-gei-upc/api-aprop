@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"api-aprop/internal/models/event_model"
@@ -36,11 +37,14 @@ type fakeRepository struct {
 	events       []event_model.Event
 	listErr      error
 
-	attendanceUpdated bool
-	attendanceErr     error
-	attendanceCalls   int
-	gotAttendance     *bool
-	gotAward          *xp_model.Award
+	attendanceUpdated  bool
+	attendanceErr      error
+	attendanceCalls    int
+	gotAttendance      *bool
+	gotAward           *xp_model.Award
+	getAttendance      *bool
+	getAttendanceErr   error
+	getAttendanceCalls int
 
 	createCalls int
 	deleteCalls int
@@ -166,7 +170,10 @@ func (f *fakeRepository) IsSignedUp(_ context.Context, userID string, eventID in
 }
 
 func (f *fakeRepository) GetAttendance(_ context.Context, userID string, eventID int) (*bool, error) {
-	return nil, nil
+	f.getAttendanceCalls++
+	f.gotUserID = userID
+	f.gotEventID = eventID
+	return f.getAttendance, f.getAttendanceErr
 }
 
 func (f *fakeRepository) ListPendingGoogleExport(context.Context, string) ([]event_model.Event, error) {
@@ -367,62 +374,107 @@ func TestUnenroll(t *testing.T) {
 
 func TestGetEnrollmentStatus(t *testing.T) {
 	repoErr := errors.New("db down")
+	yes := true
+	no := false
 	tests := []struct {
-		name       string
-		userID     string
-		eventID    int
-		repo       fakeRepository
-		eventRepo  fakeEventRepository
-		wantErr    error
-		wantStatus signup_model.EnrollmentStatus
+		name                   string
+		userID                 string
+		eventID                int
+		repo                   fakeRepository
+		eventRepo              fakeEventRepository
+		wantErr                error
+		wantStatus             signup_model.EnrollmentStatus
+		wantGetAttendanceCalls int
 	}{
 		{
-			name:       "enrolled with count",
-			userID:     validUserID,
-			eventID:    1,
-			repo:       fakeRepository{countSignUps: 42, isSignedUp: true},
-			eventRepo:  fakeEventRepository{exists: true},
-			wantStatus: signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: true, EnrolledCount: 42},
+			name:                   "enrolled with unknown attendance",
+			userID:                 validUserID,
+			eventID:                1,
+			repo:                   fakeRepository{countSignUps: 42, isSignedUp: true},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantStatus:             signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: true, HasAttended: nil, EnrolledCount: 42},
+			wantGetAttendanceCalls: 1,
 		},
 		{
-			name:       "not enrolled with count",
-			userID:     validUserID,
-			eventID:    1,
-			repo:       fakeRepository{countSignUps: 15, isSignedUp: false},
-			eventRepo:  fakeEventRepository{exists: true},
-			wantStatus: signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: false, EnrolledCount: 15},
+			name:                   "enrolled with confirmed attendance",
+			userID:                 validUserID,
+			eventID:                1,
+			repo:                   fakeRepository{countSignUps: 42, isSignedUp: true, getAttendance: &yes},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantStatus:             signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: true, HasAttended: &yes, EnrolledCount: 42},
+			wantGetAttendanceCalls: 1,
 		},
 		{
-			name:       "unauthenticated request gets count only",
-			userID:     "",
-			eventID:    1,
-			repo:       fakeRepository{countSignUps: 10},
-			eventRepo:  fakeEventRepository{exists: true},
-			wantStatus: signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: false, EnrolledCount: 10},
+			name:                   "enrolled with negative attendance",
+			userID:                 validUserID,
+			eventID:                1,
+			repo:                   fakeRepository{countSignUps: 42, isSignedUp: true, getAttendance: &no},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantStatus:             signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: true, HasAttended: &no, EnrolledCount: 42},
+			wantGetAttendanceCalls: 1,
 		},
 		{
-			name:      "event not found",
-			userID:    validUserID,
-			eventID:   999,
-			repo:      fakeRepository{},
-			eventRepo: fakeEventRepository{exists: false},
-			wantErr:   ErrEventNotFound,
+			name:                   "not enrolled does not query attendance",
+			userID:                 validUserID,
+			eventID:                1,
+			repo:                   fakeRepository{countSignUps: 15, isSignedUp: false, getAttendanceErr: pgx.ErrNoRows},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantStatus:             signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: false, HasAttended: nil, EnrolledCount: 15},
+			wantGetAttendanceCalls: 0,
 		},
 		{
-			name:      "invalid event id",
-			userID:    validUserID,
-			eventID:   -1,
-			repo:      fakeRepository{},
-			eventRepo: fakeEventRepository{exists: true},
-			wantErr:   ErrInvalidEventID,
+			name:                   "unauthenticated request gets count only",
+			userID:                 "",
+			eventID:                1,
+			repo:                   fakeRepository{countSignUps: 10, getAttendanceErr: pgx.ErrNoRows},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantStatus:             signup_model.EnrollmentStatus{EventID: 1, IsEnrolled: false, HasAttended: nil, EnrolledCount: 10},
+			wantGetAttendanceCalls: 0,
 		},
 		{
-			name:      "count error",
-			userID:    validUserID,
-			eventID:   1,
-			repo:      fakeRepository{countErr: repoErr},
-			eventRepo: fakeEventRepository{exists: true},
-			wantErr:   repoErr,
+			name:                   "event not found",
+			userID:                 validUserID,
+			eventID:                999,
+			repo:                   fakeRepository{},
+			eventRepo:              fakeEventRepository{exists: false},
+			wantErr:                ErrEventNotFound,
+			wantGetAttendanceCalls: 0,
+		},
+		{
+			name:                   "invalid event id",
+			userID:                 validUserID,
+			eventID:                -1,
+			repo:                   fakeRepository{},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantErr:                ErrInvalidEventID,
+			wantGetAttendanceCalls: 0,
+		},
+		{
+			name:                   "count error",
+			userID:                 validUserID,
+			eventID:                1,
+			repo:                   fakeRepository{countErr: repoErr},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantErr:                repoErr,
+			wantGetAttendanceCalls: 0,
+		},
+		{
+			name:                   "is signed up error does not query attendance",
+			userID:                 validUserID,
+			eventID:                1,
+			repo:                   fakeRepository{countSignUps: 5, isSignedErr: repoErr},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantErr:                repoErr,
+			wantGetAttendanceCalls: 0,
+		},
+		{
+			name:                   "enrolled attendance query error is propagated",
+			userID:                 validUserID,
+			eventID:                1,
+			repo:                   fakeRepository{countSignUps: 5, isSignedUp: true, getAttendanceErr: repoErr},
+			eventRepo:              fakeEventRepository{exists: true},
+			wantErr:                repoErr,
+			wantGetAttendanceCalls: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -436,11 +488,21 @@ func TestGetEnrollmentStatus(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)
 			}
+			if repo.getAttendanceCalls != tt.wantGetAttendanceCalls {
+				t.Errorf("GetAttendance calls = %d, want %d", repo.getAttendanceCalls, tt.wantGetAttendanceCalls)
+			}
 			if tt.wantErr != nil {
 				return
 			}
-			if got != tt.wantStatus {
+			if got.EventID != tt.wantStatus.EventID || got.IsEnrolled != tt.wantStatus.IsEnrolled || got.EnrolledCount != tt.wantStatus.EnrolledCount {
 				t.Errorf("GetEnrollmentStatus = %+v, want %+v", got, tt.wantStatus)
+			}
+			switch {
+			case got.HasAttended == nil && tt.wantStatus.HasAttended == nil:
+			case got.HasAttended == nil || tt.wantStatus.HasAttended == nil:
+				t.Errorf("HasAttended = %v, want %v", got.HasAttended, tt.wantStatus.HasAttended)
+			case *got.HasAttended != *tt.wantStatus.HasAttended:
+				t.Errorf("HasAttended = %v, want %v", *got.HasAttended, *tt.wantStatus.HasAttended)
 			}
 		})
 	}
