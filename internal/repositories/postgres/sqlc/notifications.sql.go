@@ -105,7 +105,7 @@ from signup su join events e on e.id=su.event join users u on u.id=su.userid joi
 left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
 where n.id is null and exists(select settings, notificationtype from allowednotifications where settings=st.id and notificationtype=nt.id)
 and su.attendance and ((not exists(select userid, event, ratingdate, rating from eventratings er where er.event=e.id and er.userid=su.userid))
-or (exists(select id, creator, datecreated, state from unofficialevents ue where ue.id=e.id) and not exists(select id, creator, datecreated, state, rater, rated, event, ratingdate, rating from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id
+or (exists(select id, creator, datecreated, state, reviewstatus, reviewedby, reviewedat from unofficialevents ue where ue.id=e.id) and not exists(select id, creator, datecreated, state, reviewstatus, reviewedby, reviewedat, rater, rated, event, ratingdate, rating from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id
 `
 
 func (q *Queries) CreateRatingReminders(ctx context.Context) ([]int32, error) {
@@ -277,7 +277,7 @@ func (q *Queries) ReadUserNotifications(ctx context.Context, userid pgtype.UUID)
 }
 
 const removeNotificationTypes = `-- name: RemoveNotificationTypes :exec
-DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio'
+DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio' and name!='Administracio'
 `
 
 func (q *Queries) RemoveNotificationTypes(ctx context.Context) error {
@@ -291,7 +291,8 @@ INSERT INTO notificationtypes (name) values
     ('Recomanacio'),
     ('Recordatori'),
     ('Valoracio'),
-    ('Cancelacio') on conflict do nothing
+    ('Cancelacio'),
+    ('Administracio') on conflict do nothing
 `
 
 func (q *Queries) RestoreNotificationTypes(ctx context.Context) error {

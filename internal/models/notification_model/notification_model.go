@@ -16,6 +16,10 @@ type Notification struct {
 	Text             string           `json:"text"`
 }
 
+// AdminTypeName is the notification type of the moderation notices (NotificationTypes.Name, DP-057). It is not
+// configurable: GET /notificationtypes and the settings leave it out, and its notifications are always sent.
+const AdminTypeName = "Administracio"
+
 type NotificationType struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`

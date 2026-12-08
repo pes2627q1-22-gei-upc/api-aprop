@@ -365,10 +365,13 @@ type Signup struct {
 }
 
 type Unofficialevent struct {
-	ID          int32
-	Creator     pgtype.UUID
-	Datecreated pgtype.Timestamp
-	State       Unofficialeventstate
+	ID           int32
+	Creator      pgtype.UUID
+	Datecreated  pgtype.Timestamp
+	State        Unofficialeventstate
+	Reviewstatus string
+	Reviewedby   pgtype.UUID
+	Reviewedat   pgtype.Timestamp
 }
 
 type User struct {
