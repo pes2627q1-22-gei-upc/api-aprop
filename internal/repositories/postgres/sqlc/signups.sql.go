@@ -132,7 +132,7 @@ WHERE EXISTS (
       AND s.UserID = $1::uuid
       AND s.ExportedGoogle = false
 )
-ORDER BY e.StartDate ASC, e.id ASC
+ORDER BY e.StartDate ASC NULLS LAST, e.id ASC
 `
 
 type ListPendingGoogleExportRow struct {
@@ -226,9 +226,9 @@ WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = $1::uuid AND s.attendance=true
 )
-AND ($2::timestamptz IS NULL OR e.EndDate >= $2)
-AND ($3::timestamptz IS NULL OR e.StartDate < ($3::timestamptz + INTERVAL '1 day'))
-ORDER BY e.StartDate ASC, e.id ASC
+AND ($2::timestamptz IS NULL OR COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz ELSE e.StartDate END) >= $2)
+AND ($3::timestamptz IS NULL OR (e.StartDate IS NULL AND e.Permanent) OR e.StartDate < ($3::timestamptz + INTERVAL '1 day'))
+ORDER BY e.StartDate ASC NULLS LAST, e.id ASC
 `
 
 type ListUserAttendedEventsParams struct {

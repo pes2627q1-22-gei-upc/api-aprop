@@ -118,8 +118,8 @@ AND (
     OR unaccent(e.Subtitle) ILIKE '%' || unaccent($2::text) || '%'
     OR unaccent(e.Description) ILIKE '%' || unaccent($2::text) || '%'
 )
-AND ($3::date IS NULL OR e.StartDate < ($3::date + INTERVAL '1 day'))
-AND ($4::date IS NULL OR COALESCE(e.EndDate, e.StartDate) >= $4::date)
+AND ($3::date IS NULL OR (e.StartDate IS NULL AND e.Permanent) OR e.StartDate < ($3::date + INTERVAL '1 day'))
+AND ($4::date IS NULL OR COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz ELSE e.StartDate END) >= $4::date)
 ORDER BY (
     CASE WHEN $2::text IS NULL THEN 0 ELSE
         (CASE WHEN unaccent(e.Title) ILIKE '%' || unaccent($2::text) || '%' THEN 3 ELSE 0 END)
