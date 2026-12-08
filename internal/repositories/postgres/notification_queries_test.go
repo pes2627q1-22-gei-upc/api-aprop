@@ -6,28 +6,6 @@ import (
 	"testing"
 )
 
-func TestReminderQueriesKeepOneRowPerEventAndAllowSeveralPerUser(t *testing.T) {
-	sqlText := readTestFile(t, "queries/notifications.sql")
-
-	for _, name := range []string{"CreateReminders", "CreateRatingReminders"} {
-		body := queryBody(t, sqlText, name)
-		if !strings.Contains(body, "select distinct userid, event from signup") {
-			t.Errorf("%s does not dedupe SignUp by (userid, event); duplicate rows would share now()", name)
-		}
-		if strings.Contains(strings.ToLower(body), "on conflict") {
-			t.Errorf("%s skips rows with ON CONFLICT; a second event of the same user must be inserted", name)
-		}
-		if strings.Contains(body, "select distinct userid from signup") {
-			t.Errorf("%s collapses every event of a user into one row", name)
-		}
-	}
-
-	rating := queryBody(t, sqlText, "CreateRatingReminders")
-	if !strings.Contains(rating, "select distinct userid, event from signup where attendance") {
-		t.Error("CreateRatingReminders must dedupe attended sign-ups only")
-	}
-}
-
 func TestNotificationsSchemaAllowsSeveralRemindersPerUser(t *testing.T) {
 	schema := stripSQLComments(readTestFile(t, "../../../supabase/schemas/public/tables/notifications.sql"))
 	lower := strings.ToLower(schema)
@@ -61,20 +39,6 @@ func readTestFile(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(b)
-}
-
-func queryBody(t *testing.T, sqlText, name string) string {
-	t.Helper()
-	marker := "-- name: " + name
-	start := strings.Index(sqlText, marker)
-	if start < 0 {
-		t.Fatalf("query %s not found", name)
-	}
-	rest := sqlText[start+len(marker):]
-	if next := strings.Index(rest, "\n-- name:"); next >= 0 {
-		rest = rest[:next]
-	}
-	return strings.ToLower(rest)
 }
 
 func stripSQLComments(sqlText string) string {

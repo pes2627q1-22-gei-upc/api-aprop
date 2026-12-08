@@ -101,21 +101,13 @@ const createRatingReminders = `-- name: CreateRatingReminders :many
 WITH nottype AS (SELECT id from notificationtypes where name='Valoracio')
 INSERT INTO notifications (userid, notificationdate, type, event, text)
 SELECT su.userid, now(), nt.id, e.id, CONCAT('No t''oblidis de valorar l''esdeveniment ', e.title, '!')
-from (select distinct userid, event from signup where attendance) su
-join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
+from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
 left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
 where n.id is null and exists(select settings, notificationtype from allowednotifications where settings=st.id and notificationtype=nt.id)
-<<<<<<< HEAD
 and su.attendance and ((not exists(select userid, event, ratingdate, rating from eventratings er where er.event=e.id and er.userid=su.userid))
 or (exists(select id, creator, datecreated, state, reviewstatus, reviewedby, reviewedat, textwarning, textwarningreason, textriskscore, textcheckedat, imagescanned, imagewarning, imagewarninglabel, imageriskscore, imagescannedat, imagescannedby, withdrawnbydeactivation, previousstate from unofficialevents ue where ue.id=e.id) and not exists(select id, creator, datecreated, state, reviewstatus, reviewedby, reviewedat, textwarning, textwarningreason, textriskscore, textcheckedat, imagescanned, imagewarning, imagewarninglabel, imageriskscore, imagescannedat, imagescannedby, withdrawnbydeactivation, previousstate, rater, rated, event, ratingdate, rating from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id
-=======
-and ((not exists(select userid, event, ratingdate, rating from eventratings er where er.event=e.id and er.userid=su.userid))
-or (exists(select id, creator, datecreated, state from unofficialevents ue where ue.id=e.id) and not exists(select id, creator, datecreated, state, rater, rated, event, ratingdate, rating from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id
->>>>>>> ff80e15 (Issue #349 Recordatoris múltiples: verificar eliminació d'alt_key i afegir proves per a múltiples avisos per usuari)
 `
 
-// One row per (user, event) with attendance. Duplicate SignUp rows (DP-012) must not insert
-// two notifications with the same now(); other events of that user are still inserted (000031).
 func (q *Queries) CreateRatingReminders(ctx context.Context) ([]int32, error) {
 	rows, err := q.db.Query(ctx, createRatingReminders)
 	if err != nil {
@@ -186,16 +178,13 @@ const createReminders = `-- name: CreateReminders :many
 WITH nottype AS (SELECT id from notificationtypes where name='Recordatori')
 INSERT INTO notifications (userid, notificationdate, type, event, text)
 SELECT su.userid, now(), nt.id, e.id, CONCAT(e.title, ' comença aviat. No hi faltis!')
-from (select distinct userid, event from signup) su
-join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
+from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
 left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
 where n.id is null and exists(select settings, notificationtype from allowednotifications where settings=st.id and notificationtype=nt.id)
 and e.startdate - now() > '0 seconds'::interval and e.startdate - now() < st.notificationbefore
 returning id
 `
 
-// One row per (user, event): SignUp may repeat that pair (DP-012). Several events of the
-// same user in one pass stay several rows; (userid, notificationdate) is not unique (000031).
 func (q *Queries) CreateReminders(ctx context.Context) ([]int32, error) {
 	rows, err := q.db.Query(ctx, createReminders)
 	if err != nil {
