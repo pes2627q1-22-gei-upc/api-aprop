@@ -136,6 +136,27 @@ func TestXPGainDedupeIndexes(t *testing.T) {
 	}
 }
 
+func TestValoracioMigrationBackfillsAllowedNotifications(t *testing.T) {
+	b, err := fs.ReadFile(migrations.EmbedFS, "000043_enable_valoracio_notifications.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := strings.ToLower(string(b))
+	for _, fragment := range []string{
+		"insert into notificationtypes (name)",
+		"'valoracio'",
+		"on conflict (name) do nothing",
+		"insert into allowednotifications (settings, notificationtype)",
+		"from settings",
+		"join notificationtypes",
+		"on conflict (settings, notificationtype) do nothing",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Errorf("000043_enable_valoracio_notifications.up.sql missing expected SQL fragment: %s", fragment)
+		}
+	}
+}
+
 func normalizeSQL(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	return strings.TrimSpace(s)
