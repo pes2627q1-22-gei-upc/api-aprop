@@ -227,8 +227,8 @@ type Event struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Modality     pgtype.Text
 	Place        pgtype.Text
 	Latitude     pgtype.Float4

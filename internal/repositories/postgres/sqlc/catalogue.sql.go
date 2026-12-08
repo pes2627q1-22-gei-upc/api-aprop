@@ -34,8 +34,8 @@ type ListEventsByIDsRow struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Modality     pgtype.Text
 	Place        pgtype.Text
 	Latitude     pgtype.Float4
@@ -118,7 +118,7 @@ AND (
     OR unaccent(e.Subtitle) ILIKE '%' || unaccent($2::text) || '%'
     OR unaccent(e.Description) ILIKE '%' || unaccent($2::text) || '%'
 )
-AND ($3::date IS NULL OR e.StartDate <= $3::date)
+AND ($3::date IS NULL OR e.StartDate < ($3::date + INTERVAL '1 day'))
 AND ($4::date IS NULL OR COALESCE(e.EndDate, e.StartDate) >= $4::date)
 ORDER BY (
     CASE WHEN $2::text IS NULL THEN 0 ELSE
@@ -166,8 +166,8 @@ type SearchEventsRow struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Modality     pgtype.Text
 	Place        pgtype.Text
 	Latitude     pgtype.Float4

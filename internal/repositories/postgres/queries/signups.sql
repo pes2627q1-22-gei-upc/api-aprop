@@ -37,7 +37,7 @@ WHERE EXISTS (
     WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid
 )
 AND (sqlc.narg(from_date)::timestamptz IS NULL OR e.EndDate >= sqlc.narg(from_date))
-AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate <= sqlc.narg(to_date))
+AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate < (sqlc.narg(to_date)::timestamptz + INTERVAL '1 day'))
 ORDER BY e.StartDate ASC, e.id ASC;
 
 -- name: ListUserAttendedEvents :many
@@ -54,7 +54,7 @@ WHERE EXISTS (
     WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid AND s.attendance=true
 )
 AND (sqlc.narg(from_date)::timestamptz IS NULL OR e.EndDate >= sqlc.narg(from_date))
-AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate <= sqlc.narg(to_date))
+AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate < (sqlc.narg(to_date)::timestamptz + INTERVAL '1 day'))
 ORDER BY e.StartDate ASC, e.id ASC;
 
 -- name: SetSignUpAttendance :execrows

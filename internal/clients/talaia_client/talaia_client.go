@@ -61,10 +61,12 @@ func mapEvent(val map[string]any) (string, event_model.Event) {
 	id, _ := val["id"].(string)
 
 	e.Title, _ = val["nom"].(string)
-	tmp, _ = val["inici"].(string)
-	e.StartDate, _ = time.Parse(talaiaDateLayout, tmp)
-	tmp, _ = val["fi"].(string)
-	e.EndDate, _ = time.Parse(talaiaDateLayout, tmp)
+	if tmp, ok := val["inici"].(string); ok && tmp != "" {
+		e.StartDate, _ = parseTalaiaTime(tmp)
+	}
+	if tmp, ok := val["fi"].(string); ok && tmp != "" {
+		e.EndDate, _ = parseTalaiaTime(tmp)
+	}
 	e.Description, _ = val["descripcio"].(string)
 
 	ubicacio, _ := val["ubicacio"].(map[string]any)
@@ -78,12 +80,21 @@ func mapEvent(val map[string]any) (string, event_model.Event) {
 	e.Categories = []string{"talaia:ambits/astronomic", fmt.Sprintf("talaia:categories/%s", tmp)}
 
 	tmp, ok := val["maxim"].(string)
-	if ok {
-		maxim, _ := time.Parse(talaiaDateLayout, tmp)
+	if ok && tmp != "" {
+		maxim, _ := parseTalaiaTime(tmp)
 		e.Schedule = fmt.Sprintf("Moment màxim: %d de %s %d, %s UTC", maxim.Day(), toMonth(int(maxim.Month())), maxim.Year(), toTime(maxim.Hour(), maxim.Minute()))
 	}
 
 	return id, e
+}
+
+func parseTalaiaTime(s string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, talaiaDateLayout, "2006-01-02T15:04:05", time.DateOnly} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("unsupported talaia timestamp %q", s)
 }
 
 func toMonth(m int) string {

@@ -288,11 +288,18 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			},
 		},
 		{
-			name:   "end date on the start day but earlier is allowed",
+			name:    "end date on the start day before start time violates R5",
+			userID:  validUserID,
+			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: day(futureStart).Add(20 * time.Hour), EndDate: day(futureStart).Add(10 * time.Hour)},
+			wantErr: ErrInvalidEventDates,
+		},
+		{
+			name:   "same day event with later end time is allowed",
 			userID: validUserID,
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
-				StartDate: day(futureStart).Add(20 * time.Hour), EndDate: day(futureStart).Add(10 * time.Hour),
+				Schedule:  "Custom schedule from client",
+				StartDate: day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(20*time.Hour + 30*time.Minute),
 			},
 		},
 		{
@@ -328,6 +335,13 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			}
 			if created.DateCreated.IsZero() {
 				t.Errorf("created event DateCreated is zero")
+			}
+			wantSchedule := formatUnofficialSchedule(tt.event.StartDate, tt.event.EndDate)
+			if created.Schedule == "" || created.Schedule != wantSchedule {
+				t.Errorf("created event Schedule = %q, want %q", created.Schedule, wantSchedule)
+			}
+			if repo.created.Schedule != wantSchedule {
+				t.Errorf("repo created Schedule = %q, want %q", repo.created.Schedule, wantSchedule)
 			}
 		})
 	}
@@ -440,13 +454,15 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 	}
 	createdAt := time.Now().UTC().Add(-48 * time.Hour)
 	createdToday := day(time.Now().UTC()).Add(23*time.Hour + 59*time.Minute)
-	stored := event_model.Event{ID: 7, Title: "Taller", Creator: creator, DateCreated: createdAt}
+	stored := event_model.Event{ID: 7, Title: "Taller", Schedule: "Antic horari", Creator: creator, DateCreated: createdAt}
 
 	changes := event_model.Event{
 		Title:       "Taller de Teatre",
 		Description: "Nova descripció",
+		Schedule:    "Horari enviat pel client",
 		Categories:  []string{"Teatre"},
 		StartDate:   time.Now().UTC().Add(24 * time.Hour),
+		EndDate:     time.Now().UTC().Add(26 * time.Hour),
 	}
 
 	tests := []struct {
@@ -575,6 +591,13 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 			}
 			if repo.updated.Creator != creator || !repo.updated.DateCreated.Equal(tt.stored.DateCreated) {
 				t.Errorf("creator or creation date changed: %v %v", repo.updated.Creator, repo.updated.DateCreated)
+			}
+			wantSchedule := formatUnofficialSchedule(tt.changes.StartDate, tt.changes.EndDate)
+			if updated.Schedule == "" || updated.Schedule != wantSchedule {
+				t.Errorf("updated event Schedule = %q, want %q", updated.Schedule, wantSchedule)
+			}
+			if repo.updated.Schedule != wantSchedule {
+				t.Errorf("repo updated Schedule = %q, want %q", repo.updated.Schedule, wantSchedule)
 			}
 		})
 	}
@@ -980,5 +1003,70 @@ func TestCancelledEventCannotBeUpdated(t *testing.T) {
 	}
 	if repo.updateCalls != 0 {
 		t.Errorf("repository updates = %d, want 0", repo.updateCalls)
+	}
+}
+
+func TestFormatUnofficialSchedule(t *testing.T) {
+	minusFive := time.FixedZone("UTC-5", -5*3600)
+
+	tests := []struct {
+		name  string
+		start time.Time
+		end   time.Time
+		want  string
+	}{
+		{
+			name:  "same day in winter CET",
+			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
+			end:   time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC),
+			want:  "De 18:00 a 20:30",
+		},
+		{
+			name:  "same day in summer CEST",
+			start: time.Date(2027, 7, 15, 16, 0, 0, 0, time.UTC),
+			end:   time.Date(2027, 7, 15, 18, 45, 0, 0, time.UTC),
+			want:  "De 18:00 a 20:45",
+		},
+		{
+			name:  "multi-day event",
+			start: time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC),
+			end:   time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC),
+			want:  "Des del dia 10/06/2027 a les 18:00 fins el 12/06/2027 a les 22:00",
+		},
+		{
+			name:  "same UTC day but crosses midnight in Madrid CET",
+			start: time.Date(2027, 1, 15, 22, 30, 0, 0, time.UTC),
+			end:   time.Date(2027, 1, 15, 23, 30, 0, 0, time.UTC),
+			want:  "Des del dia 15/01/2027 a les 23:30 fins el 16/01/2027 a les 00:30",
+		},
+		{
+			name:  "different UTC days but same local day in Madrid CEST",
+			start: time.Date(2027, 7, 15, 22, 30, 0, 0, time.UTC),
+			end:   time.Date(2027, 7, 16, 0, 30, 0, 0, time.UTC),
+			want:  "De 00:30 a 02:30",
+		},
+		{
+			name:  "no end date",
+			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
+			want:  "A les 18:00",
+		},
+		{
+			name:  "non-UTC input timezone converted to Europe/Madrid",
+			start: time.Date(2027, 1, 15, 12, 0, 0, 0, minusFive),
+			end:   time.Date(2027, 1, 15, 14, 30, 0, 0, minusFive),
+			want:  "De 18:00 a 20:30",
+		},
+		{
+			name: "zero start date returns empty string",
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatUnofficialSchedule(tt.start, tt.end); got != tt.want {
+				t.Errorf("formatUnofficialSchedule(%v, %v) = %q, want %q", tt.start, tt.end, got, tt.want)
+			}
+		})
 	}
 }

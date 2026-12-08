@@ -164,7 +164,7 @@ func mapEvent(val map[string]any) event_model.Event {
 	e.ActivityURL, _ = val["urlactivitat"].(string)
 
 	if tmp, ok := val["data_inici"].(string); ok && tmp != "" {
-		startDate, err := time.Parse(gencatDateLayout, tmp)
+		startDate, err := parseGencatTime(tmp)
 		if err != nil {
 			log.Printf("parse start date %q: %v", tmp, err)
 		}
@@ -172,7 +172,7 @@ func mapEvent(val map[string]any) event_model.Event {
 	}
 
 	if tmp, ok := val["data_fi"].(string); ok && tmp != "" {
-		endDate, err := time.Parse(gencatDateLayout, tmp)
+		endDate, err := parseGencatTime(tmp)
 		if err != nil {
 			log.Printf("parse end date %q: %v", tmp, err)
 		}
@@ -180,4 +180,13 @@ func mapEvent(val map[string]any) event_model.Event {
 	}
 
 	return e
+}
+
+func parseGencatTime(s string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, gencatDateLayout, "2006-01-02T15:04:05", time.DateOnly} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("unsupported gencat timestamp %q", s)
 }

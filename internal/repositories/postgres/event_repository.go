@@ -113,8 +113,8 @@ func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, offi
 		Address:      toText(e.Address),
 		Phone:        toText(e.Phone),
 		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toDate(e.StartDate),
-		Enddate:      toDate(e.EndDate),
+		Startdate:    toNullableTimestamptz(e.StartDate),
+		Enddate:      toNullableTimestamptz(e.EndDate),
 	})
 	if err != nil {
 		return sqlc.Event{}, fmt.Errorf("create event: %w", err)
@@ -216,8 +216,8 @@ func updateEvent(ctx context.Context, q *sqlc.Queries, id int, e event_model.Eve
 		Address:      toText(e.Address),
 		Phone:        toText(e.Phone),
 		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toDate(e.StartDate),
-		Enddate:      toDate(e.EndDate),
+		Startdate:    toNullableTimestamptz(e.StartDate),
+		Enddate:      toNullableTimestamptz(e.EndDate),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.Event{}, fmt.Errorf("update event %d: %w", id, event_repository.ErrEventNotFound)
@@ -255,8 +255,8 @@ func (r *EventRepository) CreateOrReplace(e event_model.Event) (event_model.Even
 		Address:      toText(e.Address),
 		Phone:        toText(e.Phone),
 		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toDate(e.StartDate),
-		Enddate:      toDate(e.EndDate),
+		Startdate:    toNullableTimestamptz(e.StartDate),
+		Enddate:      toNullableTimestamptz(e.EndDate),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r.Create(e, true, nil)
@@ -284,8 +284,8 @@ func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) err
 		AstronomicalID: id,
 		Title:          e.Title,
 		Description:    toText(e.Description),
-		StartDate:      toDate(e.StartDate),
-		EndDate:        toDate(e.EndDate),
+		StartDate:      toNullableTimestamptz(e.StartDate),
+		EndDate:        toNullableTimestamptz(e.EndDate),
 		Schedule:       toText(e.Schedule),
 		Place:          toText(e.Place),
 		Latitude:       toPGXFloat(e.Latitude),
@@ -530,7 +530,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if startBeforeTmp == "" {
 		startBefore = time.Time{}
 	} else {
-		startBefore, err = time.Parse("2006-01-02T15:04:05.000", startBeforeTmp)
+		startBefore, err = parseListFilterTime(startBeforeTmp, true)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: startBefore: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -539,7 +539,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if startAfterTmp == "" {
 		startAfter = time.Time{}
 	} else {
-		startAfter, err = time.Parse("2006-01-02T15:04:05.000", startAfterTmp)
+		startAfter, err = parseListFilterTime(startAfterTmp, false)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: startAfter: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -548,7 +548,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if endBeforeTmp == "" {
 		endBefore = time.Time{}
 	} else {
-		endBefore, err = time.Parse("2006-01-02T15:04:05.000", endBeforeTmp)
+		endBefore, err = parseListFilterTime(endBeforeTmp, true)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: endBefore: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -557,7 +557,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if endAfterTmp == "" {
 		endAfter = time.Time{}
 	} else {
-		endAfter, err = time.Parse("2006-01-02T15:04:05.000", endAfterTmp)
+		endAfter, err = parseListFilterTime(endAfterTmp, false)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: endAfter: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -612,10 +612,10 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 		Offset:      int32(pageNum * pageSize),
 		Category:    int32(filterCategory),
 		Region:      filterRegion,
-		Startbefore: toDate(startBefore),
-		Startafter:  toDate(startAfter),
-		Endbefore:   toDate(endBefore),
-		Endafter:    toDate(endAfter),
+		Startbefore: toNullableTimestamptz(startBefore),
+		Startafter:  toNullableTimestamptz(startAfter),
+		Endbefore:   toNullableTimestamptz(endBefore),
+		Endafter:    toNullableTimestamptz(endAfter),
 		Permanent:   filterPermanent,
 		Official:    filterOfficial,
 		Free:        filterFree,
@@ -1036,8 +1036,8 @@ func toModel(row sqlc.Event, code int64) event_model.Event {
 		Address:      row.Address.String,
 		Phone:        row.Phone.String,
 		ActivityURL:  row.Activityurl.String,
-		StartDate:    row.Startdate.Time,
-		EndDate:      row.Enddate.Time,
+		StartDate:    fromTimestamptz(row.Startdate),
+		EndDate:      fromTimestamptz(row.Enddate),
 		Rating:       rating,
 	}
 }
@@ -1084,8 +1084,8 @@ func toModelExtended(row sqlc.GetEventRow, cats []string) event_model.Event {
 		Address:      row.Address.String,
 		Phone:        row.Phone.String,
 		ActivityURL:  row.Activityurl.String,
-		StartDate:    row.Startdate.Time,
-		EndDate:      row.Enddate.Time,
+		StartDate:    fromTimestamptz(row.Startdate),
+		EndDate:      fromTimestamptz(row.Enddate),
 		Creator:      row.Creator,
 		DateCreated:  row.Datecreated.Time,
 		Categories:   cats,
@@ -1102,6 +1102,41 @@ func toText(s string) pgtype.Text {
 // toDate stores the zero time as NULL.
 func toDate(t time.Time) pgtype.Date {
 	return pgtype.Date{Time: t, Valid: !t.IsZero()}
+}
+
+// toNullableTimestamptz stores the zero time as NULL and normalizes non-zero timestamps to UTC.
+func toNullableTimestamptz(t time.Time) pgtype.Timestamptz {
+	if t.IsZero() {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: t.UTC(), Valid: true}
+}
+
+// fromTimestamptz converts a nullable database timestamp into a UTC time.Time (or zero time when NULL).
+func fromTimestamptz(ts pgtype.Timestamptz) time.Time {
+	if !ts.Valid {
+		return time.Time{}
+	}
+	return ts.Time.UTC()
+}
+
+// parseListFilterTime accepts both RFC3339 timestamps and the legacy zone-less millisecond layout.
+// When inclusiveEndOfDay is true and the caller sent a legacy zone-less midnight value
+// (e.g. "2027-01-15T00:00:00.000"), the bound extends to 23:59:59.999999Z so timed events
+// on that day remain included.
+func parseListFilterTime(s string, inclusiveEndOfDay bool) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC(), nil
+	}
+	t, err := time.Parse("2006-01-02T15:04:05.000", s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	u := t.UTC()
+	if inclusiveEndOfDay && u.Hour() == 0 && u.Minute() == 0 && u.Second() == 0 && u.Nanosecond() == 0 {
+		return u.Add(24*time.Hour - time.Microsecond), nil
+	}
+	return u, nil
 }
 
 func toPGXFloat(f float32) pgtype.Float4 {

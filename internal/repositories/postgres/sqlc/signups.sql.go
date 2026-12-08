@@ -159,8 +159,8 @@ type ListPendingGoogleExportRow struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Relatedurls  pgtype.Text
 	Urlnames     pgtype.Text
 }
@@ -227,7 +227,7 @@ WHERE EXISTS (
     WHERE s.Event = e.id AND s.UserID = $1::uuid AND s.attendance=true
 )
 AND ($2::timestamptz IS NULL OR e.EndDate >= $2)
-AND ($3::timestamptz IS NULL OR e.StartDate <= $3)
+AND ($3::timestamptz IS NULL OR e.StartDate < ($3::timestamptz + INTERVAL '1 day'))
 ORDER BY e.StartDate ASC, e.id ASC
 `
 
@@ -261,8 +261,8 @@ type ListUserAttendedEventsRow struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Relatedurls  pgtype.Text
 	Urlnames     pgtype.Text
 	Rating       pgtype.Float4
@@ -339,7 +339,7 @@ WHERE EXISTS (
     WHERE s.Event = e.id AND s.UserID = $1::uuid
 )
 AND ($2::timestamptz IS NULL OR e.EndDate >= $2)
-AND ($3::timestamptz IS NULL OR e.StartDate <= $3)
+AND ($3::timestamptz IS NULL OR e.StartDate < ($3::timestamptz + INTERVAL '1 day'))
 ORDER BY e.StartDate ASC, e.id ASC
 `
 
@@ -373,8 +373,8 @@ type ListUserSignedUpEventsRow struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Relatedurls  pgtype.Text
 	Urlnames     pgtype.Text
 	Rating       pgtype.Float4

@@ -38,10 +38,10 @@ SELECT evlst.*, c.name as category FROM (
     WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate)
     and (@category::int = 0 or exists (select 1 from eventcategories ec where ec.event=e.id and ec.category = @category::int))   -- category filter
     and (@region::text = '' or e.region = @region::text)    -- region filter
-    and (@startbefore::date is null or e.startdate <= @startbefore::date)   -- start-before filter
-    and (@startafter::date is null or e.startdate >= @startafter::date)   -- start-after filter
-    and (@endbefore::date is null or e.enddate <= @endbefore::date)   -- end-before filter
-    and ((@endafter::date is null and (e.enddate is null or e.enddate > now())) or e.enddate >= @endafter::date)   -- end-after filter
+    and (@startbefore::timestamptz is null or e.startdate <= @startbefore::timestamptz)   -- start-before filter
+    and (@startafter::timestamptz is null or e.startdate >= @startafter::timestamptz)   -- start-after filter
+    and (@endbefore::timestamptz is null or e.enddate <= @endbefore::timestamptz)   -- end-before filter
+    and ((@endafter::timestamptz is null and (e.enddate is null or e.enddate > now())) or e.enddate >= @endafter::timestamptz)   -- end-after filter
     and (sqlc.narg('permanent')::boolean is null or e.permanent = sqlc.narg('permanent')::boolean)  -- permanent filter
     and (sqlc.narg('free')::boolean is null or e.free = sqlc.narg('free')::boolean) -- free filter
     and (sqlc.narg('official')::boolean is null or sqlc.narg('official')::boolean = true and oe.id is not null or sqlc.narg('official')::boolean = false and oe.id is null)   -- official filter

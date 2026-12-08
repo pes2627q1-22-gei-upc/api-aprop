@@ -16,8 +16,8 @@ CREATE TABLE "public"."events" (
   "email"       character varying,
   "phone"       character varying,
   "activityurl" character varying,
-  "startdate"   date,
-  "enddate"     date,
+  "startdate"   timestamp with time zone,
+  "enddate"     timestamp with time zone,
   CONSTRAINT "events_check" CHECK ((enddate >= startdate)),
   CONSTRAINT "events_pkey" PRIMARY KEY (id)
 );

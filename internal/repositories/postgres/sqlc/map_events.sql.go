@@ -82,8 +82,8 @@ type ListMapEventsRow struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Rating       pgtype.Float4
 	Category     pgtype.Text
 	IsOfficial   bool
