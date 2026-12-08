@@ -24,6 +24,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		response.WriteError(w, http.StatusBadRequest, "description is required")
 	case errors.Is(err, event_service.ErrInvalidEventCategory):
 		response.WriteError(w, http.StatusBadRequest, "at least one category is required")
+	case errors.Is(err, event_service.ErrTooManyCategories),
+		errors.Is(err, event_service.ErrEventFieldTooLong),
+		errors.Is(err, event_service.ErrInvalidActivityURL):
+		response.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, event_service.ErrInvalidEventDates):
 		response.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, event_service.ErrInvalidCoordinates):
