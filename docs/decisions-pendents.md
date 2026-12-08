@@ -739,6 +739,22 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + webapp (Tasques web de #335 i #43) + PO
 - **Resolució:**
 
+### DP-058 · Alertes automàtiques de contingut il·lícit en text i imatge (#328, #330)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/content-moderation-328-330` (Taiga #328 i #330, US #306 i #307)
+- **Context:** migració `000037_content_moderation`, `text_moderation_service`, `moderation_service/image_moderation.go`, `EventService.WithTextModerator`, `admin_handler/events.go`, `queries/moderation.sql`.
+- **Dubte / supòsits:**
+  1. **Text — filtre lèxic propi**, sense servei extern (cap clau ni cost, determinista i provable): llista de termes en català, castellà i anglès per categories amb pes (contingut sexual 0,9; violència o odi 0,9; drogues 0,8; armes 0,8; insults 0,6; estafa o spam 0,55). Normalitza minúscules, accents, `l·l`, *leetspeak* entre lletres (`p0rn0`) i lletres repetides (`merdaaa`). Puntuació = pes de la pitjor categoria + 0,05 per cada altre terme (màx. 1); avís a partir de **0,5**. Les paraules ambigües («coca», «porros», «crack», «matar», «speed») s'han deixat fora a consciència per evitar falsos positius. És darrere la interfície `Checker`: es pot canviar per un classificador (p. ex. un model de Groq) sense tocar la resta.
+  2. **Quan es comprova el text:** en crear i en editar un `NoOficial` (de manera síncrona, amb un límit de 5 s), i a l'arrencada per als esdeveniments que encara no s'havien comprovat (*backfill*). Un error de la comprovació **mai no fa fallar** la petició: només es registra al log. `TEXT_MODERATION=off` la desactiva. Si una edició canvia el títol o la descripció, la mateixa transacció d'`EventRepository.Update` posa `TextCheckedAt = NULL` (revisió de la PR #96), de manera que si la comprovació posterior falla o està desactivada el *backfill* de la propera arrencada el torna a revisar; l'alerta anterior es manté fins llavors. Els termes del lèxic es normalitzen com el text (els números es conserven com a paraules per a «ak 47» i una paraula d'una sola lletra repetida en conserva tres, «xxx»), i un test comprova que cada terme coincideix amb si mateix.
+  3. **Una alerta no bloqueja res:** l'esdeveniment es publica igual; l'alerta només el posa a la llista prioritària (`GET /admin/events/unofficial?flagged=true`, ordenada pel risc més alt de text o imatge). El moderador decideix amb `approve`/`withdraw` (DP-057). L'alerta no crea cap denúncia: la denúncia d'ofici només es crea en retirar.
+  4. **Imatge — nsfwjs al navegador de la webapp** (com diu la tasca): el backend no descarrega ni analitza imatges. La webapp envia les prediccions a `POST /admin/events/{id}/image-scan` (`{"image": "<URL analitzada>", "predictions": [{"class-name": "Porn", "probability": 0.93}, ...]}`) i el backend en calcula l'alerta: la classe de risc (`Porn`, `Hentai`, `Sexy`) amb més probabilitat, avís a partir de **0,6**. Només es desa si `image` encara és la imatge de l'esdeveniment (si no, `409`); una imatge nova esborra l'anàlisi perquè es torni a fer (`image-scanned=false`).
+  5. **CORS de les imatges:** nsfwjs ha de llegir els píxels, i per això la imatge ha d'arribar amb CORS. Les imatges pujades amb `POST /events/{id}/image` són al bucket públic de Supabase Storage, que ja respon amb `Access-Control-Allow-Origin: *`. **No s'ha fet cap proxy d'imatges al backend**, per no obrir un SSRF. Si una imatge externa no es pot llegir, la webapp no la pot analitzar i l'esdeveniment queda amb `image-scanned=false`.
+  6. **R14 també aquí:** un moderador no pot desar l'anàlisi d'un esdeveniment propi (`403`), perquè no pugui treure's una alerta.
+- **Opcions:** text amb un LLM (Groq) en lloc del filtre lèxic (més context, però cost, latència i no determinista); anàlisi d'imatge al backend (requereix TensorFlow o un servei extern).
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-058)` a la migració 000037, a `text_moderation.go` i a `image_moderation.go`).
+- **Qui decideix:** backend + webapp (Tasques web de #306 i #307) + moderadors per als llindars i el lèxic
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

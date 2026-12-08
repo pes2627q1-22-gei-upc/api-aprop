@@ -29,6 +29,33 @@ type fakeRepository struct {
 	gotReason   string
 	gotFilter   moderation_model.EventFilter
 	withdrawRes moderation_repository.WithdrawResult
+	scanErr     error
+	gotImage    string
+	gotScan     moderation_model.ImageModeration
+	scanned     int
+}
+
+func (f *fakeRepository) SetTextModeration(context.Context, int, moderation_model.TextModeration) error {
+	return nil
+}
+
+func (f *fakeRepository) ListUncheckedTexts(context.Context, int) ([]moderation_model.EventText, error) {
+	return nil, nil
+}
+
+func (f *fakeRepository) SetImageModeration(_ context.Context, _ int, _ pgtype.UUID, image string, result moderation_model.ImageModeration, check moderation_repository.CheckFunc) error {
+	if f.lockErr != nil {
+		return f.lockErr
+	}
+	if err := check(f.target); err != nil {
+		return err
+	}
+	if f.scanErr != nil {
+		return f.scanErr
+	}
+	f.scanned++
+	f.gotImage, f.gotScan = image, result
+	return nil
 }
 
 func (f *fakeRepository) ListUnofficialEvents(_ context.Context, filter moderation_model.EventFilter) ([]moderation_model.UnofficialEvent, int64, int64, error) {

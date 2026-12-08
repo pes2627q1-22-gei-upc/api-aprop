@@ -28,6 +28,16 @@ type EventService struct {
 	preferenceRepository preference_repository.Repository
 	s3Client             s3_client.EventImageUploader
 	userRepository       user_repository.Repository
+	textModerator        TextModerator
+}
+
+// textModerationTimeout bounds the automatic check of the text of an event, so it never delays the response much.
+const textModerationTimeout = 5 * time.Second
+
+// TextModerator checks the title and the description of the unofficial events for illicit content and stores the
+// alert for the moderators (US #306).
+type TextModerator interface {
+	Moderate(ctx context.Context, id int, title, description string) error
 }
 
 func NewEventService(eventRepository event_repository.Repository, preferenceRepository preference_repository.Repository, gencatClient gencat_client.Client, s3Client s3_client.EventImageUploader, talaiaClient talaia_client.Client) *EventService {
@@ -44,6 +54,30 @@ func NewEventService(eventRepository event_repository.Repository, preferenceRepo
 func (s *EventService) WithUserRepository(r user_repository.Repository) *EventService {
 	s.userRepository = r
 	return s
+}
+
+// WithTextModerator checks the text of the unofficial events when they are created or edited (US #306).
+func (s *EventService) WithTextModerator(m TextModerator) *EventService {
+	s.textModerator = m
+	return s
+}
+
+// moderateText checks the text of an unofficial event that was just stored. The check only alerts the moderators: a
+// failure is logged and never fails the request.
+func (s *EventService) moderateText(ctx context.Context, e event_model.Event) {
+	if s.textModerator == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("text moderation of event %d panicked: %v", e.ID, r)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), textModerationTimeout)
+	defer cancel()
+	if err := s.textModerator.Moderate(ctx, e.ID, e.Title, e.Description); err != nil {
+		log.Printf("text moderation of event %d: %v", e.ID, err)
+	}
 }
 
 // getEvent loads an event without the creator decoration; internal checks use it.
@@ -217,6 +251,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	if err != nil {
 		return ret, err
 	}
+	s.moderateText(ctx, ret)
 	return ret, nil
 }
 
@@ -268,6 +303,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 	if err != nil {
 		return event_model.Event{}, err
 	}
+	s.moderateText(ctx, updated)
 	return updated, nil
 }
 

@@ -70,16 +70,25 @@ WHERE ($1::varchar IS NULL OR ue.ReviewStatus = $1::varchar)
        OR e.Title ILIKE '%' || $2::varchar || '%' ESCAPE '\'
        OR c.Username ILIKE '%' || $2::varchar || '%' ESCAPE '\'
        OR c.Email ILIKE '%' || $2::varchar || '%' ESCAPE '\')
+  AND (NOT $3::boolean OR ue.TextWarning OR ue.ImageWarning)
+  AND ($4::boolean IS NULL OR ue.ImageScanned = $4::boolean)
 `
 
 type CountUnofficialEventsForReviewParams struct {
 	ReviewStatus pgtype.Text
 	Pattern      pgtype.Text
+	OnlyFlagged  bool
+	ImageScanned pgtype.Bool
 }
 
 // Number of events that ListUnofficialEventsForReview finds with the same filters, without pagination.
 func (q *Queries) CountUnofficialEventsForReview(ctx context.Context, arg CountUnofficialEventsForReviewParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUnofficialEventsForReview, arg.ReviewStatus, arg.Pattern)
+	row := q.db.QueryRow(ctx, countUnofficialEventsForReview,
+		arg.ReviewStatus,
+		arg.Pattern,
+		arg.OnlyFlagged,
+		arg.ImageScanned,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -157,6 +166,42 @@ func (q *Queries) CreateWithdrawalNotifications(ctx context.Context, eventID int
 	return result.RowsAffected(), nil
 }
 
+const listUncheckedTexts = `-- name: ListUncheckedTexts :many
+SELECT ue.ID, e.Title, COALESCE(e.Description, '')::text AS description
+FROM UnofficialEvents ue
+JOIN Events e ON e.ID = ue.ID
+WHERE ue.TextCheckedAt IS NULL
+ORDER BY ue.ID
+LIMIT $1::int
+`
+
+type ListUncheckedTextsRow struct {
+	ID          int32
+	Title       string
+	Description string
+}
+
+// Unofficial events whose text was never checked (created before the automatic check existed).
+func (q *Queries) ListUncheckedTexts(ctx context.Context, maxEvents int32) ([]ListUncheckedTextsRow, error) {
+	rows, err := q.db.Query(ctx, listUncheckedTexts, maxEvents)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUncheckedTextsRow
+	for rows.Next() {
+		var i ListUncheckedTextsRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnofficialEventsForReview = `-- name: ListUnofficialEventsForReview :many
 
 SELECT e.ID, e.Title, COALESCE(e.Description, '')::text AS description, COALESCE(e.Images, '')::text AS images,
@@ -166,7 +211,9 @@ SELECT e.ID, e.Title, COALESCE(e.Description, '')::text AS description, COALESCE
        ue.ReviewedBy, rv.Username AS reviewer_username, rv.Name AS reviewer_name, rv.ProfilePicture AS reviewer_picture,
        ue.Creator, c.Username AS creator_username, c.Name AS creator_name, c.ProfilePicture AS creator_picture,
        c.Email AS creator_email, cs.Name AS creator_account_state,
-       (SELECT COUNT(*) FROM Reports r WHERE r.ReportedEvent = ue.ID AND r.State = 'Pending')::integer AS pending_reports
+       (SELECT COUNT(*) FROM Reports r WHERE r.ReportedEvent = ue.ID AND r.State = 'Pending')::integer AS pending_reports,
+       ue.TextWarning, ue.TextWarningReason, ue.TextRiskScore, ue.TextCheckedAt,
+       ue.ImageScanned, ue.ImageWarning, ue.ImageWarningLabel, ue.ImageRiskScore, ue.ImageScannedAt
 FROM UnofficialEvents ue
 JOIN Events e ON e.ID = ue.ID
 JOIN Users c ON c.ID = ue.Creator
@@ -178,15 +225,21 @@ WHERE ($1::integer IS NULL OR ue.ID = $1::integer)
        OR e.Title ILIKE '%' || $3::varchar || '%' ESCAPE '\'
        OR c.Username ILIKE '%' || $3::varchar || '%' ESCAPE '\'
        OR c.Email ILIKE '%' || $3::varchar || '%' ESCAPE '\')
-ORDER BY CASE WHEN ue.ReviewStatus = 'Pending' THEN ue.DateCreated END ASC,
+  AND (NOT $4::boolean OR ue.TextWarning OR ue.ImageWarning)
+  AND ($5::boolean IS NULL OR ue.ImageScanned = $5::boolean)
+ORDER BY CASE WHEN $4::boolean
+              THEN GREATEST(COALESCE(ue.TextRiskScore, 0), COALESCE(ue.ImageRiskScore, 0)) END DESC,
+         CASE WHEN ue.ReviewStatus = 'Pending' THEN ue.DateCreated END ASC,
          ue.DateCreated DESC, ue.ID DESC
-LIMIT $5::int OFFSET $4::int
+LIMIT $7::int OFFSET $6::int
 `
 
 type ListUnofficialEventsForReviewParams struct {
 	ID           pgtype.Int4
 	ReviewStatus pgtype.Text
 	Pattern      pgtype.Text
+	OnlyFlagged  bool
+	ImageScanned pgtype.Bool
 	PageOffset   int32
 	PageSize     int32
 }
@@ -216,17 +269,29 @@ type ListUnofficialEventsForReviewRow struct {
 	CreatorEmail        pgtype.Text
 	CreatorAccountState string
 	PendingReports      int32
+	Textwarning         bool
+	Textwarningreason   pgtype.Text
+	Textriskscore       pgtype.Float4
+	Textcheckedat       pgtype.Timestamp
+	Imagescanned        bool
+	Imagewarning        bool
+	Imagewarninglabel   pgtype.Text
+	Imageriskscore      pgtype.Float4
+	Imagescannedat      pgtype.Timestamp
 }
 
 // Moderation of the unofficial events from the admin webapp (US #335, #43).
-// Unofficial events with their creator and number of pending reports. Filters are optional: review_status, a pattern
-// (already escaped for LIKE) on the title or the creator username or email, and one event (id). The Pending backlog
-// goes oldest first; the other lists, newest first.
+// Unofficial events with their creator, number of pending reports and automatic alerts. Filters are optional:
+// review_status, a pattern (already escaped for LIKE) on the title or the creator username or email, one event (id),
+// only_flagged (text or image alert, highest risk first) and image_scanned. The Pending backlog goes oldest first; the
+// other lists, newest first.
 func (q *Queries) ListUnofficialEventsForReview(ctx context.Context, arg ListUnofficialEventsForReviewParams) ([]ListUnofficialEventsForReviewRow, error) {
 	rows, err := q.db.Query(ctx, listUnofficialEventsForReview,
 		arg.ID,
 		arg.ReviewStatus,
 		arg.Pattern,
+		arg.OnlyFlagged,
+		arg.ImageScanned,
 		arg.PageOffset,
 		arg.PageSize,
 	)
@@ -262,6 +327,15 @@ func (q *Queries) ListUnofficialEventsForReview(ctx context.Context, arg ListUno
 			&i.CreatorEmail,
 			&i.CreatorAccountState,
 			&i.PendingReports,
+			&i.Textwarning,
+			&i.Textwarningreason,
+			&i.Textriskscore,
+			&i.Textcheckedat,
+			&i.Imagescanned,
+			&i.Imagewarning,
+			&i.Imagewarninglabel,
+			&i.Imageriskscore,
+			&i.Imagescannedat,
 		); err != nil {
 			return nil, err
 		}
@@ -294,6 +368,46 @@ func (q *Queries) LockUnofficialEventForReview(ctx context.Context, id int32) (L
 	return i, err
 }
 
+const resetImageModeration = `-- name: ResetImageModeration :exec
+UPDATE UnofficialEvents ue
+SET ImageScanned = false, ImageWarning = false, ImageWarningLabel = NULL, ImageRiskScore = NULL,
+    ImageScannedAt = NULL, ImageScannedBy = NULL
+FROM Events e
+WHERE ue.ID = e.ID AND ue.ID = $1::integer AND e.Images IS DISTINCT FROM $2::varchar
+`
+
+type ResetImageModerationParams struct {
+	ID     int32
+	Images pgtype.Text
+}
+
+// A new image (different from the stored one) has to be scanned again.
+func (q *Queries) ResetImageModeration(ctx context.Context, arg ResetImageModerationParams) error {
+	_, err := q.db.Exec(ctx, resetImageModeration, arg.ID, arg.Images)
+	return err
+}
+
+const resetTextModeration = `-- name: ResetTextModeration :exec
+UPDATE UnofficialEvents ue
+SET TextCheckedAt = NULL
+FROM Events e
+WHERE ue.ID = e.ID AND ue.ID = $1::integer
+  AND (e.Title IS DISTINCT FROM $2::varchar OR e.Description IS DISTINCT FROM $3::varchar)
+`
+
+type ResetTextModerationParams struct {
+	ID          int32
+	Title       string
+	Description pgtype.Text
+}
+
+// A new title or description has to be checked again. The previous alert stays until the new check stores its result,
+// and the startup backfill (TextCheckedAt IS NULL) picks the event up if that check fails or is off.
+func (q *Queries) ResetTextModeration(ctx context.Context, arg ResetTextModerationParams) error {
+	_, err := q.db.Exec(ctx, resetTextModeration, arg.ID, arg.Title, arg.Description)
+	return err
+}
+
 const resetUnofficialEventReview = `-- name: ResetUnofficialEventReview :exec
 UPDATE UnofficialEvents ue
 SET ReviewStatus = 'Pending', ReviewedBy = NULL, ReviewedAt = NULL
@@ -323,6 +437,65 @@ func (q *Queries) ResetUnofficialEventReview(ctx context.Context, arg ResetUnoff
 		arg.Description,
 		arg.CheckImages,
 		arg.Images,
+	)
+	return err
+}
+
+const setImageModeration = `-- name: SetImageModeration :execrows
+UPDATE UnofficialEvents ue
+SET ImageScanned = true, ImageWarning = $1::boolean, ImageWarningLabel = $2::varchar,
+    ImageRiskScore = $3::real, ImageScannedAt = now(), ImageScannedBy = $4::uuid
+FROM Events e
+WHERE ue.ID = e.ID AND ue.ID = $5::integer AND e.Images = $6::varchar
+`
+
+type SetImageModerationParams struct {
+	Warning bool
+	Label   pgtype.Text
+	Score   pgtype.Float4
+	Admin   pgtype.UUID
+	ID      int32
+	Image   string
+}
+
+// Result of the nsfwjs analysis that the admin webapp runs on the image (US #307). It is only stored if the event still
+// has the analysed image (no row changes if the creator replaced it in the meantime).
+func (q *Queries) SetImageModeration(ctx context.Context, arg SetImageModerationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setImageModeration,
+		arg.Warning,
+		arg.Label,
+		arg.Score,
+		arg.Admin,
+		arg.ID,
+		arg.Image,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setTextModeration = `-- name: SetTextModeration :exec
+UPDATE UnofficialEvents
+SET TextWarning = $1::boolean, TextWarningReason = $2::varchar,
+    TextRiskScore = $3::real, TextCheckedAt = now()
+WHERE ID = $4::integer
+`
+
+type SetTextModerationParams struct {
+	Warning bool
+	Reason  pgtype.Text
+	Score   pgtype.Float4
+	ID      int32
+}
+
+// Result of the automatic check of the title and the description (US #306).
+func (q *Queries) SetTextModeration(ctx context.Context, arg SetTextModerationParams) error {
+	_, err := q.db.Exec(ctx, setTextModeration,
+		arg.Warning,
+		arg.Reason,
+		arg.Score,
+		arg.ID,
 	)
 	return err
 }

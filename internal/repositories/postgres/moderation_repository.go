@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -32,9 +33,15 @@ func (r *ModerationRepository) ListUnofficialEvents(ctx context.Context, filter 
 	if filter.Query != "" {
 		pattern = pgtype.Text{String: likeEscaper.Replace(filter.Query), Valid: true}
 	}
+	imageScanned := pgtype.Bool{}
+	if filter.ImageScanned != nil {
+		imageScanned = pgtype.Bool{Bool: *filter.ImageScanned, Valid: true}
+	}
 	rows, err := r.queries.ListUnofficialEventsForReview(ctx, sqlc.ListUnofficialEventsForReviewParams{
 		ReviewStatus: optionalText(filter.ReviewStatus),
 		Pattern:      pattern,
+		OnlyFlagged:  filter.OnlyFlagged,
+		ImageScanned: imageScanned,
 		PageSize:     int32(filter.PageSize),
 		PageOffset:   int32(filter.PageNum * filter.PageSize),
 	})
@@ -44,6 +51,8 @@ func (r *ModerationRepository) ListUnofficialEvents(ctx context.Context, filter 
 	total, err := r.queries.CountUnofficialEventsForReview(ctx, sqlc.CountUnofficialEventsForReviewParams{
 		ReviewStatus: optionalText(filter.ReviewStatus),
 		Pattern:      pattern,
+		OnlyFlagged:  filter.OnlyFlagged,
+		ImageScanned: imageScanned,
 	})
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("count unofficial events for review: %w", err)
@@ -178,14 +187,86 @@ func toModerationEvent(row sqlc.ListUnofficialEventsForReviewRow) moderation_mod
 			AccountState: row.CreatorAccountState,
 		},
 		PendingReports: int(row.PendingReports),
+		ContentAlerts: moderation_model.ContentAlerts{
+			TextWarning:       row.Textwarning,
+			TextWarningReason: row.Textwarningreason.String,
+			TextRiskScore:     optionalScore(row.Textriskscore),
+			TextCheckedAt:     optionalTime(row.Textcheckedat),
+			ImageScanned:      row.Imagescanned,
+			ImageWarning:      row.Imagewarning,
+			ImageWarningLabel: row.Imagewarninglabel.String,
+			ImageRiskScore:    optionalScore(row.Imageriskscore),
+			ImageScannedAt:    optionalTime(row.Imagescannedat),
+		},
 	}
 	if row.Enddate.Valid {
 		end := row.Enddate.Time
 		event.EndDate = &end
 	}
-	if row.Reviewedat.Valid {
-		reviewed := row.Reviewedat.Time
-		event.ReviewedAt = &reviewed
-	}
+	event.ReviewedAt = optionalTime(row.Reviewedat)
 	return event
+}
+
+func (r *ModerationRepository) SetTextModeration(ctx context.Context, id int, result moderation_model.TextModeration) error {
+	if err := r.queries.SetTextModeration(ctx, sqlc.SetTextModerationParams{
+		Warning: result.Warning,
+		Reason:  optionalText(result.Reason),
+		Score:   pgtype.Float4{Float32: result.Score, Valid: true},
+		ID:      int32(id),
+	}); err != nil {
+		return fmt.Errorf("set text moderation of event %d: %w", id, err)
+	}
+	return nil
+}
+
+func (r *ModerationRepository) ListUncheckedTexts(ctx context.Context, limit int) ([]moderation_model.EventText, error) {
+	rows, err := r.queries.ListUncheckedTexts(ctx, int32(limit))
+	if err != nil {
+		return nil, fmt.Errorf("list unchecked texts: %w", err)
+	}
+	texts := make([]moderation_model.EventText, len(rows))
+	for i, row := range rows {
+		texts[i] = moderation_model.EventText{ID: int(row.ID), Title: row.Title, Description: row.Description}
+	}
+	return texts, nil
+}
+
+func (r *ModerationRepository) SetImageModeration(ctx context.Context, id int, admin pgtype.UUID, image string, result moderation_model.ImageModeration, check moderation_repository.CheckFunc) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		if err := r.lockAndCheck(ctx, q, id, check); err != nil {
+			return err
+		}
+		changed, err := q.SetImageModeration(ctx, sqlc.SetImageModerationParams{
+			Warning: result.Warning,
+			Label:   optionalText(result.Label),
+			Score:   pgtype.Float4{Float32: result.Score, Valid: true},
+			Admin:   admin,
+			ID:      int32(id),
+			Image:   image,
+		})
+		if err != nil {
+			return fmt.Errorf("set image moderation of event %d: %w", id, err)
+		}
+		if changed == 0 {
+			return fmt.Errorf("event %d: %w", id, moderation_repository.ErrImageChanged)
+		}
+		return nil
+	})
+}
+
+func optionalScore(score pgtype.Float4) *float32 {
+	if !score.Valid {
+		return nil
+	}
+	value := score.Float32
+	return &value
+}
+
+func optionalTime(t pgtype.Timestamp) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	value := t.Time
+	return &value
 }

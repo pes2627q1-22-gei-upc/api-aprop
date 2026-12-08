@@ -45,6 +45,66 @@ type UnofficialEvent struct {
 	Creator      Creator                 `json:"creator"`
 	// PendingReports counts the pending DenúnciaEsdeveniment about the event
 	PendingReports int `json:"pending-reports"`
+	ContentAlerts
+}
+
+// ContentAlerts are the automatic alerts of illicit content of an event (US #306, #307). The scores go from 0 to 1 and
+// are null while the text or the image has not been checked.
+type ContentAlerts struct {
+	TextWarning       bool       `json:"text-warning"`
+	TextWarningReason string     `json:"text-warning-reason"`
+	TextRiskScore     *float32   `json:"text-risk-score"`
+	TextCheckedAt     *time.Time `json:"text-checked-at"`
+	// ImageScanned is false until the admin webapp analyses the current image with nsfwjs
+	ImageScanned      bool       `json:"image-scanned"`
+	ImageWarning      bool       `json:"image-warning"`
+	ImageWarningLabel string     `json:"image-warning-label"`
+	ImageRiskScore    *float32   `json:"image-risk-score"`
+	ImageScannedAt    *time.Time `json:"image-scanned-at"`
+}
+
+// TextModeration is the result of checking the title and the description of an event. Reason names the categories and
+// the fragments found, for the moderator.
+type TextModeration struct {
+	Warning bool
+	Reason  string
+	Score   float32
+}
+
+// EventText is the text of an unofficial event that has to be checked.
+type EventText struct {
+	ID          int
+	Title       string
+	Description string
+}
+
+// Classes of the nsfwjs image classifier. Porn, Hentai and Sexy are the risky ones.
+const (
+	ImageClassDrawing = "Drawing"
+	ImageClassHentai  = "Hentai"
+	ImageClassNeutral = "Neutral"
+	ImageClassPorn    = "Porn"
+	ImageClassSexy    = "Sexy"
+)
+
+// ImagePrediction is one class of the nsfwjs classification of an image, as the admin webapp sends it.
+type ImagePrediction struct {
+	ClassName   string  `json:"class-name"`
+	Probability float32 `json:"probability"`
+}
+
+// ImageScan is the nsfwjs classification of the image of an event. Image is the URL that was analysed: it must still be
+// the image of the event when the result is stored.
+type ImageScan struct {
+	Image       string            `json:"image"`
+	Predictions []ImagePrediction `json:"predictions"`
+}
+
+// ImageModeration is the alert computed from an ImageScan: the riskiest class and its probability.
+type ImageModeration struct {
+	Warning bool
+	Label   string
+	Score   float32
 }
 
 // UnofficialEventDetail is the moderation card of an event: the event and every report about it.
@@ -57,9 +117,13 @@ type UnofficialEventDetail struct {
 type EventFilter struct {
 	ReviewStatus string
 	// Query matches the title or the creator username or email
-	Query    string
-	PageNum  int
-	PageSize int
+	Query string
+	// OnlyFlagged keeps the events with a text or image alert, highest risk first (US #306, #307)
+	OnlyFlagged bool
+	// ImageScanned keeps the events whose image was (true) or was not (false) analysed yet
+	ImageScanned *bool
+	PageNum      int
+	PageSize     int
 }
 
 // EventPage is a page of GET /admin/events/unofficial. Total counts the events that match the filter and PendingCount

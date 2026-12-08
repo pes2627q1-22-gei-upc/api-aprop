@@ -59,6 +59,7 @@ import (
 	"api-aprop/internal/services/rating_service"
 	"api-aprop/internal/services/report_service"
 	"api-aprop/internal/services/signup_service"
+	"api-aprop/internal/services/text_moderation_service"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
 	"api-aprop/internal/services/xp_service"
@@ -102,6 +103,9 @@ const (
 	// Push notifications (Taiga #275): how often the outbox of Notifications is pushed through FCM
 	pushEnvDispatchInterval     = "PUSH_DISPATCH_INTERVAL" // optional, a Go duration, defaults to defaultPushDispatchInterval
 	defaultPushDispatchInterval = 30 * time.Second
+
+	// Automatic check of the text of the unofficial events (US #306): "lexical" (default) or "off"
+	textModerationEnv = "TEXT_MODERATION" // optional
 )
 
 func runDaily(task func()) {
@@ -325,6 +329,10 @@ func main() {
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
 	moderationService := moderation_service.NewModerationService(moderationRepository, reportService).WithAvatarSigner(s3Client)
+	textModerator := newTextModerator(moderationRepository)
+	if textModerator != nil {
+		eventService.WithTextModerator(textModerator)
+	}
 
 	// Handlers
 	eventHandler := event_handler.NewEventHandler(eventService, authService).WithTranslator(translationService)
@@ -353,6 +361,15 @@ func main() {
 		}
 		if err := eventService.LoadAstronomicalEvents(context.Background()); err != nil {
 			log.Printf("could not load astronomical events: %v", err)
+		}
+
+		if textModerator != nil {
+			checked, err := textModerator.Backfill(context.Background())
+			if err != nil {
+				log.Printf("could not check the text of the unofficial events (%d checked before the error): %v", checked, err)
+			} else {
+				log.Printf("checked the text of %d unofficial events", checked)
+			}
 		}
 
 		ids, err := notificationService.CreateRatingReminders()
@@ -418,6 +435,20 @@ func main() {
 	log.Printf("listening on %s", srv.Addr)
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("server error: %v", err)
+	}
+}
+
+// newTextModerator returns the automatic check of the text of the unofficial events, or nil when TEXT_MODERATION=off.
+func newTextModerator(store text_moderation_service.Store) *text_moderation_service.Moderator {
+	switch mode := os.Getenv(textModerationEnv); mode {
+	case "", "lexical":
+		return text_moderation_service.NewModerator(text_moderation_service.NewLexicalChecker(), store)
+	case "off":
+		log.Printf("%s=off: the text of the unofficial events is not checked", textModerationEnv)
+		return nil
+	default:
+		log.Fatalf("invalid %s %q: use lexical or off", textModerationEnv, mode)
+		return nil
 	}
 }
 

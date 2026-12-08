@@ -2693,6 +2693,8 @@ paths:
       description: |
         Esdeveniments `NoOficial` segons el seu estat de revisió. Per defecte només els pendents (`Pending`), del més
         antic al més recent; la resta de llistes, del més recent al més antic. `pending-count` és la mida de tot el backlog.
+        Amb `flagged=true` és la llista prioritària d'alertes de contingut il·lícit (US #306, #307): només els que tenen
+        alerta de text o d'imatge, del risc més alt al més baix.
       parameters:
         - name: status
           in: query
@@ -2707,6 +2709,17 @@ paths:
             type: string
             maxLength: 100
           description: Cerca al títol o al nom d'usuari o correu del creador
+        - name: flagged
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Només els esdeveniments amb `text-warning` o `image-warning`, ordenats pel risc més alt
+        - name: image-scanned
+          in: query
+          schema:
+            type: boolean
+          description: "`false`: els que la webapp encara ha d'analitzar amb nsfwjs; `true`: els ja analitzats"
         - name: pageNum
           in: query
           schema:
@@ -2871,6 +2884,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}/image-scan:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: scanUnofficialEventImage
+      summary: Desa l'anàlisi nsfwjs de la imatge d'un esdeveniment (US #307)
+      description: |
+        La webapp analitza la imatge amb nsfwjs al navegador i n'envia les prediccions. El backend en calcula l'alerta:
+        la classe de risc (`Porn`, `Hentai`, `Sexy`) amb més probabilitat, amb avís a partir de 0,6 (DP-058). Només es
+        desa si `image` encara és la imatge de l'esdeveniment; una imatge nova esborra l'anàlisi. R14: un moderador no
+        desa l'anàlisi d'un esdeveniment seu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageScan'
+      responses:
+        '200':
+          description: Anàlisi desada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o l'esdeveniment és seu (R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: La imatge analitzada ja no és la de l'esdeveniment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: the analysed image is not the current image of the event
         '422':
           $ref: '#/components/responses/NotModerable'
         '500':
@@ -3300,6 +3363,71 @@ components:
               type: string
         pending-reports:
           type: integer
+        text-warning:
+          type: boolean
+          description: El títol o la descripció contenen termes de contingut il·lícit (US #306)
+        text-warning-reason:
+          type: string
+          description: "Categories i fragments trobats, p. ex. `drogues: «cocain»`"
+        text-risk-score:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+          description: Null si el text encara no s'ha comprovat
+        text-checked-at:
+          type: string
+          format: date-time
+          nullable: true
+        image-scanned:
+          type: boolean
+          description: La webapp ja ha analitzat la imatge actual amb nsfwjs
+        image-warning:
+          type: boolean
+        image-warning-label:
+          type: string
+          description: Classe de risc més probable (o la més probable si no n'hi ha cap)
+          enum: ['', Drawing, Hentai, Neutral, Porn, Sexy]
+        image-risk-score:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        image-scanned-at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ImageScan:
+      type: object
+      required: [image, predictions]
+      properties:
+        image:
+          type: string
+          description: URL de la imatge analitzada (ha de ser la imatge actual de l'esdeveniment)
+        predictions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [class-name, probability]
+            properties:
+              class-name:
+                type: string
+                enum: [Drawing, Hentai, Neutral, Porn, Sexy]
+              probability:
+                type: number
+                minimum: 0
+                maximum: 1
+      example:
+        image: https://xyz.supabase.co/storage/v1/object/public/media/events/12.jpg
+        predictions:
+          - class-name: Porn
+            probability: 0.91
+          - class-name: Sexy
+            probability: 0.06
+          - class-name: Neutral
+            probability: 0.03
 
     ModerationEventPage:
       type: object

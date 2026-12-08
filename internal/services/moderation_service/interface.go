@@ -17,4 +17,6 @@ type Service interface {
 	ApproveEvent(ctx context.Context, admin admin_model.Admin, id int) (moderation_model.UnofficialEvent, error)
 	// WithdrawEvent withdraws an unofficial event with an ex officio report (R7, R14, R15) and notifies its users.
 	WithdrawEvent(ctx context.Context, admin admin_model.Admin, id int, reason string) (moderation_model.Withdrawal, error)
+	// ScanImage stores the nsfwjs analysis of the image of an unofficial event (US #307, R14).
+	ScanImage(ctx context.Context, admin admin_model.Admin, id int, scan moderation_model.ImageScan) (moderation_model.UnofficialEvent, error)
 }

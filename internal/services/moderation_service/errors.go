@@ -14,4 +14,8 @@ var (
 	ErrOwnEvent = errors.New("moderators cannot review their own events")
 	// ErrEventWithdrawn is returned when the event is already withdrawn.
 	ErrEventWithdrawn = errors.New("event is already withdrawn")
+	// ErrInvalidScan is returned when the nsfwjs analysis of an image is not valid.
+	ErrInvalidScan = errors.New("invalid image scan")
+	// ErrImageChanged is returned when the analysed image is not the current image of the event.
+	ErrImageChanged = errors.New("the analysed image is not the current image of the event")
 )

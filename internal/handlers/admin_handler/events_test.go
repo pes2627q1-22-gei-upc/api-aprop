@@ -20,6 +20,7 @@ type fakeModeration struct {
 	gotAdmin  admin_model.Admin
 	gotID     int
 	gotReason string
+	gotScan   moderation_model.ImageScan
 }
 
 func (f *fakeModeration) ListUnofficialEvents(_ context.Context, filter moderation_model.EventFilter) (moderation_model.EventPage, error) {
@@ -40,6 +41,11 @@ func (f *fakeModeration) ApproveEvent(_ context.Context, admin admin_model.Admin
 func (f *fakeModeration) WithdrawEvent(_ context.Context, admin admin_model.Admin, id int, reason string) (moderation_model.Withdrawal, error) {
 	f.gotAdmin, f.gotID, f.gotReason = admin, id, reason
 	return moderation_model.Withdrawal{}, f.err
+}
+
+func (f *fakeModeration) ScanImage(_ context.Context, admin admin_model.Admin, id int, scan moderation_model.ImageScan) (moderation_model.UnofficialEvent, error) {
+	f.gotAdmin, f.gotID, f.gotScan = admin, id, scan
+	return moderation_model.UnofficialEvent{ID: id}, f.err
 }
 
 func asModerator(method, path, body string) *http.Request {
@@ -70,6 +76,14 @@ func TestEventModerationStatusCodes(t *testing.T) {
 		{"withdraw R14 own event", http.MethodPost, "/admin/events/5/withdraw", `{"reason":"x"}`, moderation_service.ErrOwnEvent, http.StatusForbidden},
 		{"withdraw R7 official event", http.MethodPost, "/admin/events/5/withdraw", `{"reason":"x"}`, moderation_service.ErrNotUnofficial, http.StatusUnprocessableEntity},
 		{"withdraw twice", http.MethodPost, "/admin/events/5/withdraw", `{"reason":"x"}`, moderation_service.ErrEventWithdrawn, http.StatusConflict},
+		{"backlog invalid flagged", http.MethodGet, "/admin/events/unofficial?flagged=yes", "", nil, http.StatusBadRequest},
+		{"backlog invalid image-scanned", http.MethodGet, "/admin/events/unofficial?image-scanned=2", "", nil, http.StatusBadRequest},
+		{"image scan", http.MethodPost, "/admin/events/5/image-scan", scanBody, nil, http.StatusOK},
+		{"image scan invalid json", http.MethodPost, "/admin/events/5/image-scan", `{"predictions":`, nil, http.StatusBadRequest},
+		{"image scan invalid scan", http.MethodPost, "/admin/events/5/image-scan", `{}`, moderation_service.ErrInvalidScan, http.StatusBadRequest},
+		{"image scan R14 own event", http.MethodPost, "/admin/events/5/image-scan", scanBody, moderation_service.ErrOwnEvent, http.StatusForbidden},
+		{"image scan image changed", http.MethodPost, "/admin/events/5/image-scan", scanBody, moderation_service.ErrImageChanged, http.StatusConflict},
+		{"image scan official", http.MethodPost, "/admin/events/5/image-scan", scanBody, moderation_service.ErrNotUnofficial, http.StatusUnprocessableEntity},
 		{"internal error", http.MethodPost, "/admin/events/5/approve", "", errors.New("db down"), http.StatusInternalServerError},
 	}
 	for _, c := range cases {
@@ -102,6 +116,31 @@ func TestBacklogFilters(t *testing.T) {
 	serve(NewAdminHandler(svc), asModerator(http.MethodGet, "/admin/events/unofficial?q=festa&pageNum=1&pageSize=5", ""))
 	if svc.gotFilter.Query != "festa" || svc.gotFilter.PageNum != 1 || svc.gotFilter.PageSize != 5 {
 		t.Fatalf("filter = %+v", svc.gotFilter)
+	}
+}
+
+const scanBody = `{"image":"https://cdn/x.png","predictions":[{"class-name":"Porn","probability":0.9},{"class-name":"Neutral","probability":0.1}]}`
+
+func TestPriorityListFilters(t *testing.T) {
+	svc := &fakeModeration{}
+	rec := serve(NewAdminHandler(svc), asModerator(http.MethodGet, "/admin/events/unofficial?status=all&flagged=true&image-scanned=false", ""))
+	if rec.Code != http.StatusOK || !svc.gotFilter.OnlyFlagged || svc.gotFilter.ImageScanned == nil || *svc.gotFilter.ImageScanned {
+		t.Fatalf("status %d, filter %+v", rec.Code, svc.gotFilter)
+	}
+	svc = &fakeModeration{}
+	serve(NewAdminHandler(svc), asModerator(http.MethodGet, "/admin/events/unofficial", ""))
+	if svc.gotFilter.OnlyFlagged || svc.gotFilter.ImageScanned != nil {
+		t.Fatalf("default filter = %+v, want no alert filters", svc.gotFilter)
+	}
+}
+
+func TestScanImagePassesTheModeratorAndTheScan(t *testing.T) {
+	svc := &fakeModeration{}
+	rec := serve(NewAdminHandler(svc), asModerator(http.MethodPost, "/admin/events/7/image-scan", scanBody))
+	scan := svc.gotScan
+	if rec.Code != http.StatusOK || svc.gotAdmin.Username != "mod" || svc.gotID != 7 || scan.Image != "https://cdn/x.png" ||
+		len(scan.Predictions) != 2 || scan.Predictions[0].ClassName != "Porn" || scan.Predictions[0].Probability != 0.9 {
+		t.Fatalf("status %d, admin %+v, id %d, scan %+v", rec.Code, svc.gotAdmin, svc.gotID, scan)
 	}
 }
 
