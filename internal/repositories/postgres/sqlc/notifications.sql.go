@@ -137,9 +137,12 @@ candidates AS (
     join eventcategories ec on ec.event=e.id join userpreferences up on up.userid=u.id and up.category=ec.category -- Get categories and weights
     cross join lateral (select count(*) as total_signs from signup su where su.userid=u.id) ts   -- Get total signups
     cross join lateral (select count(*) as category_signs from signup su join eventcategories sec on su.event=sec.event where su.userid=u.id and sec.category=ec.category) cs   -- Get signups for that category
-    WHERE not exists(select notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+    left join unofficialevents ue on ue.id=e.id
+    WHERE (ue.id is null OR ue.State='Active')  -- Exclude cancelled/withdrawn events
+    AND not exists(select notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+    AND not exists(select userid, event, signupdate, attendance, exportedgoogle from signup su where su.userid=u.id and su.event=e.id) -- Only events the user is not signed up to
     GROUP BY u.id, e.id, nt.id, ts.total_signs
-    HAVING PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0)> ($1::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with high weight. Values both interest test and signups
+    HAVING PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) > ($1::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with high weight. Values both interest test and signups
 ),
 partitions AS (
     SELECT userid, notiftype, eventid, eventtitle, score, ROW_NUMBER() OVER (
@@ -323,7 +326,7 @@ func (q *Queries) ReadUserNotifications(ctx context.Context, userid pgtype.UUID)
 }
 
 const removeNotificationTypes = `-- name: RemoveNotificationTypes :exec
-DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio' and name!='Valoracio' and name!='Nivell' and name!='Administracio'
+DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio' and name!='Valoracio' and name!='Nivell' and name!='Administracio' and name!='SolicitudAmistat'
 `
 
 func (q *Queries) RemoveNotificationTypes(ctx context.Context) error {
@@ -339,7 +342,8 @@ INSERT INTO notificationtypes (name) values
     ('Valoracio'),
     ('Cancelacio'),
     ('Nivell'),
-    ('Administracio') on conflict do nothing
+    ('Administracio'),
+    ('SolicitudAmistat') on conflict do nothing
 `
 
 func (q *Queries) RestoreNotificationTypes(ctx context.Context) error {

@@ -318,11 +318,12 @@ func TestDispatchPendingProcessesEveryBatch(t *testing.T) {
 
 func TestBuildMessageTitlesAndBody(t *testing.T) {
 	cases := map[string]string{
-		"Social":      "Social",
-		"Recordatori": "Recordatori",
-		"Recomanacio": "Recomanació",
-		"Cancelacio":  "Esdeveniment cancel·lat",
-		"Nivell":      DefaultTitle,
+		"Social":           "Social",
+		"Recordatori":      "Recordatori",
+		"Recomanacio":      "Recomanació",
+		"Cancelacio":       "Esdeveniment cancel·lat",
+		"SolicitudAmistat": "Sol·licitud d'amistat",
+		"Nivell":           DefaultTitle,
 	}
 	for typ, want := range cases {
 		if got := buildMessage(push_model.PendingPush{ID: 1, Type: typ}).Title; got != want {
@@ -336,5 +337,40 @@ func TestBuildMessageTitlesAndBody(t *testing.T) {
 	}
 	if _, ok := msg.Data["event-id"]; ok {
 		t.Error("data has event-id without an event")
+	}
+}
+
+func TestDispatchPending_SolicitudAmistat(t *testing.T) {
+	repo := newFakeRepo()
+	repo.devices[userB] = []string{"fid:b1"}
+	repo.pending = []push_model.PendingPush{
+		{
+			ID:          42,
+			UserID:      userB,
+			Type:        "SolicitudAmistat",
+			Text:        "alice t'ha enviat una sol·licitud d'amistat.",
+			FriendID:    strPtr(userA),
+			PushEnabled: true,
+		},
+	}
+	sender := &fakeSender{}
+
+	delivered, err := NewPushService(repo, sender).DispatchPending(context.Background())
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if delivered != 1 {
+		t.Fatalf("delivered = %d, want 1", delivered)
+	}
+	if len(sender.sent) != 1 {
+		t.Fatalf("sent %d pushes, want 1", len(sender.sent))
+	}
+	wantMsg := firebase_client.PushMessage{
+		Title: "Sol·licitud d'amistat",
+		Body:  "alice t'ha enviat una sol·licitud d'amistat.",
+		Data:  map[string]string{"notification-id": "42", "type": "SolicitudAmistat", "friend-id": userA},
+	}
+	if !reflect.DeepEqual(sender.sent[0].msg, wantMsg) {
+		t.Errorf("message = %+v, want %+v", sender.sent[0].msg, wantMsg)
 	}
 }

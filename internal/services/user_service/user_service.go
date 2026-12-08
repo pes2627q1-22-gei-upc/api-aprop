@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -529,7 +530,38 @@ func (s *userService) SendFriendRequest(ctx context.Context, userid string, targ
 	if err != nil {
 		return user_model.FriendRequest{}, err
 	}
+
+	// If creating the notification fails, SendFriendRequest should still succeed.
+	// SolicitudAmistat does not have its own Settings toggle: it respects the receiver's Social preference.
+	if s.isSocialNotificationAllowed(ctx, targetuser.Settings) {
+		if nottype, err := s.notificationRepo.GetNotificationTypeByName(notification_model.FriendRequestTypeName); err == nil {
+			_, _ = s.notificationRepo.Create(notification_model.Notification{
+				UserID:      targetuuid,
+				Friend:      id,
+				Type:        nottype,
+				RequestDate: pgtype.Timestamp{Time: friendreq.DateSent, Valid: !friendreq.DateSent.IsZero()},
+				Text:        fmt.Sprintf("%s t'ha enviat una sol·licitud d'amistat.", user.Username),
+			})
+		}
+	}
+
 	return friendreq, nil
+}
+
+// isSocialNotificationAllowed reports whether the settings row allows Social notifications.
+func (s *userService) isSocialNotificationAllowed(ctx context.Context, settingsID int) bool {
+	if s.notificationRepo == nil {
+		return false
+	}
+	socialType, err := s.notificationRepo.GetNotificationTypeByName("Social")
+	if err != nil {
+		return false
+	}
+	settings, err := s.userRepo.GetSettings(ctx, settingsID)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(settings.AllowedNotifTypes, socialType)
 }
 
 func (s *userService) AcceptFriendRequest(ctx context.Context, userid string, targetid string, date time.Time) (user_model.FriendRequest, error) {
