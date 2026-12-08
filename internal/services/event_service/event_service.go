@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"api-aprop/internal/clients/gencat_client"
@@ -240,6 +241,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	e.IsOfficial = false
 	e.Creator = creatorUUID
 	e.DateCreated = now
+	e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate)
 
 	award := &xp_model.Award{Action: "event_created", Points: xp_model.PointsEventCreated}
 	ret, err := s.eventRepository.Create(e, false, award)
@@ -287,6 +289,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 	e.IsOfficial = false
 	e.Creator = stored.Creator
 	e.DateCreated = stored.DateCreated
+	e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate)
 	// The image is uploaded with POST /events/{id}/image, so a body without it keeps the current one
 	// TODO(DP-026): there is no way to remove the image of an event.
 	if e.Images == "" {
@@ -496,6 +499,50 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 // day returns the date of t without the time of day, the same date the database stores for it.
 func day(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+var (
+	madridLocOnce sync.Once
+	madridLoc     *time.Location
+)
+
+func madridLocation() *time.Location {
+	madridLocOnce.Do(func() {
+		loc, err := time.LoadLocation("Europe/Madrid")
+		if err != nil {
+			log.Printf("load Europe/Madrid timezone: %v", err)
+			madridLoc = time.UTC
+			return
+		}
+		madridLoc = loc
+	})
+	return madridLoc
+}
+
+// formatUnofficialSchedule builds the human-readable Catalan schedule string for an
+// unofficial event from its start and end timestamps, formatted in Europe/Madrid time.
+func formatUnofficialSchedule(start, end time.Time) string {
+	if start.IsZero() {
+		return ""
+	}
+	loc := madridLocation()
+	startLocal := start.In(loc)
+	if end.IsZero() {
+		return fmt.Sprintf("A les %s", startLocal.Format("15:04"))
+	}
+	endLocal := end.In(loc)
+	sy, sm, sd := startLocal.Date()
+	ey, em, ed := endLocal.Date()
+	if sy == ey && sm == em && sd == ed {
+		return fmt.Sprintf("De %s a %s", startLocal.Format("15:04"), endLocal.Format("15:04"))
+	}
+	return fmt.Sprintf(
+		"Des del dia %s a les %s fins el %s a les %s",
+		startLocal.Format("02/01/2006"),
+		startLocal.Format("15:04"),
+		endLocal.Format("02/01/2006"),
+		endLocal.Format("15:04"),
+	)
 }
 
 func validateBoundingBox(minLat, maxLat, minLng, maxLng float32) error {

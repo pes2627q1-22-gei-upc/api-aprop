@@ -4096,7 +4096,7 @@ components:
           type: string
         schedule:
           type: string
-          description: Horari en text lliure
+          description: Horari en text lliure. En els esdeveniments no oficials el servidor el genera automàticament a partir de `start-date` i `end-date` (en hora de `Europe/Madrid`) i sobreescriu qualsevol valor enviat pel client.
         tickets:
           type: string
           description: Informació sobre les entrades en text lliure
