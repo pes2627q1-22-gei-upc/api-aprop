@@ -23,7 +23,7 @@ SELECT
     $1::varchar, $2::varchar, $3::varchar,
     (SELECT ID FROM AccountStates WHERE Name = 'Active'), new_settings.ID
 FROM new_settings
-RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge
+RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge, isadmin, deactivatedby, deactivatedat, deactivationreason
 `
 
 type CreateUserParams struct {
@@ -53,12 +53,16 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.ID,
 		&i.Interesttestprompted,
 		&i.Activebadge,
+		&i.Isadmin,
+		&i.Deactivatedby,
+		&i.Deactivatedat,
+		&i.Deactivationreason,
 	)
 	return i, err
 }
 
 const getUserByFirebaseUID = `-- name: GetUserByFirebaseUID :one
-SELECT firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge FROM Users
+SELECT firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge, isadmin, deactivatedby, deactivatedat, deactivationreason FROM Users
 WHERE FirebaseUID = $1::varchar
 `
 
@@ -81,6 +85,10 @@ func (q *Queries) GetUserByFirebaseUID(ctx context.Context, firebaseUid string) 
 		&i.ID,
 		&i.Interesttestprompted,
 		&i.Activebadge,
+		&i.Isadmin,
+		&i.Deactivatedby,
+		&i.Deactivatedat,
+		&i.Deactivationreason,
 	)
 	return i, err
 }
@@ -88,7 +96,7 @@ func (q *Queries) GetUserByFirebaseUID(ctx context.Context, firebaseUid string) 
 const updateUserEmail = `-- name: UpdateUserEmail :one
 UPDATE Users SET Email = $1::varchar
 WHERE ID = $2::uuid
-RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge
+RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge, isadmin, deactivatedby, deactivatedat, deactivationreason
 `
 
 type UpdateUserEmailParams struct {
@@ -115,6 +123,10 @@ func (q *Queries) UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams
 		&i.ID,
 		&i.Interesttestprompted,
 		&i.Activebadge,
+		&i.Isadmin,
+		&i.Deactivatedby,
+		&i.Deactivatedat,
+		&i.Deactivationreason,
 	)
 	return i, err
 }

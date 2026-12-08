@@ -1,0 +1,11 @@
+DROP INDEX IF EXISTS unofficialevents_flagged_idx;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS ImageScannedBy;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS ImageScannedAt;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS ImageRiskScore;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS ImageWarningLabel;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS ImageWarning;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS ImageScanned;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS TextCheckedAt;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS TextRiskScore;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS TextWarningReason;
+ALTER TABLE UnofficialEvents DROP COLUMN IF EXISTS TextWarning;

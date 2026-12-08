@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"api-aprop/internal/clients/firebase_client"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/push_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/repositories/push_repository"
@@ -28,10 +29,11 @@ const (
 
 // titles is the title of the push of each notification type (NotificationTypes.Name).
 var titles = map[string]string{
-	"Social":      "Social",
-	"Recordatori": "Recordatori",
-	"Recomanacio": "Recomanació",
-	"Cancelacio":  "Esdeveniment cancel·lat",
+	"Social":                         "Social",
+	"Recordatori":                    "Recordatori",
+	"Recomanacio":                    "Recomanació",
+	"Cancelacio":                     "Esdeveniment cancel·lat",
+	notification_model.AdminTypeName: "Administració",
 }
 
 type PushService struct {

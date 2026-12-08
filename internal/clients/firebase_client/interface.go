@@ -15,6 +15,15 @@ type AccountDeleter interface {
 	DeleteUser(ctx context.Context, uid string) error
 }
 
+// AccountDisabler disables and enables Firebase Auth accounts, for the deactivation of users by the moderators (US #42).
+type AccountDisabler interface {
+	// DisableUser disables the account and revokes its refresh tokens, so the user is signed out of every device. An
+	// account that does not exist is not an error.
+	DisableUser(ctx context.Context, uid string) error
+	// EnableUser enables the account again. An account that does not exist is not an error.
+	EnableUser(ctx context.Context, uid string) error
+}
+
 // PasswordResetSender makes Firebase Auth send the password reset email of an account.
 type PasswordResetSender interface {
 	// SendPasswordResetEmail asks Firebase to send the reset link to email, written in locale (e.g. "ca").

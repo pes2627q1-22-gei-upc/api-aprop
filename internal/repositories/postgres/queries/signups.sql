@@ -34,6 +34,23 @@ SELECT
 FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
+    WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid
+)
+AND (sqlc.narg(from_date)::timestamptz IS NULL OR e.EndDate >= sqlc.narg(from_date))
+AND (sqlc.narg(to_date)::timestamptz IS NULL OR e.StartDate <= sqlc.narg(to_date))
+ORDER BY e.StartDate ASC, e.id ASC;
+
+-- name: ListUserAttendedEvents :many
+-- Events the user is signed up to that overlap the optional [from_date, to_date] range.
+-- EXISTS returns each event once even if SignUp contains duplicated rows.
+SELECT
+    e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
+    e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
+    e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
+    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state
+FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+WHERE EXISTS (
+    SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid AND s.attendance=true
 )
 AND (sqlc.narg(from_date)::timestamptz IS NULL OR e.EndDate >= sqlc.narg(from_date))
