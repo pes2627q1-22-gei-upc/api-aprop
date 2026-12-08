@@ -54,6 +54,34 @@ where n.id is null and exists(select * from allowednotifications where settings=
 and su.attendance and ((not exists(select * from eventratings er where er.event=e.id and er.userid=su.userid))
 or (exists(select * from unofficialevents ue where ue.id=e.id) and not exists(select * from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id;
 
+-- name: CreateRecommendationNotifications :many
+WITH nottype AS (SELECT id from notificationtypes where name='Recomanacio'),
+candidates AS (
+    SELECT u.id AS userid, nt.id AS notiftype, e.id AS eventid, e.title AS eventtitle, PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) as score
+    FROM nottype nt cross join users u join settings st on u.settings=st.id join allowednotifications an on an.settings=st.id and an.notificationtype=nt.id -- Only users with recommendations allowed
+    join events e on e.permanent or (e.enddate > now() and ((e.startdate > now() and e.startdate - st.notificationbefore < now()) or e.enddate - st.notificationbefore < now()))    -- Only active events, either permanent or ending/starting soon
+    join eventcategories ec on ec.event=e.id join userpreferences up on up.userid=u.id and up.category=ec.category -- Get categories and weights
+    cross join lateral (select count(*) as total_signs from signup su where su.userid=u.id) ts   -- Get total signups
+    cross join lateral (select count(*) as category_signs from signup su join eventcategories sec on su.event=sec.event where su.userid=u.id and sec.category=ec.category) cs   -- Get signups for that category
+    left join unofficialevents ue on ue.id=e.id
+    WHERE (ue.id is null OR ue.State='Active')  -- Exclude cancelled/withdrawn events
+    AND not exists(select * from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+    AND not exists(select * from signups su where su.userid=u.id and su.event=e.id) -- Only events the user is not signed up to
+    GROUP BY u.id, e.id, nt.id, ts.total_signs
+    HAVING PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) > (sqlc.arg(thresh)::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with high weight. Values both interest test and signups
+),
+partitions AS (
+    SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY userid
+        ORDER BY score DESC
+    ) as rownum from candidates
+)
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT userid, now(), notiftype, eventid, CONCAT(eventtitle, ' et pot interessar, fes-li una ullada!')
+FROM partitions
+WHERE rownum<=5
+RETURNING id;
+
 -- name: CreateFriendSignupNotifications :many
 WITH nottype AS (SELECT id from notificationtypes where name='Social')
 INSERT INTO notifications (userid, notificationdate, type, event, friend, text)

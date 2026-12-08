@@ -129,6 +129,7 @@ func (f *fakeNotificationRepository) GetNotificationTypeByName(name string) (int
 }
 func (f *fakeNotificationRepository) CreateReminders() ([]int32, error)       { return []int32{}, nil }
 func (f *fakeNotificationRepository) CreateRatingReminders() ([]int32, error) { return []int32{}, nil }
+func (f *fakeNotificationRepository) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
 func (f *fakeNotificationRepository) CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error) {
 	switch text {
 	case "apuntat a":

@@ -382,6 +382,12 @@ func main() {
 			log.Printf("could not load rating reminders: %v", err)
 		}
 		log.Printf("loaded %d rating reminders", len(ids))
+
+		ids, err = notificationService.CreateRecommendations()
+		if err != nil {
+			log.Printf("could not load recommendation notifications: %v", err)
+		}
+		log.Printf("loaded %d recommendation notifications", len(ids))
 	}
 
 	go load()

@@ -1,0 +1,1 @@
+CREATE or replace AGGREGATE product(real) ( SFUNC = float4mul, STYPE=real);
