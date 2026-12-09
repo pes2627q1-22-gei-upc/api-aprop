@@ -83,10 +83,10 @@ const (
 	dbEnvPoolSize  = "DB_POOL_SIZE" // optional, defaults to the pgxpool default
 	defaultSslMode = "disable"
 
-	// CORS environment variable: comma separated origins that can call the API from a browser
-	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS" // optional, defaults to defaultCORSOrigins
-	defaultCORSOrigins    = "*"                    // any origin
-	// Origins of the admin webapp (US #332), added to the allowed ones. Only needed when CORS_ALLOWED_ORIGINS is not *
+	// CORS environment variable: comma separated origins (frontend domains) that can call the API from a browser.
+	// Optional: without it no browser origin is allowed. The wildcard * is ignored.
+	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS"
+	// Origins of the admin webapp (US #332), added to the allowed ones
 	corsEnvAdminOrigins = "CORS_ADMIN_ORIGINS" // optional
 
 	// Mobilicat environment variables
@@ -265,11 +265,17 @@ func main() {
 
 	// CORS: it wraps the auth middleware (see router.NewRouter) because browsers send the preflight without the token.
 	// Requests without an Origin header (mobile app, curl) are not affected.
-	corsOrigins := os.Getenv(corsEnvAllowedOrigins)
-	if corsOrigins == "" {
-		corsOrigins = defaultCORSOrigins
+	// TODO(DP-063): the production frontend domains are set on the deploy (Render), not here.
+	corsOrigins, corsWildcardIgnored := cors_middleware.ParseOrigins(os.Getenv(corsEnvAllowedOrigins), os.Getenv(corsEnvAdminOrigins))
+	if corsWildcardIgnored {
+		slog.Warn("CORS wildcard * ignored: list the frontend origins in " + corsEnvAllowedOrigins + " or " + corsEnvAdminOrigins)
 	}
-	corsMiddleware := cors_middleware.New(cors_middleware.ParseOrigins(corsOrigins, os.Getenv(corsEnvAdminOrigins)))
+	if len(corsOrigins) == 0 {
+		slog.Warn("no CORS origins set (" + corsEnvAllowedOrigins + ", " + corsEnvAdminOrigins + "): browsers cannot call the API")
+	} else {
+		slog.Info("CORS origins allowed", "origins", corsOrigins)
+	}
+	corsMiddleware := cors_middleware.New(corsOrigins)
 
 	var authMiddleware func(http.Handler) http.Handler
 	var accountDeleter firebase_client.AccountDeleter   // nil without Firebase: accounts are only deleted from the database

@@ -793,6 +793,17 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend
 - **Resolució:**
 
+### DP-063 · Orígens CORS permesos (sense comodí `*`)
+- **Estat:** oberta
+- **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `fix/cors-origens` (Taiga #295)
+- **Context:** `cors_middleware.ParseOrigins` i `cors_middleware.New`, `cmd/app/main.go`, `.env.example`.
+- **Problema:** l'API responia `Access-Control-Allow-Origin: *` (p. ex. al *preflight* `OPTIONS /events`). El risc és baix perquè l'autenticació va per `Authorization: Bearer` i no per galetes, però qualsevol origen podia llegir les respostes si tenia un token.
+- **Canvi:** ja no hi ha valor per defecte `*`. Només es permeten els orígens de `CORS_ALLOWED_ORIGINS` i `CORS_ADMIN_ORIGINS` (comparació exacta, sense distingir majúscules). Si no n'hi ha cap, cap navegador pot cridar l'API (rs/cors interpretaria una llista buida com «qualsevol origen», per això es fa servir `AllowOriginFunc`). El comodí `*` s'ignora amb un avís al log. L'app mòbil i curl no envien `Origin` i no els afecta.
+- **Dubte:** no consta al repositori el domini de producció del frontend web ni de la webapp d'administració (`admin.aprop.cat` només surt com a exemple).
+- **Provisionalment:** els dominis es configuren al desplegament (Render, `api-aprop.onrender.com`). **Cal definir `CORS_ALLOWED_ORIGINS` i/o `CORS_ADMIN_ORIGINS` abans de desplegar**; si no, la webapp del navegador deixarà de poder cridar l'API. `TODO(DP-063)` a `cmd/app/main.go`.
+- **Qui decideix:** backend + equip de la webapp/desplegament
+- **Resolució:**
+
 ## Resoltes
 
 (cap)
