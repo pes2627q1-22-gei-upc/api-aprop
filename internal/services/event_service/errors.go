@@ -28,4 +28,8 @@ var (
 	// ErrEventFinished means the event already finished, so it cannot be cancelled.
 	ErrEventFinished      = errors.New("event has already finished")
 	ErrCategoryNotAllowed = errors.New("you are not allowed to add this category")
+	// ErrUnsafeEventText means a text field has HTML markup, control characters or invalid UTF-8 (#299).
+	ErrUnsafeEventText = errors.New("event field contains forbidden content")
+	// ErrInvalidEventLink means a link field is not an http or https url (#299).
+	ErrInvalidEventLink = errors.New("invalid event link")
 )

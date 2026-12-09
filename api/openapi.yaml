@@ -3539,6 +3539,14 @@ components:
             length:
               value:
                 error: 'event field exceeds the maximum length: title cannot exceed 80 characters'
+            markup:
+              summary: HTML, caràcters de control o UTF-8 invàlid en un camp de text (#299)
+              value:
+                error: 'event field contains forbidden content: title cannot contain HTML markup'
+            link:
+              summary: Enllaç que no és http/https (url, tickets-url, related-urls, images, videos)
+              value:
+                error: 'invalid event link: tickets-url must be an http or https url'
             description:
               value:
                 error: description is required
