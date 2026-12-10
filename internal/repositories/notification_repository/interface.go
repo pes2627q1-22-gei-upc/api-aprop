@@ -14,5 +14,7 @@ type Repository interface {
 	GetNotificationTypes() ([]notification_model.NotificationType, error)
 	GetNotificationTypeByName(name string) (int, error)
 	CreateReminders() ([]int32, error)
+	CreateRatingReminders() ([]int32, error)
+	CreateRecommendations() ([]int32, error)
 	CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error)
 }

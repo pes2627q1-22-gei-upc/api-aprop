@@ -13,6 +13,7 @@ import (
 	"api-aprop/internal/handlers/response"
 	"api-aprop/internal/services/translation_service"
 	"api-aprop/internal/services/user_service"
+	"api-aprop/internal/services/xp_service"
 )
 
 const maxUploadSize = 5 << 20 // 5 MB
@@ -21,6 +22,7 @@ type UserHandler struct {
 	userService user_service.Service
 	resolver    requester.Resolver
 	translator  translation_service.Service // optional: without it the events are always in the original language
+	xpService   xp_service.Service
 }
 
 func NewUserHandler(userService user_service.Service, resolver requester.Resolver) *UserHandler {
@@ -33,9 +35,18 @@ func (h *UserHandler) WithTranslator(t translation_service.Service) *UserHandler
 	return h
 }
 
+// WithXPService sets the service used by GET /users/me/xp-history.
+func (h *UserHandler) WithXPService(s xp_service.Service) *UserHandler {
+	h.xpService = s
+	return h
+}
+
 func (h *UserHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /users", h.SearchUsers)
 	mux.HandleFunc("GET /users/me", h.GetMyProfile)
+	if h.xpService != nil {
+		mux.HandleFunc("GET /users/me/xp-history", h.ListXPHistory)
+	}
 	mux.HandleFunc("PATCH /users/me", h.UpdateMyProfile)
 	mux.HandleFunc("DELETE /users/me", h.DeleteMyAccount)
 	mux.HandleFunc("POST /users/me/avatar", h.UploadAvatar)
@@ -135,6 +146,7 @@ func (h *UserHandler) UpdateMyProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteMyAccount erases the account of the requester and all its data (RGPD). Responds 204 on success.
+// TODO(DP-059): a deactivated account gets 403 account deactivated from requester.ID, so it cannot delete itself.
 func (h *UserHandler) DeleteMyAccount(w http.ResponseWriter, r *http.Request) {
 	requesterID, ok := requester.ID(w, r, h.resolver)
 	if !ok {

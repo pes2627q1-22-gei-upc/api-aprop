@@ -195,7 +195,7 @@ func (q *Queries) GetFriendRequests(ctx context.Context, receiver pgtype.UUID) (
 }
 
 const getSettings = `-- name: GetSettings :many
-SELECT s.id, s.showplans, s.notificationbefore, s.language, COALESCE(an.notificationtype, -1) from settings s left join allowednotifications an on an.settings=s.id where id=$1
+SELECT s.id, s.showplans, s.notificationbefore, s.language, s.pushenabled, COALESCE(an.notificationtype, -1) from settings s left join allowednotifications an on an.settings=s.id where id=$1
 `
 
 type GetSettingsRow struct {
@@ -203,6 +203,7 @@ type GetSettingsRow struct {
 	Showplans          bool
 	Notificationbefore pgtype.Interval
 	Language           string
+	Pushenabled        bool
 	Notificationtype   int32
 }
 
@@ -220,6 +221,7 @@ func (q *Queries) GetSettings(ctx context.Context, id int32) ([]GetSettingsRow, 
 			&i.Showplans,
 			&i.Notificationbefore,
 			&i.Language,
+			&i.Pushenabled,
 			&i.Notificationtype,
 		); err != nil {
 			return nil, err
@@ -234,7 +236,7 @@ func (q *Queries) GetSettings(ctx context.Context, id int32) ([]GetSettingsRow, 
 
 const getUserByFirebaseUIDWithSettings = `-- name: GetUserByFirebaseUIDWithSettings :one
 SELECT u.id, u.firebaseuid, u.username, u.name, u.email, u.profilepicture, u.biography,
-       u.dateregistered, u.accountstate, u.experience, u.level, u.rating, u.settings
+       u.dateregistered, u.accountstate, u.experience, u.level, u.activebadge, u.rating, u.settings
 FROM Users u
 WHERE u.FirebaseUID = $1::varchar
 `
@@ -251,6 +253,7 @@ type GetUserByFirebaseUIDWithSettingsRow struct {
 	Accountstate   int32
 	Experience     int32
 	Level          pgtype.Int4
+	Activebadge    pgtype.Int4
 	Rating         pgtype.Float4
 	Settings       int32
 }
@@ -270,6 +273,7 @@ func (q *Queries) GetUserByFirebaseUIDWithSettings(ctx context.Context, firebase
 		&i.Accountstate,
 		&i.Experience,
 		&i.Level,
+		&i.Activebadge,
 		&i.Rating,
 		&i.Settings,
 	)
@@ -278,7 +282,7 @@ func (q *Queries) GetUserByFirebaseUIDWithSettings(ctx context.Context, firebase
 
 const getUserByUUID = `-- name: GetUserByUUID :one
 SELECT u.id, u.firebaseuid, u.username, u.name, u.email, u.profilepicture, u.biography,
-       u.dateregistered, u.accountstate, u.experience, u.level, u.rating, u.settings
+       u.dateregistered, u.accountstate, u.experience, u.level, u.activebadge, u.rating, u.settings
 FROM Users u
 WHERE u.id = $1::uuid
 `
@@ -295,6 +299,7 @@ type GetUserByUUIDRow struct {
 	Accountstate   int32
 	Experience     int32
 	Level          pgtype.Int4
+	Activebadge    pgtype.Int4
 	Rating         pgtype.Float4
 	Settings       int32
 }
@@ -314,6 +319,7 @@ func (q *Queries) GetUserByUUID(ctx context.Context, uuid pgtype.UUID) (GetUserB
 		&i.Accountstate,
 		&i.Experience,
 		&i.Level,
+		&i.Activebadge,
 		&i.Rating,
 		&i.Settings,
 	)
@@ -322,7 +328,7 @@ func (q *Queries) GetUserByUUID(ctx context.Context, uuid pgtype.UUID) (GetUserB
 
 const getUserByUsername = `-- name: GetUserByUsername :one
 SELECT u.id, u.firebaseuid, u.username, u.name, u.email, u.profilepicture, u.biography,
-       u.dateregistered, u.accountstate, u.experience, u.level, u.rating, u.settings
+       u.dateregistered, u.accountstate, u.experience, u.level, u.activebadge, u.rating, u.settings
 FROM Users u
 WHERE LOWER(u.Username) = LOWER($1::varchar)
 `
@@ -339,6 +345,7 @@ type GetUserByUsernameRow struct {
 	Accountstate   int32
 	Experience     int32
 	Level          pgtype.Int4
+	Activebadge    pgtype.Int4
 	Rating         pgtype.Float4
 	Settings       int32
 }
@@ -358,6 +365,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.Accountstate,
 		&i.Experience,
 		&i.Level,
+		&i.Activebadge,
 		&i.Rating,
 		&i.Settings,
 	)
@@ -408,7 +416,7 @@ const listUserCreatedEvents = `-- name: ListUserCreatedEvents :many
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, ue.creator, ue.datecreated, ue.state
+e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state
 FROM events e
 JOIN unofficialevents ue ON e.id = ue.id
 WHERE ue.creator = $1::uuid
@@ -435,8 +443,8 @@ type ListUserCreatedEventsRow struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Place        pgtype.Text
 	Latitude     pgtype.Float4
 	Longitude    pgtype.Float4
@@ -444,6 +452,7 @@ type ListUserCreatedEventsRow struct {
 	Municipality pgtype.Text
 	Region       pgtype.Text
 	Address      pgtype.Text
+	Rating       pgtype.Float4
 	Creator      pgtype.UUID
 	Datecreated  pgtype.Timestamp
 	State        Unofficialeventstate
@@ -486,6 +495,7 @@ func (q *Queries) ListUserCreatedEvents(ctx context.Context, creator pgtype.UUID
 			&i.Municipality,
 			&i.Region,
 			&i.Address,
+			&i.Rating,
 			&i.Creator,
 			&i.Datecreated,
 			&i.State,
@@ -598,9 +608,10 @@ UPDATE Users SET
     Name = COALESCE($1::varchar, Name),
     Username = COALESCE($2::varchar, Username),
     Biography = COALESCE($3::varchar, Biography),
-    ProfilePicture = COALESCE($4::varchar, ProfilePicture)
-WHERE ID = $5::uuid
-RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted
+    ProfilePicture = COALESCE($4::varchar, ProfilePicture),
+    ActiveBadge = CASE WHEN $5::boolean THEN $6::integer ELSE ActiveBadge END
+WHERE ID = $7::uuid
+RETURNING firebaseuid, username, email, profilepicture, biography, dateregistered, accountstate, experience, level, rating, settings, name, id, interesttestprompted, activebadge, isadmin, deactivatedby, deactivatedat, deactivationreason
 `
 
 type UpdateUserProfileParams struct {
@@ -608,6 +619,8 @@ type UpdateUserProfileParams struct {
 	Username       pgtype.Text
 	Biography      pgtype.Text
 	ProfilePicture pgtype.Text
+	SetActiveBadge bool
+	ActiveBadge    pgtype.Int4
 	ID             pgtype.UUID
 }
 
@@ -617,6 +630,8 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.Username,
 		arg.Biography,
 		arg.ProfilePicture,
+		arg.SetActiveBadge,
+		arg.ActiveBadge,
 		arg.ID,
 	)
 	var i User
@@ -635,6 +650,11 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.Name,
 		&i.ID,
 		&i.Interesttestprompted,
+		&i.Activebadge,
+		&i.Isadmin,
+		&i.Deactivatedby,
+		&i.Deactivatedat,
+		&i.Deactivationreason,
 	)
 	return i, err
 }
@@ -644,7 +664,7 @@ UPDATE Settings SET
     ShowPlans = $1::boolean,
     NotificationBefore = ($2::varchar)::interval
 WHERE ID = $3::integer
-RETURNING id, showplans, notificationbefore, language
+RETURNING id, showplans, notificationbefore, language, pushenabled
 `
 
 type UpdateUserSettingsParams struct {
@@ -661,6 +681,7 @@ func (q *Queries) UpdateUserSettings(ctx context.Context, arg UpdateUserSettings
 		&i.Showplans,
 		&i.Notificationbefore,
 		&i.Language,
+		&i.Pushenabled,
 	)
 	return i, err
 }

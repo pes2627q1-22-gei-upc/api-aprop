@@ -12,11 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"api-aprop/internal/clients/firebase_client"
 	"api-aprop/internal/handlers/requester"
 	"api-aprop/internal/middleware/auth_middleware"
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/signup_model"
+	"api-aprop/internal/repositories/event_repository"
+	"api-aprop/internal/repositories/signup_repository"
 	"api-aprop/internal/services/auth_service"
 	"api-aprop/internal/services/signup_service"
 	"api-aprop/internal/services/translation_service"
@@ -70,6 +74,9 @@ func (f *fakeService) ListUserEvents(_ context.Context, userID string, dateRange
 	f.gotUserID = userID
 	f.gotRange = dateRange
 	return f.events, f.listErr
+}
+func (f *fakeService) ListUserAttendedEvents(_ context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	return []event_model.Event{}, nil
 }
 
 // newMux registers the handler with the same patterns as the router so path values are set.
@@ -312,7 +319,7 @@ func TestListUserEvents(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := tt.service
-			req := httptest.NewRequest(http.MethodGet, "/users/"+tt.userID+"/events"+tt.query, nil)
+			req := httptest.NewRequest(http.MethodGet, "/users/"+tt.userID+"/signups"+tt.query, nil)
 
 			rec := serve(&s, req)
 
@@ -442,6 +449,8 @@ func TestUnenroll(t *testing.T) {
 }
 
 func TestGetEnrollmentStatus(t *testing.T) {
+	yes := true
+	no := false
 	tests := []struct {
 		name       string
 		path       string
@@ -453,22 +462,57 @@ func TestGetEnrollmentStatus(t *testing.T) {
 		wantError  string
 	}{
 		{
-			name:       "enrolled status GET /events/{id}/signup",
+			name:       "enrolled status with unknown attendance GET /events/{id}/signup",
 			path:       "/events/7/signup",
 			userID:     validUserID,
-			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: true, EnrolledCount: 12}},
+			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: true, HasAttended: nil, EnrolledCount: 12}},
 			wantStatus: http.StatusOK,
 			wantCalls:  1,
-			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": true, "enrolled-count": float64(12)},
+			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": true, "has-attended": nil, "enrolled-count": float64(12)},
 		},
 		{
-			name:       "enrolled status GET /events/{id}/enrollment",
-			path:       "/events/7/enrollment",
+			name:       "enrolled status with attendance true GET /events/{id}/signup",
+			path:       "/events/7/signup",
 			userID:     validUserID,
-			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: true, EnrolledCount: 12}},
+			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: true, HasAttended: &yes, EnrolledCount: 12}},
 			wantStatus: http.StatusOK,
 			wantCalls:  1,
-			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": true, "enrolled-count": float64(12)},
+			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": true, "has-attended": true, "enrolled-count": float64(12)},
+		},
+		{
+			name:       "enrolled status with attendance false GET /events/{id}/enrollment",
+			path:       "/events/7/enrollment",
+			userID:     validUserID,
+			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: true, HasAttended: &no, EnrolledCount: 12}},
+			wantStatus: http.StatusOK,
+			wantCalls:  1,
+			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": true, "has-attended": false, "enrolled-count": float64(12)},
+		},
+		{
+			name:       "not enrolled authenticated user GET /events/{id}/signup",
+			path:       "/events/7/signup",
+			userID:     validUserID,
+			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: false, HasAttended: nil, EnrolledCount: 12}},
+			wantStatus: http.StatusOK,
+			wantCalls:  1,
+			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": false, "has-attended": nil, "enrolled-count": float64(12)},
+		},
+		{
+			name:       "not enrolled authenticated user GET /events/{id}/enrollment",
+			path:       "/events/7/enrollment",
+			userID:     validUserID,
+			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: false, HasAttended: nil, EnrolledCount: 12}},
+			wantStatus: http.StatusOK,
+			wantCalls:  1,
+			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": false, "has-attended": nil, "enrolled-count": float64(12)},
+		},
+		{
+			name:       "unauthenticated user GET /events/{id}/signup",
+			path:       "/events/7/signup",
+			service:    fakeService{status: signup_model.EnrollmentStatus{EventID: 7, IsEnrolled: false, HasAttended: nil, EnrolledCount: 5}},
+			wantStatus: http.StatusOK,
+			wantCalls:  1,
+			wantBody:   map[string]any{"event-id": float64(7), "is-enrolled": false, "has-attended": nil, "enrolled-count": float64(5)},
 		},
 		{
 			name:       "event not found",
@@ -502,14 +546,136 @@ func TestGetEnrollmentStatus(t *testing.T) {
 				}
 				return
 			}
+			if s.gotUserID != tt.userID {
+				t.Errorf("service got user %q, want %q", s.gotUserID, tt.userID)
+			}
 			var body map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("decode body: %v", err)
 			}
 			for k, v := range tt.wantBody {
-				if body[k] != v {
-					t.Errorf("body[%q] = %v, want %v", k, body[k], v)
+				got, ok := body[k]
+				if !ok {
+					t.Errorf("body missing key %q", k)
+					continue
 				}
+				if got != v {
+					t.Errorf("body[%q] = %v, want %v", k, got, v)
+				}
+			}
+		})
+	}
+}
+
+type stubEventRepo struct {
+	event_repository.Repository
+	exists bool
+}
+
+func (r stubEventRepo) EventExists(int) (bool, error) { return r.exists, nil }
+
+type stubSignUpRepo struct {
+	signup_repository.Repository
+	count              int
+	enrolled           bool
+	attendance         *bool
+	attendanceErr      error
+	getAttendanceCalls int
+}
+
+func (r *stubSignUpRepo) CountSignUps(context.Context, int) (int, error) { return r.count, nil }
+func (r *stubSignUpRepo) IsSignedUp(context.Context, string, int) (bool, error) {
+	return r.enrolled, nil
+}
+func (r *stubSignUpRepo) GetAttendance(context.Context, string, int) (*bool, error) {
+	r.getAttendanceCalls++
+	return r.attendance, r.attendanceErr
+}
+
+// Regression test for issue #352: an authenticated user who is not enrolled must get 200 OK
+// with is-enrolled: false and has-attended: null instead of 500 from GetAttendance returning ErrNoRows.
+func TestGetEnrollmentStatus_WiredService(t *testing.T) {
+	yes := true
+	tests := []struct {
+		name                   string
+		path                   string
+		enrolled               bool
+		attendance             *bool
+		attendanceErr          error
+		wantEnrolled           bool
+		wantHasAttended        any
+		wantGetAttendanceCalls int
+	}{
+		{
+			name:                   "not enrolled GET /events/{id}/signup",
+			path:                   "/events/7/signup",
+			enrolled:               false,
+			attendanceErr:          pgx.ErrNoRows,
+			wantEnrolled:           false,
+			wantHasAttended:        nil,
+			wantGetAttendanceCalls: 0,
+		},
+		{
+			name:                   "not enrolled GET /events/{id}/enrollment",
+			path:                   "/events/7/enrollment",
+			enrolled:               false,
+			attendanceErr:          pgx.ErrNoRows,
+			wantEnrolled:           false,
+			wantHasAttended:        nil,
+			wantGetAttendanceCalls: 0,
+		},
+		{
+			name:                   "enrolled GET /events/{id}/signup",
+			path:                   "/events/7/signup",
+			enrolled:               true,
+			attendance:             &yes,
+			wantEnrolled:           true,
+			wantHasAttended:        true,
+			wantGetAttendanceCalls: 1,
+		},
+		{
+			name:                   "enrolled GET /events/{id}/enrollment",
+			path:                   "/events/7/enrollment",
+			enrolled:               true,
+			attendance:             nil,
+			wantEnrolled:           true,
+			wantHasAttended:        nil,
+			wantGetAttendanceCalls: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &stubSignUpRepo{
+				count:         3,
+				enrolled:      tt.enrolled,
+				attendance:    tt.attendance,
+				attendanceErr: tt.attendanceErr,
+			}
+			svc := signup_service.NewSignUpService(repo, stubEventRepo{exists: true}, nil)
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			req.Header.Set(requester.UserIDHeader, validUserID)
+
+			rec := serve(svc, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+			}
+			if repo.getAttendanceCalls != tt.wantGetAttendanceCalls {
+				t.Errorf("GetAttendance calls = %d, want %d", repo.getAttendanceCalls, tt.wantGetAttendanceCalls)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode body: %v", err)
+			}
+			if body["is-enrolled"] != tt.wantEnrolled {
+				t.Errorf("is-enrolled = %v, want %v", body["is-enrolled"], tt.wantEnrolled)
+			}
+			if got, ok := body["has-attended"]; !ok || got != tt.wantHasAttended {
+				t.Errorf("has-attended = %v (present=%v), want %v", got, ok, tt.wantHasAttended)
+			}
+			if body["enrolled-count"] != float64(3) {
+				t.Errorf("enrolled-count = %v, want 3", body["enrolled-count"])
 			}
 		})
 	}
@@ -604,7 +770,7 @@ func TestListUserEvents_Lang(t *testing.T) {
 	s := &fakeService{events: []event_model.Event{{ID: 1, Title: "Festa"}}}
 	mux := http.NewServeMux()
 	NewSignUpHandler(s, fakeResolver{id: validUserID}).WithTranslator(langTranslator{}).RegisterRoutes(mux)
-	base := "/users/" + validUserID + "/events?from=2026-01-01&to=2026-12-31"
+	base := "/users/" + validUserID + "/signups?from=2026-01-01&to=2026-12-31"
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, base+"&lang=en", nil))

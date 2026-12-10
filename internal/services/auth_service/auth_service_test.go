@@ -19,6 +19,9 @@ type fakeRepository struct {
 	// createdBySomeoneElse simulates a concurrent request that created the user right before Create
 	createdBySomeoneElse *user_model.User
 
+	// deactivated are the Firebase UIDs of the accounts deactivated by a moderator
+	deactivated map[string]bool
+
 	createCalls      int
 	updateEmailCalls int
 	gotUsername      string
@@ -38,6 +41,17 @@ func (f *fakeRepository) GetByFirebaseUID(_ context.Context, uid string) (user_m
 		return user_model.User{}, auth_repository.ErrUserNotFound
 	}
 	return user, nil
+}
+
+func (f *fakeRepository) GetAccountState(_ context.Context, uid string) (pgtype.UUID, string, error) {
+	user, ok := f.users[uid]
+	if !ok {
+		return pgtype.UUID{}, "", auth_repository.ErrUserNotFound
+	}
+	if f.deactivated[uid] {
+		return user.ID, accountDeactivated, nil
+	}
+	return user.ID, "Active", nil
 }
 
 func (f *fakeRepository) Create(_ context.Context, uid, username, email string) (user_model.User, error) {
@@ -117,8 +131,23 @@ func TestSync_UpdatesEmailChangedInFirebase(t *testing.T) {
 	}
 }
 
+func TestSync_AcceptsUsernameWithDot(t *testing.T) {
+	repo := newFakeRepository()
+
+	result, err := NewAuthService(repo).Sync(context.Background(), firebaseUID, "pepe@example.com", " pepe.garcia ")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !result.Created || repo.gotUsername != "pepe.garcia" {
+		t.Errorf("Created = %v, username = %q, want pepe.garcia stored", result.Created, repo.gotUsername)
+	}
+}
+
 func TestSync_InvalidUsername(t *testing.T) {
-	for _, username := range []string{"", "  ", "ab", "this-username-is-way-too-long-for-us"} {
+	for _, username := range []string{
+		"", "  ", "ab", "this-username-is-way-too-long-for-us",
+		".pepe", "pepe.", "pepe..garcia", "pepe garcia", "pepe@garcia",
+	} {
 		repo := newFakeRepository()
 		_, err := NewAuthService(repo).Sync(context.Background(), firebaseUID, "", username)
 		if !errors.Is(err, ErrInvalidUsername) {
@@ -203,4 +232,26 @@ type failingRepository struct {
 
 func (f *failingRepository) GetByFirebaseUID(_ context.Context, _ string) (user_model.User, error) {
 	return user_model.User{}, f.err
+}
+
+func (f *failingRepository) GetAccountState(_ context.Context, _ string) (pgtype.UUID, string, error) {
+	return pgtype.UUID{}, "", f.err
+}
+
+// US #42: a deactivated account is rejected even if its Firebase account could not be disabled.
+func TestDeactivatedAccountIsRejected(t *testing.T) {
+	registered := user_model.User{ID: testID(7), FirebaseUID: firebaseUID, Email: "a@aprop.cat"}
+	repo := newFakeRepository(registered)
+	repo.deactivated = map[string]bool{firebaseUID: true}
+	svc := NewAuthService(repo)
+
+	if _, err := svc.ResolveUserID(context.Background(), firebaseUID); !errors.Is(err, ErrAccountDeactivated) {
+		t.Fatalf("ResolveUserID error = %v, want ErrAccountDeactivated", err)
+	}
+	if _, err := svc.Sync(context.Background(), firebaseUID, "a@aprop.cat", ""); !errors.Is(err, ErrAccountDeactivated) {
+		t.Fatalf("Sync error = %v, want ErrAccountDeactivated", err)
+	}
+	if repo.createCalls != 0 || repo.updateEmailCalls != 0 {
+		t.Fatalf("a deactivated account was changed: %d creates, %d email updates", repo.createCalls, repo.updateEmailCalls)
+	}
 }

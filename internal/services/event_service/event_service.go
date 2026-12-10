@@ -7,14 +7,18 @@ import (
 	"io"
 	"log"
 	"math"
+	"net/url"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"api-aprop/internal/clients/gencat_client"
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/clients/talaia_client"
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
 	"api-aprop/internal/repositories/preference_repository"
 	"api-aprop/internal/repositories/user_repository"
@@ -27,6 +31,16 @@ type EventService struct {
 	preferenceRepository preference_repository.Repository
 	s3Client             s3_client.EventImageUploader
 	userRepository       user_repository.Repository
+	textModerator        TextModerator
+}
+
+// textModerationTimeout bounds the automatic check of the text of an event, so it never delays the response much.
+const textModerationTimeout = 5 * time.Second
+
+// TextModerator checks the title and the description of the unofficial events for illicit content and stores the
+// alert for the moderators (US #306).
+type TextModerator interface {
+	Moderate(ctx context.Context, id int, title, description string) error
 }
 
 func NewEventService(eventRepository event_repository.Repository, preferenceRepository preference_repository.Repository, gencatClient gencat_client.Client, s3Client s3_client.EventImageUploader, talaiaClient talaia_client.Client) *EventService {
@@ -43,6 +57,30 @@ func NewEventService(eventRepository event_repository.Repository, preferenceRepo
 func (s *EventService) WithUserRepository(r user_repository.Repository) *EventService {
 	s.userRepository = r
 	return s
+}
+
+// WithTextModerator checks the text of the unofficial events when they are created or edited (US #306).
+func (s *EventService) WithTextModerator(m TextModerator) *EventService {
+	s.textModerator = m
+	return s
+}
+
+// moderateText checks the text of an unofficial event that was just stored. The check only alerts the moderators: a
+// failure is logged and never fails the request.
+func (s *EventService) moderateText(ctx context.Context, e event_model.Event) {
+	if s.textModerator == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("text moderation of event %d panicked: %v", e.ID, r)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), textModerationTimeout)
+	defer cancel()
+	if err := s.textModerator.Moderate(ctx, e.ID, e.Title, e.Description); err != nil {
+		log.Printf("text moderation of event %d: %v", e.ID, err)
+	}
 }
 
 // getEvent loads an event without the creator decoration; internal checks use it.
@@ -196,6 +234,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	}
 
 	now := time.Now().UTC()
+	normalizeUnofficialEvent(&e)
 	if err := validateUnofficialEvent(e, now); err != nil {
 		return event_model.Event{}, err
 	}
@@ -205,14 +244,20 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	e.IsOfficial = false
 	e.Creator = creatorUUID
 	e.DateCreated = now
+	e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate)
 
-	ret, err := s.eventRepository.Create(e, false)
+	award := &xp_model.Award{Action: "event_created", Points: xp_model.PointsEventCreated}
+	ret, err := s.eventRepository.Create(e, false, award)
 	if errors.Is(err, event_repository.ErrCategoryNotAllowed) {
 		return event_model.Event{}, ErrCategoryNotAllowed
 	} else if errors.Is(err, event_repository.ErrCategoryNotFound) {
 		return event_model.Event{}, ErrCategoryNotFound
 	}
-	return ret, err
+	if err != nil {
+		return ret, err
+	}
+	s.moderateText(ctx, ret)
+	return ret, nil
 }
 
 // UpdateUnofficialEvent replaces the fields of an unofficial event. Only Active events can be modified. The creator
@@ -238,6 +283,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 		return event_model.Event{}, fmt.Errorf("update event %d: %w: state is %s", id, ErrEventNotActive, state)
 	}
 
+	normalizeUnofficialEvent(&e)
 	if err := validateUnofficialEvent(e, stored.DateCreated); err != nil {
 		return event_model.Event{}, err
 	}
@@ -247,6 +293,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 	e.IsOfficial = false
 	e.Creator = stored.Creator
 	e.DateCreated = stored.DateCreated
+	e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate)
 	// The image is uploaded with POST /events/{id}/image, so a body without it keeps the current one
 	// TODO(DP-026): there is no way to remove the image of an event.
 	if e.Images == "" {
@@ -263,6 +310,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 	if err != nil {
 		return event_model.Event{}, err
 	}
+	s.moderateText(ctx, updated)
 	return updated, nil
 }
 
@@ -325,13 +373,13 @@ func (s *EventService) CancelUnofficialEvent(ctx context.Context, id int) (event
 }
 
 // eventFinished reports whether the last day of the event (its end date, or its start date when it has none) is
-// before today. Dates are compared by day, like rule R5.
+// before today. Dates are compared by calendar day in UTC.
 func eventFinished(e event_model.Event, now time.Time) bool {
 	last := e.EndDate
 	if last.IsZero() {
 		last = e.StartDate
 	}
-	return !last.IsZero() && day(last).Before(day(now.UTC()))
+	return !last.IsZero() && day(last.UTC()).Before(day(now.UTC()))
 }
 
 // UploadEventImage uploads an event poster/image to S3 storage and associates it with the event.
@@ -420,26 +468,61 @@ func (s *EventService) GetCategory(id int) (event_model.Category, error) {
 	return cat, err
 }
 
+// normalizeUnofficialEvent trims the fields the form trims before sending them.
+func normalizeUnofficialEvent(e *event_model.Event) {
+	e.Title = strings.TrimSpace(e.Title)
+	e.Description = strings.TrimSpace(e.Description)
+	e.Address = strings.TrimSpace(e.Address)
+	e.Place = strings.TrimSpace(e.Place)
+	e.Schedule = strings.TrimSpace(e.Schedule)
+	e.ActivityURL = strings.TrimSpace(e.ActivityURL)
+}
+
 // validateUnofficialEvent checks the fields required to publish an unofficial event and rule R5
-// against the date the event was created.
+// against the date the event was created. Text limits match the Flutter form and count Unicode
+// code points, so accented Catalan letters count as one character.
+// TODO(DP-060): subtitle, municipality, tickets, url, tickets-url, related-urls, url-names,
+// email, phone, postal-code, region, images and videos have no maxLength on that form, so they
+// are not capped here. Place uses the directions limit because the client shows it in that field.
 func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
-	if strings.TrimSpace(e.Title) == "" {
+	if e.Title == "" {
 		return ErrInvalidEventTitle
 	}
-	if strings.TrimSpace(e.Description) == "" {
+	if err := checkMaxRunes("title", e.Title, event_model.MaxTitleRunes); err != nil {
+		return err
+	}
+	if e.Description == "" {
 		return ErrInvalidEventDescription
+	}
+	if err := checkMaxRunes("description", e.Description, event_model.MaxDescriptionRunes); err != nil {
+		return err
+	}
+	if err := checkMaxRunes("address", e.Address, event_model.MaxAddressRunes); err != nil {
+		return err
+	}
+	if err := checkMaxRunes("place", e.Place, event_model.MaxPlaceRunes); err != nil {
+		return err
+	}
+	if err := checkMaxRunes("schedule", e.Schedule, event_model.MaxScheduleRunes); err != nil {
+		return err
 	}
 	if len(e.Categories) == 0 {
 		return ErrInvalidEventCategory
 	}
+	if len(e.Categories) > event_model.MaxCategories {
+		return fmt.Errorf("%w: at most %d categories", ErrTooManyCategories, event_model.MaxCategories)
+	}
+	if err := validateActivityURL(e.ActivityURL); err != nil {
+		return err
+	}
 
-	// The dates are stored without the time of day, so R5 compares days
-	// R5: dataInici >= dataCreacio
-	if e.StartDate.IsZero() || day(e.StartDate).Before(day(createdAt.UTC())) {
+	// R5: dataInici >= dataCreacio. Compared by UTC calendar day so legacy date-only
+	// events created for today (00:00:00Z) remain valid and editable.
+	if e.StartDate.IsZero() || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
 		return fmt.Errorf("%w: start date must not be before the creation date", ErrInvalidEventDates)
 	}
-	// R5: dataFi >= dataInici
-	if !e.EndDate.IsZero() && day(e.EndDate).Before(day(e.StartDate)) {
+	// R5: dataFi >= dataInici. Full timestamp comparison matches PostgreSQL CHECK (EndDate >= StartDate).
+	if !e.EndDate.IsZero() && e.EndDate.Before(e.StartDate) {
 		return fmt.Errorf("%w: end date must not be before start date", ErrInvalidEventDates)
 	}
 
@@ -452,9 +535,73 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 	return nil
 }
 
+func checkMaxRunes(field, value string, max int) error {
+	if n := utf8.RuneCountInString(value); n > max {
+		return fmt.Errorf("%w: %s cannot exceed %d characters", ErrEventFieldTooLong, field, max)
+	}
+	return nil
+}
+
+// validateActivityURL accepts an empty link. A non-empty one must be http or https with a host,
+// the same check as the online-link field of the form.
+func validateActivityURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("%w: activity-url must be an http or https url", ErrInvalidActivityURL)
+	}
+	return nil
+}
+
 // day returns the date of t without the time of day, the same date the database stores for it.
 func day(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+var (
+	madridLocOnce sync.Once
+	madridLoc     *time.Location
+)
+
+func madridLocation() *time.Location {
+	madridLocOnce.Do(func() {
+		loc, err := time.LoadLocation("Europe/Madrid")
+		if err != nil {
+			log.Printf("load Europe/Madrid timezone: %v", err)
+			madridLoc = time.UTC
+			return
+		}
+		madridLoc = loc
+	})
+	return madridLoc
+}
+
+// formatUnofficialSchedule builds the human-readable Catalan schedule string for an
+// unofficial event from its start and end timestamps, formatted in Europe/Madrid time.
+func formatUnofficialSchedule(start, end time.Time) string {
+	if start.IsZero() {
+		return ""
+	}
+	loc := madridLocation()
+	startLocal := start.In(loc)
+	if end.IsZero() {
+		return fmt.Sprintf("A les %s", startLocal.Format("15:04"))
+	}
+	endLocal := end.In(loc)
+	sy, sm, sd := startLocal.Date()
+	ey, em, ed := endLocal.Date()
+	if sy == ey && sm == em && sd == ed {
+		return fmt.Sprintf("De %s a %s", startLocal.Format("15:04"), endLocal.Format("15:04"))
+	}
+	return fmt.Sprintf(
+		"Des del dia %s a les %s fins el %s a les %s",
+		startLocal.Format("02/01/2006"),
+		startLocal.Format("15:04"),
+		endLocal.Format("02/01/2006"),
+		endLocal.Format("15:04"),
+	)
 }
 
 func validateBoundingBox(minLat, maxLat, minLng, maxLng float32) error {

@@ -202,6 +202,13 @@ type Chatbotrecommendation struct {
 	Position              int32
 }
 
+type Devicetoken struct {
+	Token     string
+	Userid    pgtype.UUID
+	Platform  string
+	Updatedat pgtype.Timestamp
+}
+
 type Event struct {
 	ID           int32
 	Title        string
@@ -220,8 +227,8 @@ type Event struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Modality     pgtype.Text
 	Place        pgtype.Text
 	Latitude     pgtype.Float4
@@ -294,6 +301,7 @@ type Notification struct {
 	Userid           pgtype.UUID
 	Friend           pgtype.UUID
 	Text             string
+	Pushedat         pgtype.Timestamp
 }
 
 type Notificationtype struct {
@@ -325,25 +333,57 @@ type Preferencetestprogress struct {
 	Updatedat pgtype.Timestamp
 }
 
+type Report struct {
+	ID            int32
+	Type          string
+	Reporter      pgtype.UUID
+	Reporteduser  pgtype.UUID
+	Reportedevent pgtype.Int4
+	Reason        string
+	State         string
+	Datecreated   pgtype.Timestamp
+	Resolvedby    pgtype.UUID
+	Dateresolved  pgtype.Timestamp
+	Resolution    pgtype.Text
+	Exofficio     bool
+}
+
 type Setting struct {
 	ID                 int32
 	Showplans          bool
 	Notificationbefore pgtype.Interval
 	Language           string
+	Pushenabled        bool
 }
 
 type Signup struct {
-	Userid     pgtype.UUID
-	Event      int32
-	Signupdate pgtype.Timestamp
-	Attendance pgtype.Bool
+	Userid         pgtype.UUID
+	Event          int32
+	Signupdate     pgtype.Timestamp
+	Attendance     pgtype.Bool
+	Exportedgoogle bool
 }
 
 type Unofficialevent struct {
-	ID          int32
-	Creator     pgtype.UUID
-	Datecreated pgtype.Timestamp
-	State       Unofficialeventstate
+	ID                      int32
+	Creator                 pgtype.UUID
+	Datecreated             pgtype.Timestamp
+	State                   Unofficialeventstate
+	Reviewstatus            string
+	Reviewedby              pgtype.UUID
+	Reviewedat              pgtype.Timestamp
+	Textwarning             bool
+	Textwarningreason       pgtype.Text
+	Textriskscore           pgtype.Float4
+	Textcheckedat           pgtype.Timestamp
+	Imagescanned            bool
+	Imagewarning            bool
+	Imagewarninglabel       pgtype.Text
+	Imageriskscore          pgtype.Float4
+	Imagescannedat          pgtype.Timestamp
+	Imagescannedby          pgtype.UUID
+	Withdrawnbydeactivation bool
+	Previousstate           pgtype.Text
 }
 
 type User struct {
@@ -361,6 +401,11 @@ type User struct {
 	Name                 pgtype.Text
 	ID                   pgtype.UUID
 	Interesttestprompted bool
+	Activebadge          pgtype.Int4
+	Isadmin              bool
+	Deactivatedby        pgtype.UUID
+	Deactivatedat        pgtype.Timestamp
+	Deactivationreason   pgtype.Text
 }
 
 type Userlevel struct {
@@ -385,4 +430,13 @@ type Userrating struct {
 type Userstate struct {
 	Userid pgtype.UUID
 	State  pgtype.Int4
+}
+
+type XpGain struct {
+	ID       int64
+	Userid   pgtype.UUID
+	Action   string
+	Date     pgtype.Date
+	Points   int32
+	EntityID pgtype.Int4
 }

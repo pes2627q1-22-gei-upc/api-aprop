@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/preference_model"
 )
 
@@ -17,4 +18,5 @@ type Service interface {
 	TranslateEvents(ctx context.Context, lang string, events []event_model.Event) []event_model.Event
 	TranslateMapEvents(ctx context.Context, lang string, events []event_model.MapEvent) []event_model.MapEvent
 	TranslateTestQuestions(ctx context.Context, lang string, questions []preference_model.TestQuestion) []preference_model.TestQuestion
+	TranslateNotifications(ctx context.Context, lang string, notifications []notification_model.Notification) []notification_model.Notification
 }

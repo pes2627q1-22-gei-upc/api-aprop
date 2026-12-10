@@ -16,7 +16,7 @@ SELECT
     e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
     e.free, e.permanent, COALESCE(e.modality::text, '')::text AS modality, e.relatedurls, e.urlnames, e.images,
     e.videos, e.email, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, e.phone, e.activityurl, e.startdate, e.enddate, c.name as category,
+    e.region, e.address, e.phone, e.activityurl, e.startdate, e.enddate, e.rating, c.name as category,
     (ue.id is null)::boolean AS is_official, ue.creator, ue.datecreated, ue.state,
     (
         $1::uuid IS NOT NULL
@@ -44,7 +44,7 @@ WHERE (ue.id is null or ue.state='Active'::unofficialeventstate)
   AND e.Latitude <= $3::real
   AND e.Longitude >= $4::real
   AND e.Longitude <= $5::real
-  AND e.enddate is null or e.enddate > now()
+  AND (e.enddate IS NULL OR e.enddate > now())
 ORDER BY e.StartDate NULLS LAST, e.ID
 `
 
@@ -82,8 +82,9 @@ type ListMapEventsRow struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
+	Rating       pgtype.Float4
 	Category     pgtype.Text
 	IsOfficial   bool
 	Creator      pgtype.UUID
@@ -137,6 +138,7 @@ func (q *Queries) ListMapEvents(ctx context.Context, arg ListMapEventsParams) ([
 			&i.Activityurl,
 			&i.Startdate,
 			&i.Enddate,
+			&i.Rating,
 			&i.Category,
 			&i.IsOfficial,
 			&i.Creator,

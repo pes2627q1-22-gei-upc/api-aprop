@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,6 +14,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/signup_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/postgres/sqlc"
 	"api-aprop/internal/repositories/signup_repository"
 )
@@ -20,13 +23,15 @@ const foreignKeyViolation = "23503"
 
 // SignUpRepository stores sign ups in Postgres using the sqlc generated queries.
 type SignUpRepository struct {
-	queries *sqlc.Queries
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	location *time.Location
 }
 
 var _ signup_repository.Repository = (*SignUpRepository)(nil)
 
-func NewSignUpRepository(pool *pgxpool.Pool) *SignUpRepository {
-	return &SignUpRepository{queries: sqlc.New(pool)}
+func NewSignUpRepository(pool *pgxpool.Pool, locations ...*time.Location) *SignUpRepository {
+	return &SignUpRepository{pool: pool, queries: sqlc.New(pool), location: appLocation(locations)}
 }
 
 // Create inserts the sign up unless the user is already signed up to the event.
@@ -59,7 +64,7 @@ func (r *SignUpRepository) Delete(ctx context.Context, userID string, eventID in
 	return rows > 0, nil
 }
 
-func (r *SignUpRepository) SetAttendance(ctx context.Context, userID string, eventID int, attendance *bool) (bool, error) {
+func (r *SignUpRepository) SetAttendance(ctx context.Context, userID string, eventID int, attendance *bool, award *xp_model.Award) (bool, error) {
 	uid, err := user_model.ParseID(userID)
 	if err != nil {
 		return false, err
@@ -68,12 +73,29 @@ func (r *SignUpRepository) SetAttendance(ctx context.Context, userID string, eve
 	if attendance != nil {
 		params.Attendance = pgtype.Bool{Bool: *attendance, Valid: true}
 	}
-	rows, err := r.queries.SetSignUpAttendance(ctx, params)
+	var rows int64
+	err = pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var txErr error
+		rows, txErr = r.queries.WithTx(tx).SetSignUpAttendance(ctx, params)
+		if txErr != nil || rows == 0 || award == nil {
+			return txErr
+		}
+		if attendance == nil || !attendanceBool(attendance) {
+			return nil
+		}
+		entityID := eventID
+		awardValue := *award
+		awardValue.EntityID = &entityID
+		_, txErr = awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(time.Now(), r.location))
+		return txErr
+	})
 	if err != nil {
 		return false, fmt.Errorf("set attendance for event %d: %w", eventID, err)
 	}
 	return rows > 0, nil
 }
+
+func attendanceBool(attendance *bool) bool { return attendance != nil && *attendance }
 
 func (r *SignUpRepository) CountSignUps(ctx context.Context, eventID int) (int, error) {
 	count, err := r.queries.CountEventSignUps(ctx, int32(eventID))
@@ -101,6 +123,9 @@ func (r *SignUpRepository) GetAttendance(ctx context.Context, userID string, eve
 		return nil, err
 	}
 	attendance, err := r.queries.GetAttendance(ctx, sqlc.GetAttendanceParams{Userid: uid, Event: int32(eventID)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("check attendance for user %s and event %d: %w", userID, eventID, err)
 	}
@@ -141,9 +166,137 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 	return events, nil
 }
 
+func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return nil, err
+	}
+	user, err := r.queries.GetUserByUUID(ctx, uid)
+	if err != nil {
+		return nil, signup_repository.ErrUserNotFound
+	}
+	reqid, err := user_model.ParseID(requesterID)
+	if err != nil {
+		return nil, err
+	}
+
+	if uid != reqid {
+		settingsrows, err := r.queries.GetSettings(ctx, user.Settings)
+		if err != nil {
+			return nil, err
+		}
+		settings := toSettings(settingsrows, "", false)
+		if !settings.ShowPlans {
+			return nil, signup_repository.ErrPrivatePlans
+		}
+		friends, err := r.queries.AreFriends(ctx, sqlc.AreFriendsParams{User1: uid, User2: reqid})
+		if err != nil {
+			return nil, err
+		}
+		if !friends {
+			return nil, signup_repository.ErrPrivatePlans
+		}
+	}
+
+	params := sqlc.ListUserAttendedEventsParams{UserID: uid}
+	if dateRange.From != nil {
+		params.FromDate = pgtype.Timestamptz{
+			Time:  *dateRange.From,
+			Valid: true,
+		}
+	}
+	if dateRange.To != nil {
+		params.ToDate = pgtype.Timestamptz{
+			Time:  *dateRange.To,
+			Valid: true,
+		}
+	}
+	rows, err := r.queries.ListUserAttendedEvents(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("list events of user %s: %w", userID, err)
+	}
+	events := make([]event_model.Event, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, signedUpEventToModel(sqlc.ListUserSignedUpEventsRow(row)))
+	}
+	return events, nil
+}
+
+func (r *SignUpRepository) ListPendingGoogleExport(ctx context.Context, userID string) ([]event_model.Event, error) {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.queries.ListPendingGoogleExport(ctx, uid)
+	if err != nil {
+		return nil, fmt.Errorf("list events pending google export for user %s: %w", userID, err)
+	}
+	events := make([]event_model.Event, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, pendingExportEventToModel(row))
+	}
+	return events, nil
+}
+
+func (r *SignUpRepository) CountExportedGoogle(ctx context.Context, userID string) (int, error) {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return 0, err
+	}
+	count, err := r.queries.CountExportedGoogleEvents(ctx, uid)
+	if err != nil {
+		return 0, fmt.Errorf("count google exports of user %s: %w", userID, err)
+	}
+	return int(count), nil
+}
+
+func (r *SignUpRepository) MarkExportedGoogle(ctx context.Context, userID string, eventID int) error {
+	uid, err := user_model.ParseID(userID)
+	if err != nil {
+		return err
+	}
+	if _, err := r.queries.MarkSignUpExportedGoogle(ctx, sqlc.MarkSignUpExportedGoogleParams{UserID: uid, EventID: int32(eventID)}); err != nil {
+		return fmt.Errorf("mark event %d exported to google for user %s: %w", eventID, userID, err)
+	}
+	return nil
+}
+
+// pendingExportEventToModel reuses the agenda mapping. The two sqlc rows have the same fields.
+func pendingExportEventToModel(row sqlc.ListPendingGoogleExportRow) event_model.Event {
+	return signedUpEventToModel(sqlc.ListUserSignedUpEventsRow{
+		ID:           row.ID,
+		Title:        row.Title,
+		Subtitle:     row.Subtitle,
+		Description:  row.Description,
+		Schedule:     row.Schedule,
+		Url:          row.Url,
+		Tickets:      row.Tickets,
+		Ticketsurl:   row.Ticketsurl,
+		Free:         row.Free,
+		Permanent:    row.Permanent,
+		Modality:     row.Modality,
+		Images:       row.Images,
+		Videos:       row.Videos,
+		Email:        row.Email,
+		Place:        row.Place,
+		Latitude:     row.Latitude,
+		Longitude:    row.Longitude,
+		PostalCode:   row.PostalCode,
+		Municipality: row.Municipality,
+		Region:       row.Region,
+		Address:      row.Address,
+		Phone:        row.Phone,
+		Activityurl:  row.Activityurl,
+		Startdate:    row.Startdate,
+		Enddate:      row.Enddate,
+		Relatedurls:  row.Relatedurls,
+		Urlnames:     row.Urlnames,
+	})
+}
+
 // signedUpEventToModel reuses toModel so both queries map events the same way.
 func signedUpEventToModel(row sqlc.ListUserSignedUpEventsRow) event_model.Event {
-	return toModel(sqlc.Event{
+	return toModelExtended(sqlc.GetEventRow{
 		ID:           row.ID,
 		Title:        row.Title,
 		Subtitle:     row.Subtitle,
@@ -171,5 +324,10 @@ func signedUpEventToModel(row sqlc.ListUserSignedUpEventsRow) event_model.Event 
 		Activityurl:  row.Activityurl,
 		Startdate:    row.Startdate,
 		Enddate:      row.Enddate,
-	}, 0)
+		Rating:       row.Rating,
+		Creator:      row.Creator,
+		Datecreated:  row.Datecreated,
+		Code:         row.Code,
+		State:        row.State,
+	}, []string{})
 }

@@ -25,15 +25,26 @@ func (s *NotificationService) GetNotification(id int) (notification_model.Notifi
 	} else if err != nil {
 		return notification_model.Notification{}, err
 	}
+	if n.Action == "" {
+		n.Action = notification_model.DeriveAction(n)
+	}
 	return n, nil
 }
 
+// GetNotificationTypes returns the types a user can turn on or off (Administracio is always sent, DP-057;
+// SolicitudAmistat follows Social).
 func (s *NotificationService) GetNotificationTypes() ([]notification_model.NotificationType, error) {
 	n, err := s.notificationRepository.GetNotificationTypes()
 	if err != nil {
 		return []notification_model.NotificationType{}, err
 	}
-	return n, nil
+	configurable := make([]notification_model.NotificationType, 0, len(n))
+	for _, t := range n {
+		if notification_model.Configurable(t.Name) {
+			configurable = append(configurable, t)
+		}
+	}
+	return configurable, nil
 }
 
 func (s *NotificationService) GetUserNotifications(id pgtype.UUID, params map[string]any) ([]notification_model.Notification, error) {
@@ -42,6 +53,11 @@ func (s *NotificationService) GetUserNotifications(id pgtype.UUID, params map[st
 		return []notification_model.Notification{}, ErrUserNotFound
 	} else if err != nil {
 		return []notification_model.Notification{}, err
+	}
+	for i := range notifs {
+		if notifs[i].Action == "" {
+			notifs[i].Action = notification_model.DeriveAction(notifs[i])
+		}
 	}
 	return notifs, nil
 }
@@ -81,6 +97,22 @@ func (s *NotificationService) ReadUserNotifications(id pgtype.UUID) error {
 
 func (s *NotificationService) CreateReminders() ([]int32, error) {
 	ids, err := s.notificationRepository.CreateReminders()
+	if err != nil {
+		return []int32{}, err
+	}
+	return ids, nil
+}
+
+func (s *NotificationService) CreateRecommendations() ([]int32, error) {
+	ids, err := s.notificationRepository.CreateRecommendations()
+	if err != nil {
+		return []int32{}, err
+	}
+	return ids, nil
+}
+
+func (s *NotificationService) CreateRatingReminders() ([]int32, error) {
+	ids, err := s.notificationRepository.CreateRatingReminders()
 	if err != nil {
 		return []int32{}, err
 	}

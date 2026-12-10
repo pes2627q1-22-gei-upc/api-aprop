@@ -38,6 +38,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 
 ## Obertes
 
+### DP-051 · Valors d'XP per acció i llindars dels cinc nivells
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Codex · Taiga #209
+- **Context:** migració `000029_xp_gains`, `xp_service`, fluxos de completar el test, confirmar assistència, valorar i crear esdeveniments.
+- **Dubte:** la història defineix les accions, però no els punts que atorguen ni els llindars dels nivells. El mockup només mostra una barra d'exemple `340/500`. També cal confirmar si repetir el test d'interessos ha de donar XP de nou.
+- **Opcions:** A) confirmar punts i llindars amb el PO · B) adoptar els valors provisionals introduïts en aquesta tasca.
+- **Provisionalment:** `10/20/20/30` punts per completar test/confirmar assistència/valorar/crear esdeveniment; llindars `0/100/340/500/1000`. Els premis s'escriuen a la mateixa transacció que l'acció. Assistència, valoració i creació es dedupliquen per usuari/acció/esdeveniment; el test d'interessos només premia la primera compleció, també si es repeteix. Accions sense entitat (test) es dedupliquen amb índex específic; els llindars i punts continuen pendents de confirmació.
+- **Qui decideix:** PO (professor) + equip
+- **Resolució:** 2026-12-03 · l'usuari confirma els valors: 10/20/20/30 punts (test/assistència/valoració/creació) i llindars 0/100/340/500/1000; el test d'interessos només dona XP la primera vegada. Queda a la migració `000029_xp_gains` i a `xp_model`.
+
 ### DP-001 · Internacionalització de la UI
 - **Estat:** oberta
 - **Obert per:** 2026-10-16 · configuració IA (Cursor)
@@ -641,6 +651,146 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Opcions:** —
 - **Provisionalment:** els supòsits anteriors, amb `TODO(DP-050)` a `push_service.go`, `firebase_client/push.go` i `user_repository.go`.
 - **Qui decideix:** frontend (contracte i token/FID) + backend + equip (outbox, ADR)
+- **Resolució:**
+
+### DP-052 · Exportació a Google Calendar: calendari, dates i fallada parcial
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Cursor (Grok 4.7) · Taiga #200 (US #57)
+- **Context:** `google_calendar_client`, `calendar_export_service`, `agenda_handler`, migració 000033 (`SignUp.ExportedGoogle` = exportadaGoogle). Contracte amb el frontend: `POST /users/me/agenda/export-google`, cos `{"access-token"}`, `200` `{"exported","skipped","failed"}`, `400`/`401`/`502`.
+- **Dubte:**
+  1. El calendari de destí és `primary`. L'US no diu si l'usuari en pot triar un altre.
+  2. `Events.StartDate`/`EndDate` són `date`. S'envien com a esdeveniment de dia sencer. Google tracta `end.date` com a exclusiu, així que s'hi suma un dia (sense data de fi, dura un dia). No s'envia hora ni zona.
+  3. `skipped` inclou els ja marcats, les activitats vençudes o sense data d'inici i les ja presents a Google (409); `exported` són les creades en aquesta petició.
+  4. Una fallada de Google abans de qualsevol creació respon `502`; després d'una creació respon `200` amb `failed` igual al nombre d'activitats pendents del lot. Els IDs deterministes eviten duplicats en reintents/concurrència; un 409 es marca i compta com a `skipped`.
+  5. Els 401/403 de Google responen `401 google token rejected`, diferenciat de l'error d'autenticació propi. El cos de petició té límit de 4 KiB. El token OAuth (`calendar.events`) viatja al cos i no es desa. El `WriteTimeout` del servidor és 15 s: una agenda llarga pot tallar la petició.
+- **Opcions:** A) calendari `primary`, dia sencer i marcar el que ja s'ha creat abans de retornar `502` · B) calendari configurable i `dateTime` amb hora.
+- **Provisionalment:** A. Continuen pendents la selecció del calendari de destí, el format d'esdeveniment (dia sencer o horari) i el límit de durada del lot. `TODO(DP-052)` a `calendar_export_service` i `google_calendar_client`.
+- **Qui decideix:** equip + frontend
+- **Resolució:** 2026-12-03 · s'adopta A: calendari `primary`, esdeveniments de dia sencer, `200` amb `failed` en fallades parcials i `502` només si no s'ha exportat res. El límit de 15 s del servidor es revisarà si apareixen agendes molt llargues.
+
+### DP-053 · Perfil sense XP si falla el càlcul (#213)
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Antigravity (Gemini 4 Neon) · branca `feature/xp-profile-213` (Taiga #213)
+- **Context:** `internal/services/user_service/user_service.go` (`GetUserProfile`, `xpSummary`). (DP-051 = valors d'XP; DP-052 reservada en una altra branca.)
+- **Dubte:** si la consulta a `xp_service.GetUserXP` falla (p. ex. error de BD a `xp_gains`/`levels`), no està confirmat si `GET /users/me` i `GET /users/{id}` han de fallar (`500`) o servir igualment el perfil degradat.
+- **Opcions:** A) registrar `slog.Warn` i retornar el perfil amb fallback `xp_model.CalculateLevel(0, nil)` (nivell 1, 0 XP i les 5 insígnies provisionals) · B) propagar l'error i retornar `500`.
+- **Provisionalment:** A (`TODO(DP-053)` a `internal/services/user_service/user_service.go`), coherent amb el fallback dels avatars (`resolveAvatars`).
+- **Qui decideix:** backend + frontend
+- **Resolució:** 2026-12-03 · s'adopta A: si falla la consulta d'XP, el perfil es serveix amb nivell 1 i 0 XP i l'error es registra amb `slog.Warn`.
+
+### DP-054 · El distintiu actiu guarda el número de nivell, no l'id de `levels` (#217)
+- **Estat:** resolta 2026-12-03
+- **Obert per:** 2026-12-02 · Cursor (Grok 4.7) · Taiga #217
+- **Context:** migració `000030_user_active_badge`, `supabase/schemas/public/tables/users.sql`, `internal/services/user_service/active_badge.go`, `GetUserProfile`.
+- **Dubte:** `Users.ActiveBadge` no pot ser FK a `levels(id)` perquè el nivell del perfil és el número de posició 1..5 (Tasca #213) i els id de `levels` poden no ser seqüencials. Tampoc està decidit què fer amb el distintiu si l'usuari baixa de nivell o es queda sense XP.
+- **Opcions:** A) desar el número de posició (1..5) amb `CHECK`, sense FK; el distintiu seleccionat es conserva si el nivell baixa o l'XP es buida, i només es valida en seleccionar-lo contra `CurrentLevel.Number` · B) esborrar el distintiu quan el nivell actual queda per sota · C) FK a `levels(id)` i comparar amb `CurrentLevel.ID`.
+- **Provisionalment:** A. El valor es conserva també si el càlcul d'XP falla i el perfil cau al nivell 1 (DP-053). `TODO(DP-054)` a la migració, l'esquema, `active_badge.go` i `GetUserProfile`.
+- **Qui decideix:** backend + PO
+- **Resolució:** 2026-12-03 · s'adopta A: es desa el número de posició 1..5 amb `CHECK` i sense FK. Un usuari només pot pujar de nivell: l'XP no es resta mai (`xp_gains.entity_id` no té FK en cascada a `events`), així que el distintiu triat sempre és d'un nivell assolit.
+
+### DP-055 · Rol de moderador (`Users.IsAdmin`) i accés a la webapp d'administració (#333)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/admin-access-333` (Taiga #333, US #332)
+- **Context:** migració `000034_admin_role`, `admin_middleware`, `admin_service`, `router.NewAdminGroup`, `cors_middleware`, `GET /admin/me`.
+- **Dubte / supòsits:**
+  1. **Rol:** columna booleana `Users.IsAdmin` (per defecte `false`) en lloc d'una taula `Administrators`: un moderador és un `Usuari` (el model de domini ho deixa com a `TODO(confirmar)`).
+  2. **Designació segura:** no hi ha cap endpoint per donar o treure el rol. Ho fa algú de l'equip amb accés a Supabase: `UPDATE Users SET IsAdmin = true WHERE Email = '<correu>';`. La RLS de `Users` impedeix fer-ho des de clients externs.
+  3. **Codis:** sense identitat o usuari no registrat → `401`; sense el rol → `403 admin role required`; moderador amb el compte no `Active` → `403 account is not active`. El rol es comprova primer, així un usuari normal no sap res més.
+  4. **Grup `/admin/*`:** qualsevol ruta sota `/admin/` (fins i tot inexistent) passa per `RequireAdmin`; un no moderador rep `403` abans que `404`.
+  5. **CORS:** nova variable `CORS_ADMIN_ORIGINS` (orígens de la webapp separats per comes) que s'afegeix a `CORS_ALLOWED_ORIGINS`. Amb el valor per defecte `*` no cal. El token va a la capçalera `Authorization`, no a galetes: no s'activen credencials CORS.
+  6. **Mode local sense Firebase:** com a la resta de l'API, la capçalera `X-User-ID` identifica l'usuari; en aquest mode qualsevol pot fer-se passar per un moderador si en sap l'UUID. No afecta producció (amb credencials de Firebase el middleware no llegeix la capçalera).
+- **Opcions:** —
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-055)` a la migració 000034 i a `admin_middleware.go`).
+- **Qui decideix:** backend + equip de la webapp (Tasca #334)
+- **Resolució:**
+
+### DP-056 · Denúncies: taula `Reports`, codis i límits (#173, #177)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/reports-173-177` (Taiga #173 i #177, US #41 i #44)
+- **Context:** migració `000035_reports`, `report_service`, `report_handler`, `queries/reports.sql`.
+- **Dubte / supòsits:**
+  1. **Una sola taula** `Reports` amb `Type` (`User`/`Event`) i dues FK excloents (`ReportedUser`, `ReportedEvent` → `UnofficialEvents`) en lloc de dues taules: la llista de la webapp les barreja i les dues comparteixen estat i resolució.
+  2. **Valors:** `State` `Pending`/`Accepted`/`Rejected` (el model de domini deixava `Rebutjada` per confirmar) i `Type` `User`/`Event`, en anglès com `UnofficialEventState`. Són `Varchar` amb `CHECK` (no `ENUM`) per evitar els blocs `DO $$` que sqlc no llegeix.
+  3. **Moderador:** columna `ResolvedBy` (UUID d'un usuari amb `IsAdmin`, DP-055) i text lliure `Resolution`. `ExOfficio` marca les denúncies d'ofici (ja `Accepted`) de la moderació proactiva (#176, #339).
+  4. **R15** amb `CHECK`: `DateResolved` existeix ⇔ `State ≠ Pending` i `DateResolved ≥ DateCreated`. `ResolvedBy` **no** és obligatori a la BD perquè passa a `NULL` si el moderador esborra el compte (RGPD); el backend sempre el desa en resoldre.
+  5. **RGPD:** les denúncies s'esborren amb l'usuari o l'esdeveniment denunciat (`ON DELETE CASCADE`); el denunciant i el moderador passen a `NULL`.
+  6. **Codis:** R14 (autodenúncia o esdeveniment propi) → `400`, com R2 al bloqueig; esdeveniment oficial/extern/retirat → `422`; denúncia pendent repetida del mateix denunciant → `409` (índexs únics parcials). Es poden denunciar esdeveniments cancel·lats i usuaris desactivats.
+  7. **Límits:** motiu obligatori de com a molt 1000 caràcters; paginació `pageNum`/`pageSize` (20 per defecte, màx. 50) com `GET /users?q=`.
+  8. **Filtre `user-id`** de `GET /admin/reports`: inclou les denúncies contra l'usuari i les dels esdeveniments que ha creat (historial de la fitxa d'usuari, US #338).
+- **Opcions:** —
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-056)` a la migració 000035 i a `report_service.go`).
+- **Qui decideix:** backend + frontend (pantalles de denunciar) + webapp
+- **Resolució:**
+
+### DP-057 · Revisió i retirada d'esdeveniments no oficials des de la webapp (#336, #176)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/unofficial-review-336-176` (Taiga #336 i #176, US #335 i #43)
+- **Context:** migració `000036_unofficial_event_review`, `moderation_service`, `moderation_repository`, `admin_handler/events.go`, `queries/moderation.sql`, `EventRepository.Update`/`UpdateImage`.
+- **Dubte / supòsits:**
+  1. **Estat de revisió** separat de l'estat del `NoOficial`: `UnofficialEvents.ReviewStatus` `Pending`/`Approved`/`Withdrawn` (`Varchar` amb `CHECK`), `ReviewedBy` i `ReviewedAt`. Retirar posa `Withdrawn` a `State` i a `ReviewStatus` alhora. Els esdeveniments existents comencen `Pending` (cap no s'havia revisat), excepte els ja retirats.
+  2. **Tornar a `Pending`:** només si un esdeveniment `Approved` canvia de títol, descripció o imatge (també amb `POST /events/{id}/image`), comparant amb el valor desat dins la mateixa transacció. Canviar dates, lloc o categories no el torna al backlog.
+  3. **Retirada d'ofici:** crea una denúncia `Event` `Accepted` amb `ExOfficio`, `Reporter` = moderador i `Resolution` «Esdeveniment retirat: <motiu>»; a més **accepta totes les denúncies pendents** sobre l'esdeveniment amb el mateix moderador. Es pot retirar un esdeveniment `Active` o `Cancelled`; ja `Withdrawn` → `409`.
+  4. **Notificacions:** els inscrits (excepte el creador) reben una notificació de tipus `Cancelacio` («<títol> s'ha retirat.»), filtrada per `AllowedNotifications` com la cancel·lació. El creador rep sempre un avís amb el motiu de tipus nou `Administracio` (revisió de la PR #95): és un avís de moderació que no es pot desactivar, de manera que no surt a `GET /notificationtypes` ni a `allowed-notif-types` (`400` si s'hi envia) i no es filtra per `AllowedNotifications`. La migració 000036 l'insereix i `NumNotificationTypes` passa a 6.
+  5. **Codis:** R14 (esdeveniment propi del moderador) → `403`; oficial o extern → `422`; inexistent → `404`. Aprovar un esdeveniment ja aprovat el torna a aprovar (actualitza revisor i data).
+  6. **Regles dins la transacció:** el repositori bloqueja la fila (`FOR UPDATE`) i el servei hi aplica R14/R7 amb un *callback*, per evitar curses entre dos moderadors.
+  7. **Paginació i ordre:** `pageNum`/`pageSize` (20, màx. 50); el backlog `Pending` va del més antic al més recent (FIFO), les altres llistes del més recent al més antic.
+- **Opcions:** —
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-057)` a la migració 000036 i a `moderation_service.go`).
+- **Qui decideix:** backend + webapp (Tasques web de #335 i #43) + PO
+- **Resolució:**
+
+### DP-058 · Alertes automàtiques de contingut il·lícit en text i imatge (#328, #330)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/content-moderation-328-330` (Taiga #328 i #330, US #306 i #307)
+- **Context:** migració `000037_content_moderation`, `text_moderation_service`, `moderation_service/image_moderation.go`, `EventService.WithTextModerator`, `admin_handler/events.go`, `queries/moderation.sql`.
+- **Dubte / supòsits:**
+  1. **Text — filtre lèxic propi**, sense servei extern (cap clau ni cost, determinista i provable): llista de termes en català, castellà i anglès per categories amb pes (contingut sexual 0,9; violència o odi 0,9; drogues 0,8; armes 0,8; insults 0,6; estafa o spam 0,55). Normalitza minúscules, accents, `l·l`, *leetspeak* entre lletres (`p0rn0`) i lletres repetides (`merdaaa`). Puntuació = pes de la pitjor categoria + 0,05 per cada altre terme (màx. 1); avís a partir de **0,5**. Les paraules ambigües («coca», «porros», «crack», «matar», «speed») s'han deixat fora a consciència per evitar falsos positius. És darrere la interfície `Checker`: es pot canviar per un classificador (p. ex. un model de Groq) sense tocar la resta.
+  2. **Quan es comprova el text:** en crear i en editar un `NoOficial` (de manera síncrona, amb un límit de 5 s), i a l'arrencada per als esdeveniments que encara no s'havien comprovat (*backfill*). Un error de la comprovació **mai no fa fallar** la petició: només es registra al log. `TEXT_MODERATION=off` la desactiva. Si una edició canvia el títol o la descripció, la mateixa transacció d'`EventRepository.Update` posa `TextCheckedAt = NULL` (revisió de la PR #96), de manera que si la comprovació posterior falla o està desactivada el *backfill* de la propera arrencada el torna a revisar; l'alerta anterior es manté fins llavors. Els termes del lèxic es normalitzen com el text (els números es conserven com a paraules per a «ak 47» i una paraula d'una sola lletra repetida en conserva tres, «xxx»), i un test comprova que cada terme coincideix amb si mateix.
+  3. **Una alerta no bloqueja res:** l'esdeveniment es publica igual; l'alerta només el posa a la llista prioritària (`GET /admin/events/unofficial?flagged=true`, ordenada pel risc més alt de text o imatge). El moderador decideix amb `approve`/`withdraw` (DP-057). L'alerta no crea cap denúncia: la denúncia d'ofici només es crea en retirar.
+  4. **Imatge — nsfwjs al navegador de la webapp** (com diu la tasca): el backend no descarrega ni analitza imatges. La webapp envia les prediccions a `POST /admin/events/{id}/image-scan` (`{"image": "<URL analitzada>", "predictions": [{"class-name": "Porn", "probability": 0.93}, ...]}`) i el backend en calcula l'alerta: la classe de risc (`Porn`, `Hentai`, `Sexy`) amb més probabilitat, avís a partir de **0,6**. Només es desa si `image` encara és la imatge de l'esdeveniment (si no, `409`); una imatge nova esborra l'anàlisi perquè es torni a fer (`image-scanned=false`).
+  5. **CORS de les imatges:** nsfwjs ha de llegir els píxels, i per això la imatge ha d'arribar amb CORS. Les imatges pujades amb `POST /events/{id}/image` són al bucket públic de Supabase Storage, que ja respon amb `Access-Control-Allow-Origin: *`. **No s'ha fet cap proxy d'imatges al backend**, per no obrir un SSRF. Si una imatge externa no es pot llegir, la webapp no la pot analitzar i l'esdeveniment queda amb `image-scanned=false`.
+  6. **R14 també aquí:** un moderador no pot desar l'anàlisi d'un esdeveniment propi (`403`), perquè no pugui treure's una alerta.
+- **Opcions:** text amb un LLM (Groq) en lloc del filtre lèxic (més context, però cost, latència i no determinista); anàlisi d'imatge al backend (requereix TensorFlow o un servei extern).
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-058)` a la migració 000037, a `text_moderation.go` i a `image_moderation.go`).
+- **Qui decideix:** backend + webapp (Tasques web de #306 i #307) + moderadors per als llindars i el lèxic
+- **Resolució:**
+
+### DP-059 · Desactivació d'usuaris i resolució de denúncies (#339, #175)
+- **Estat:** oberta
+- **Obert per:** 2026-12-06 · Claude Code (Opus 5.5) · branca `feature/user-moderation-339-175` (Taiga #339 i #175, US #338 i #42)
+- **Context:** migració `000038_user_moderation`, `moderation_service/users.go`, `user_moderation_repository.go`, `queries/user_moderation.sql`, `admin_handler/users.go`, `auth_service.ResolveUserID`, `firebase_client.AccountDisabler`.
+- **Dubte / supòsits:**
+  1. **Estat `Deactivated`** a `AccountStates` (l'UML diu «Desactivat» sense el valor actiu: `Active`), amb `DeactivatedBy`, `DeactivatedAt` i `DeactivationReason` a `Users`.
+  2. **R6:** desactivar sense denúncia crea una DenúnciaUsuari d'ofici `Accepted` amb el motiu (com la retirada d'ofici, DP-057) i accepta totes les pendents contra l'usuari. Acceptar una denúncia (`POST /admin/reports/{id}/resolve`) desactiva amb aquesta denúncia, sense crear-ne cap d'ofici.
+  3. **R7:** es retiren tots els no oficials de l'usuari que no ho estiguessin (`Active` i `Cancelled`), marcats amb `WithdrawnByDeactivation` i el seu `PreviousState`. Només es notifiquen els inscrits dels que eren actius (els cancel·lats ja ho van ser). **No es resolen** les denúncies pendents sobre aquests esdeveniments: queden per als moderadors.
+  4. **Reactivar** (`POST /admin/users/{id}/reactivate`, no demanat explícitament però necessari per desfer errors): el compte torna a `Active`, els esdeveniments retirats per la desactivació recuperen l'estat i tornen al backlog `Pending`; els retirats un per un continuen retirats. Les denúncies acceptades no es toquen (R6 només obliga mentre està desactivat).
+  5. **R14:** un moderador no es desactiva ni es reactiva a si mateix (`403`) i no resol denúncies contra ell ni sobre els seus esdeveniments. **Supòsit afegit:** un moderador tampoc no pot desactivar un altre moderador (`403`; primer cal treure-li el rol `IsAdmin`), per evitar que dos moderadors es desactivin entre ells. Sí que pot rebutjar una denúncia contra un altre moderador.
+  6. **Firebase:** després del commit es deshabilita el compte i se'n revoquen els *refresh tokens* (el middleware ja usa `VerifyIDTokenAndCheckRevoked`). És *best effort*: si falla, la resposta porta `firebase-synced: false` i l'API rebutja igualment l'usuari, perquè `ResolveUserID` comprova l'estat a la BD (`403 account deactivated`, també a `POST /auth/sync`). Sense credencials de Firebase (desenvolupament) només hi ha el bloqueig de la BD.
+  7. **Bloquejos:** es bloqueja primer l'usuari o l'esdeveniment i després la denúncia, en el mateix ordre a totes les operacions, per evitar *deadlocks* entre dos moderadors.
+  8. **Denúncia acceptada sobre un esdeveniment retirat per la desactivació** (revisió de la PR #97): l'esdeveniment ja és `Withdrawn` i no es torna a retirar, però s'esborren `WithdrawnByDeactivation` i `PreviousState`, de manera que una reactivació posterior del creador **no el restaura** (R7, R15).
+  9. **`403 account deactivated` al contracte:** és a `components/responses/AccountDeactivated` de l'OpenAPI, a la descripció general i a totes les operacions autenticades que no tenien un `403` propi (les que ja en tenien, com `/admin/*`, el cobreixen amb la descripció general).
+  10. **Dret de supressió (RGPD) d'un compte desactivat** (revisió de la PR #97): **provisionalment, un usuari desactivat no pot fer `DELETE /users/me`** (`403 account deactivated`). Motius: (a) normalment no pot ni obtenir un token, perquè la desactivació deshabilita el compte de Firebase; (b) esborrar el compte eliminaria les dades que justifiquen la desactivació (denúncies, esdeveniments retirats) mentre la decisió de moderació pot ser revisada. La supressió es pot sol·licitar per un altre canal (contacte de l'equip) i un moderador pot reactivar el compte perquè l'usuari l'esborri, o esborrar-lo des de la BD.
+- **Opcions:** permetre desactivar moderadors (amb una confirmació a la webapp); resoldre també les denúncies d'esdeveniments en desactivar; permetre `DELETE /users/me` a un compte desactivat (caldria un camí d'autenticació que accepti els comptes desactivats només per a aquesta ruta, i decidir què es conserva de les denúncies) o un endpoint de moderador per esborrar-lo.
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-059)` a la migració 000038 i a `user_handler.DeleteMyAccount`).
+- **Qui decideix:** backend + webapp (Tasques web de #338 i #42) + PO
+### DP-060 · Límits de longitud dels camps d'esdeveniment que el formulari no limita
+- **Estat:** oberta
+- **Obert per:** 2026-12-07 · Cursor (Grok 4.7) · Taiga #291
+- **Context:** `POST /events` i `PUT /events/{id}`, `event_service.validateUnofficialEvent`, formulari `create_activity_view_model.dart`.
+- **Dubte:** el formulari limita títol (80), descripció (1000), indicacions (200, desades a `address`), nota d'horari (120; l'horari desat inclou l'hora i arriba a 140) i categories (3), i exigeix `http`/`https` a l'enllaç en línia. No hi ha `maxLength` per a `subtitle`, `municipality`, `tickets`, `url`, `tickets-url`, `related-urls`, `url-names`, `email`, `phone`, `postal-code`, `region`, `images` ni `videos`. `place` tampoc no és un camp del formulari: el client només el mostra junt amb `address`.
+- **Opcions:** A) limitar només el que el formulari limita, i `place` amb el mateix màxim que les indicacions (200) · B) inventar un màxim comú per a la resta de textos.
+- **Provisionalment:** A. `TODO(DP-060)` a `validateUnofficialEvent`. No s'ha inventat cap màxim per als camps sense límit al client.
+- **Qui decideix:** backend + frontend
+- **Resolució:**
+
+### DP-061 · Traducció dels avisos d'Administració amb una cau en memòria (#355)
+- **Estat:** oberta
+- **Obert per:** 2026-12-08 · Claude Code (Opus 5.5) · branca `feature/fix-avisos-multiidioma-355` (Taiga #355, revisió de la PR #110)
+- **Context:** `translation_service.TranslateNotifications`, `translateAdminNotificationTexts`, `textCache`.
+- **Dubte:** el text dels avisos `Administracio` inclou el motiu lliure del moderador, que no depèn de cap esdeveniment, i per això no es pot desar a `EventTranslations` (clau per esdeveniment i `SourceHash`). Els altres tipus només tradueixen `event-title`; el seu `text` es queda en català.
+- **Opcions:** A) cau en memòria per procés, clau (idioma, SHA-256 del text) · B) taula nova `NotificationTranslations` persistent.
+- **Provisionalment:** A. Màxim 512 entrades (en arribar-hi es buida sencera) i 25 traduccions noves per petició dins el límit de 12 s; es perd en reiniciar, i cada instància té la seva. Si falla la traducció es retorna el text en català i no es desa. `TODO(DP-061)` a `translation_service.go`.
+- **Qui decideix:** backend
 - **Resolució:**
 
 ## Resoltes

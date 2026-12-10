@@ -10,6 +10,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/rating_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/rating_repository"
 )
 
@@ -95,7 +96,8 @@ func (s *RatingService) Rate(ctx context.Context, userID string, eventID, score 
 		return rating_model.Rating{}, ErrEventCanceled
 	}
 
-	created, err := s.ratings.Create(ctx, userID, eventID, score)
+	award := &xp_model.Award{Action: "event_rated", Points: xp_model.PointsEventRated}
+	created, err := s.ratings.Create(ctx, userID, eventID, score, award)
 	if errors.Is(err, rating_repository.ErrEventNotFound) {
 		return rating_model.Rating{}, fmt.Errorf("%w: %w", ErrEventNotFound, err)
 	}

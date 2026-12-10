@@ -28,7 +28,6 @@ func TestMigrationsInSyncWithSupabase(t *testing.T) {
 
 	upFiles := make(map[int]string)
 	downFiles := make(map[int]string)
-	maxSeq := 0
 
 	for _, entry := range migEntries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
@@ -40,9 +39,6 @@ func TestMigrationsInSyncWithSupabase(t *testing.T) {
 				t.Fatalf("duplicate migration sequence %06d: %s and %s", seq, prev, entry.Name())
 			}
 			upFiles[seq] = entry.Name()
-			if seq > maxSeq {
-				maxSeq = seq
-			}
 			continue
 		}
 		if m := downFileRe.FindStringSubmatch(entry.Name()); m != nil {
@@ -56,16 +52,20 @@ func TestMigrationsInSyncWithSupabase(t *testing.T) {
 		t.Errorf("unexpected migration filename in migrations/: %s", entry.Name())
 	}
 
-	if maxSeq == 0 {
+	if len(upFiles) == 0 {
 		t.Fatal("no migrations found in migrations/")
 	}
 
-	for seq := 1; seq <= maxSeq; seq++ {
-		if _, ok := upFiles[seq]; !ok {
-			t.Errorf("missing up migration for sequence %06d in migrations/", seq)
-		}
+	// Sequence gaps are valid: parallel feature branches can reserve a migration
+	// number before their changes are merged. Require matching up/down files instead.
+	for seq := range upFiles {
 		if _, ok := downFiles[seq]; !ok {
 			t.Errorf("missing down migration for sequence %06d in migrations/", seq)
+		}
+	}
+	for seq, name := range downFiles {
+		if _, ok := upFiles[seq]; !ok {
+			t.Errorf("down migration %s has no matching up migration", name)
 		}
 	}
 
@@ -115,6 +115,44 @@ func TestMigrationsInSyncWithSupabase(t *testing.T) {
 	for seq, supaName := range supaFiles {
 		if _, ok := upFiles[seq]; !ok {
 			t.Errorf("supabase/migrations/%s has no matching migrations/%06d_*.up.sql", supaName, seq)
+		}
+	}
+}
+
+func TestXPGainDedupeIndexes(t *testing.T) {
+	b, err := fs.ReadFile(migrations.EmbedFS, "000029_xp_gains.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(b)
+	for _, index := range []string{
+		"ON xp_gains (userid, action, date) WHERE entity_id IS NULL",
+		"ON xp_gains (userid, action, entity_id) WHERE entity_id IS NOT NULL",
+		"ON xp_gains (userid, action) WHERE action = 'interest_test_completed' AND entity_id IS NULL",
+	} {
+		if !strings.Contains(sql, index) {
+			t.Errorf("XP deduplication index definition missing: %s", index)
+		}
+	}
+}
+
+func TestValoracioMigrationBackfillsAllowedNotifications(t *testing.T) {
+	b, err := fs.ReadFile(migrations.EmbedFS, "000043_enable_valoracio_notifications.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := strings.ToLower(string(b))
+	for _, fragment := range []string{
+		"insert into notificationtypes (name)",
+		"'valoracio'",
+		"on conflict (name) do nothing",
+		"insert into allowednotifications (settings, notificationtype)",
+		"from settings",
+		"join notificationtypes",
+		"on conflict (settings, notificationtype) do nothing",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Errorf("000043_enable_valoracio_notifications.up.sql missing expected SQL fragment: %s", fragment)
 		}
 	}
 }

@@ -24,6 +24,8 @@ type mockUserRepo struct {
 	showPlans               map[int]bool
 	languages               map[int]string
 	pushEnabled             map[int]bool
+	allowedNotifTypes       map[int][]int
+	getSettingsErr          error
 	friends                 map[pgtype.UUID]map[pgtype.UUID]bool
 	plansCount              map[pgtype.UUID]int
 	completedPlans          map[pgtype.UUID]int
@@ -39,6 +41,7 @@ type mockUserRepo struct {
 	isBlockedResult         bool
 	isBlockedErr            error
 	areFriendsErr           error
+	sendFriendRequestDate   time.Time
 	sendFriendRequestErr    error
 	acceptFriendRequestErr  error
 	denyFriendRequestErr    error
@@ -65,20 +68,23 @@ type mockUserRepo struct {
 	searchQuery     string
 	searchLimit     int
 	searchOffset    int
+
+	updateProfileBadgeCalls int
 }
 
 func newMockUserRepo() *mockUserRepo {
 	return &mockUserRepo{
-		usersByID:       make(map[pgtype.UUID]*user_model.User),
-		showPlans:       make(map[int]bool),
-		languages:       make(map[int]string),
-		pushEnabled:     make(map[int]bool),
-		friends:         make(map[pgtype.UUID]map[pgtype.UUID]bool),
-		plansCount:      make(map[pgtype.UUID]int),
-		completedPlans:  make(map[pgtype.UUID]int),
-		reliability:     make(map[pgtype.UUID]*float32),
-		receivedRatings: make(map[pgtype.UUID][]user_model.ReceivedRating),
-		createdEvents:   make(map[pgtype.UUID][]event_model.Event),
+		usersByID:         make(map[pgtype.UUID]*user_model.User),
+		showPlans:         make(map[int]bool),
+		languages:         make(map[int]string),
+		pushEnabled:       make(map[int]bool),
+		allowedNotifTypes: make(map[int][]int),
+		friends:           make(map[pgtype.UUID]map[pgtype.UUID]bool),
+		plansCount:        make(map[pgtype.UUID]int),
+		completedPlans:    make(map[pgtype.UUID]int),
+		reliability:       make(map[pgtype.UUID]*float32),
+		receivedRatings:   make(map[pgtype.UUID][]user_model.ReceivedRating),
+		createdEvents:     make(map[pgtype.UUID][]event_model.Event),
 	}
 }
 
@@ -97,7 +103,16 @@ func (m *mockUserRepo) GetByID(_ context.Context, id pgtype.UUID) (user_model.Us
 }
 
 func (m *mockUserRepo) GetSettings(_ context.Context, settings int) (user_model.Settings, error) {
-	return user_model.Settings{ID: settings, ShowPlans: m.showPlans[settings], Language: m.languages[settings], PushEnabled: m.pushEnabled[settings]}, nil
+	if m.getSettingsErr != nil {
+		return user_model.Settings{}, m.getSettingsErr
+	}
+	return user_model.Settings{
+		ID:                settings,
+		ShowPlans:         m.showPlans[settings],
+		Language:          m.languages[settings],
+		PushEnabled:       m.pushEnabled[settings],
+		AllowedNotifTypes: m.allowedNotifTypes[settings],
+	}, nil
 }
 
 func (m *mockUserRepo) GetByUsername(_ context.Context, username string) (user_model.User, error) {
@@ -161,7 +176,7 @@ func (m *mockUserRepo) ListCreatedEvents(_ context.Context, creatorUUID pgtype.U
 	return m.createdEvents[creatorUUID], nil
 }
 
-func (m *mockUserRepo) UpdateProfile(_ context.Context, id pgtype.UUID, name, username, biography, profilePicture *string) (user_model.User, error) {
+func (m *mockUserRepo) UpdateProfile(_ context.Context, id pgtype.UUID, name, username, biography, profilePicture *string, setActiveBadge bool, activeBadge *int) (user_model.User, error) {
 	target, ok := m.usersByID[id]
 	if !ok {
 		return user_model.User{}, user_repository.ErrUserNotFound
@@ -182,6 +197,10 @@ func (m *mockUserRepo) UpdateProfile(_ context.Context, id pgtype.UUID, name, us
 	}
 	if profilePicture != nil {
 		target.ProfilePicture = *profilePicture
+	}
+	if setActiveBadge {
+		m.updateProfileBadgeCalls++
+		target.ActiveBadge = activeBadge
 	}
 	return *target, nil
 }
@@ -208,8 +227,20 @@ func (m *mockUserRepo) IsBlocked(_ context.Context, _, _ pgtype.UUID) (bool, err
 	return m.isBlockedResult, m.isBlockedErr
 }
 
-func (m *mockUserRepo) SendFriendRequest(_ context.Context, _, _ pgtype.UUID) (user_model.FriendRequest, error) {
-	return user_model.FriendRequest{}, m.sendFriendRequestErr
+func (m *mockUserRepo) SendFriendRequest(_ context.Context, sender, receiver pgtype.UUID) (user_model.FriendRequest, error) {
+	if m.sendFriendRequestErr != nil {
+		return user_model.FriendRequest{}, m.sendFriendRequestErr
+	}
+	dateSent := m.sendFriendRequestDate
+	if dateSent.IsZero() {
+		dateSent = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	}
+	return user_model.FriendRequest{
+		Sender:   sender,
+		Receiver: receiver,
+		DateSent: dateSent,
+		State:    "Pending",
+	}, nil
 }
 
 func (m *mockUserRepo) AcceptFriendRequest(_ context.Context, _, _ pgtype.UUID, _ time.Time) (user_model.FriendRequest, error) {
@@ -268,6 +299,7 @@ func (m *mockUserRepo) DeleteUser(ctx context.Context, id pgtype.UUID, beforeCom
 type mockNotificationRepo struct {
 	getTypeErr error
 	createErr  error
+	typeIDs    map[string]int
 	created    []notification_model.Notification
 }
 
@@ -279,7 +311,9 @@ func (m *mockNotificationRepo) ReadUserNotifications(id pgtype.UUID) error { ret
 func (m *mockNotificationRepo) GetNotificationTypes() ([]notification_model.NotificationType, error) {
 	return []notification_model.NotificationType{}, nil
 }
-func (m *mockNotificationRepo) CreateReminders() ([]int32, error) { return []int32{}, nil }
+func (m *mockNotificationRepo) CreateReminders() ([]int32, error)       { return []int32{}, nil }
+func (m *mockNotificationRepo) CreateRatingReminders() ([]int32, error) { return []int32{}, nil }
+func (m *mockNotificationRepo) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
 func (f *mockNotificationRepo) CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error) {
 	return []int32{}, nil
 }
@@ -293,7 +327,15 @@ func (m *mockNotificationRepo) Create(n notification_model.Notification) (int, e
 }
 
 func (m *mockNotificationRepo) GetNotificationTypeByName(name string) (int, error) {
-	return 1, m.getTypeErr
+	if m.getTypeErr != nil {
+		return 0, m.getTypeErr
+	}
+	if m.typeIDs != nil {
+		if id, ok := m.typeIDs[name]; ok {
+			return id, nil
+		}
+	}
+	return 1, nil
 }
 
 type mockS3Client struct {
@@ -660,6 +702,31 @@ func TestUpdateProfile_R1_Validations(t *testing.T) {
 		t.Errorf("expected ErrInvalidInput for too long name, got %v", err)
 	}
 
+	// Dots are allowed when the username starts and ends with a letter or digit (Issue #314).
+	dotted := "pepe.garcia"
+	profile, err := svc.UpdateProfile(context.Background(), "fb-alice", user_service.UpdateProfileInput{
+		Username: &dotted,
+	})
+	if err != nil {
+		t.Fatalf("username %q: unexpected error: %v", dotted, err)
+	}
+	if profile.Username != dotted || repo.usersByID[u.ID].Username != dotted {
+		t.Errorf("username = %q, stored = %q, want %q", profile.Username, repo.usersByID[u.ID].Username, dotted)
+	}
+
+	for _, bad := range []string{".pepe", "pepe.", "pepe..garcia", "pepe garcia", "pepe@garcia"} {
+		before := repo.usersByID[u.ID].Username
+		_, err := svc.UpdateProfile(context.Background(), "fb-alice", user_service.UpdateProfileInput{
+			Username: &bad,
+		})
+		if !errors.Is(err, user_service.ErrInvalidInput) {
+			t.Errorf("username %q: err = %v, want ErrInvalidInput", bad, err)
+		}
+		if repo.usersByID[u.ID].Username != before {
+			t.Errorf("username %q was stored", bad)
+		}
+	}
+
 	// Bio too long (> 500)
 	longBio := strings.Repeat("B", 501)
 	_, err = svc.UpdateProfile(context.Background(), "fb-alice", user_service.UpdateProfileInput{
@@ -902,6 +969,99 @@ func TestSendFriendRequest(t *testing.T) {
 	}
 }
 
+func TestSendFriendRequest_Notification(t *testing.T) {
+	const (
+		socialTypeID           = 1
+		recordatoriTypeID      = 3
+		solicitudAmistatTypeID = 6
+	)
+	requestDate := time.Date(2026, 12, 7, 14, 30, 0, 0, time.UTC)
+
+	tests := []struct {
+		name              string
+		receiverAllowed   []int
+		getSettingsErr    error
+		wantNotifications int
+	}{
+		{
+			name:              "social allowed creates SolicitudAmistat notification",
+			receiverAllowed:   []int{socialTypeID},
+			wantNotifications: 1,
+		},
+		{
+			name:              "social disabled does not create notification",
+			receiverAllowed:   []int{recordatoriTypeID},
+			wantNotifications: 0,
+		},
+		{
+			name:              "social disabled ignores SolicitudAmistat id in settings",
+			receiverAllowed:   []int{solicitudAmistatTypeID},
+			wantNotifications: 0,
+		},
+		{
+			name:              "settings lookup error skips notification without failing request",
+			receiverAllowed:   []int{socialTypeID},
+			getSettingsErr:    errDatabase,
+			wantNotifications: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockUserRepo()
+			alice := user_model.User{ID: testID(1), FirebaseUID: "fb-alice", Username: "alice", Settings: 1}
+			bob := user_model.User{ID: testID(2), FirebaseUID: "fb-bob", Username: "bob", Settings: 2}
+			repo.addUser(alice, true)
+			repo.addUser(bob, true)
+			repo.allowedNotifTypes[bob.Settings] = tt.receiverAllowed
+			repo.getSettingsErr = tt.getSettingsErr
+			repo.sendFriendRequestDate = requestDate
+
+			notifRepo := &mockNotificationRepo{
+				typeIDs: map[string]int{
+					"Social":           socialTypeID,
+					"Recordatori":      recordatoriTypeID,
+					"SolicitudAmistat": solicitudAmistatTypeID,
+				},
+			}
+
+			svc := user_service.NewUserService(repo, notifRepo, &mockS3Client{}, nil)
+			req, err := svc.SendFriendRequest(context.Background(), "fb-alice", "fb-bob")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !req.DateSent.Equal(requestDate) {
+				t.Errorf("request DateSent = %v, want %v", req.DateSent, requestDate)
+			}
+
+			if len(notifRepo.created) != tt.wantNotifications {
+				t.Fatalf("created %d notifications, want %d", len(notifRepo.created), tt.wantNotifications)
+			}
+			if tt.wantNotifications == 0 {
+				return
+			}
+
+			got := notifRepo.created[0]
+			if got.UserID != bob.ID {
+				t.Errorf("notification UserID = %v, want receiver %v", got.UserID, bob.ID)
+			}
+			if got.Friend != alice.ID {
+				t.Errorf("notification Friend = %v, want sender %v", got.Friend, alice.ID)
+			}
+			if got.Type != solicitudAmistatTypeID {
+				t.Errorf("notification Type = %d, want SolicitudAmistat (%d)", got.Type, solicitudAmistatTypeID)
+			}
+			if !got.RequestDate.Valid || !got.RequestDate.Time.Equal(requestDate) {
+				t.Errorf("notification RequestDate = %+v, want valid %v", got.RequestDate, requestDate)
+			}
+			wantText := "alice t'ha enviat una sol·licitud d'amistat."
+			if got.Text != wantText {
+				t.Errorf("notification Text = %q, want %q", got.Text, wantText)
+			}
+		})
+	}
+}
+
 func TestFriendRequestActions(t *testing.T) {
 	actions := []struct {
 		name   string
@@ -1032,19 +1192,27 @@ func TestFriendActions_NotificationFailure(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newMockUserRepo()
-			alice := user_model.User{ID: testID(1), FirebaseUID: "fb-alice", Username: "alice"}
-			bob := user_model.User{ID: testID(2), FirebaseUID: "fb-bob", Username: "bob"}
+			alice := user_model.User{ID: testID(1), FirebaseUID: "fb-alice", Username: "alice", Settings: 1}
+			bob := user_model.User{ID: testID(2), FirebaseUID: "fb-bob", Username: "bob", Settings: 2}
 
 			repo.addUser(alice, true)
 			repo.addUser(bob, true)
-			repo.friends[alice.ID] = map[pgtype.UUID]bool{bob.ID: true}
+			repo.allowedNotifTypes[bob.Settings] = []int{1}
 
 			notifRepo := &mockNotificationRepo{
 				getTypeErr: tt.getTypeErr,
 				createErr:  tt.createErr,
+				typeIDs:    map[string]int{"Social": 1, "SolicitudAmistat": 6},
 			}
 
 			svc := user_service.NewUserService(repo, notifRepo, &mockS3Client{}, nil)
+
+			_, sendErr := svc.SendFriendRequest(context.Background(), "fb-alice", "fb-bob")
+			if sendErr != nil {
+				t.Errorf("send friend request should succeed despite notification failure: %v", sendErr)
+			}
+
+			repo.friends[alice.ID] = map[pgtype.UUID]bool{bob.ID: true}
 
 			_, acceptErr := svc.AcceptFriendRequest(context.Background(), "fb-alice", "fb-bob", time.Now())
 			if acceptErr != nil {

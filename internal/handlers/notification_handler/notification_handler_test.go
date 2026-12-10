@@ -1,6 +1,7 @@
 package notification_handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +13,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"api-aprop/internal/clients/firebase_client"
+	"api-aprop/internal/clients/translate_client"
 	"api-aprop/internal/handlers/requester"
+	"api-aprop/internal/middleware/auth_middleware"
 	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/repositories/translation_repository"
 	"api-aprop/internal/services/notification_service"
+	"api-aprop/internal/services/translation_service"
 )
 
 const (
@@ -78,7 +84,9 @@ func (s *fakeNotificationService) GetNotificationTypes() ([]notification_model.N
 		{ID: 3, Name: "Recomanacio"},
 	}, s.getNotificationTypesError
 }
-func (s *fakeNotificationService) CreateReminders() ([]int32, error) { return []int32{}, nil }
+func (s *fakeNotificationService) CreateReminders() ([]int32, error)       { return []int32{}, nil }
+func (s *fakeNotificationService) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
+func (s *fakeNotificationService) CreateRatingReminders() ([]int32, error) { return []int32{}, nil }
 
 func newMux(s notification_service.Service) *http.ServeMux {
 	h := NewNotificationHandler(s)
@@ -288,4 +296,275 @@ func TestGetNotificationTypes(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fakeTranslationRepo struct {
+	userLang string
+	langErr  error
+	cache    map[int]translation_repository.Translation
+}
+
+func (f *fakeTranslationRepo) GetTranslations(_ context.Context, _ string, ids []int) (map[int]translation_repository.Translation, error) {
+	out := make(map[int]translation_repository.Translation)
+	for _, id := range ids {
+		if t, ok := f.cache[id]; ok {
+			out[id] = t
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeTranslationRepo) SaveTranslation(_ context.Context, _ string, eventID int, tr translation_repository.Translation) error {
+	if f.cache == nil {
+		f.cache = make(map[int]translation_repository.Translation)
+	}
+	f.cache[eventID] = tr
+	return nil
+}
+
+func (f *fakeTranslationRepo) GetUserLanguage(_ context.Context, _ string) (string, error) {
+	return f.userLang, f.langErr
+}
+
+type fakeResolver struct {
+	id string
+}
+
+func (r fakeResolver) ResolveUserID(_ context.Context, _ string) (string, error) {
+	return r.id, nil
+}
+
+func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
+	user1, _ := user_model.ParseID(validUserID)
+	user2, _ := user_model.ParseID(otherUserID)
+	now := pgtype.Timestamp{Time: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Valid: true}
+
+	makeNotifs := func() map[int]notification_model.Notification {
+		return map[int]notification_model.Notification{
+			1: {
+				ID:               1,
+				UserID:           user1,
+				NotificationDate: now,
+				Friend:           user2,
+				Event:            pgtype.Int4{Int32: 101, Valid: true},
+				Type:             1,
+				TypeName:         "Social",
+				Action:           notification_model.ActionFriendSignup,
+				FriendUsername:   "maria",
+				FriendName:       "Maria Vila",
+				EventTitle:       "Concert de Jazz",
+				Text:             "maria s'ha apuntat a Concert de Jazz",
+			},
+			2: {
+				ID:               2,
+				UserID:           user1,
+				NotificationDate: now,
+				Friend:           user2,
+				Type:             1,
+				TypeName:         "Social",
+				Action:           notification_model.ActionFriendAccepted,
+				FriendUsername:   "maria",
+				FriendName:       "Maria Vila",
+				Text:             "maria ha acceptat la teva sol·licitud d'amistat",
+			},
+			3: {
+				ID:               3,
+				UserID:           user1,
+				NotificationDate: now,
+				Event:            pgtype.Int4{Int32: 101, Valid: true},
+				Type:             7,
+				TypeName:         notification_model.AdminTypeName,
+				Action:           notification_model.ActionModeration,
+				EventTitle:       "Concert de Jazz",
+				Text:             "El teu esdeveniment Concert de Jazz s'ha retirat per moderació. Motiu: Spam",
+			},
+			4: {
+				ID:               4,
+				UserID:           user1,
+				NotificationDate: now,
+				Type:             6,
+				TypeName:         "Nivell",
+				Action:           notification_model.ActionLevelUp,
+				Text:             `Has assolit el nivell "Explorador/a". Enhorabona!`,
+			},
+		}
+	}
+
+	signedIn := func(target string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		return req.WithContext(auth_middleware.ContextWithUser(req.Context(), firebase_client.User{UID: "firebase-uid-1"}))
+	}
+
+	t.Run("GET /notifications/{id}?lang=es translates event-title and preserves structured fields", func(t *testing.T) {
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, signedIn("/notifications/1?lang=es"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+		}
+		var got notification_model.Notification
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if got.TypeName != "Social" || got.Action != notification_model.ActionFriendSignup ||
+			got.FriendUsername != "maria" || got.FriendName != "Maria Vila" ||
+			got.EventTitle != "[es] Concert de Jazz" || got.Text != "maria s'ha apuntat a Concert de Jazz" {
+			t.Errorf("unexpected notification: %+v", got)
+		}
+	})
+
+	t.Run("GET /notifications/{id}?lang=es translates Administracio text and event-title", func(t *testing.T) {
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, signedIn("/notifications/3?lang=es"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+		}
+		var got notification_model.Notification
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if got.TypeName != notification_model.AdminTypeName ||
+			got.Action != notification_model.ActionModeration ||
+			got.EventTitle != "[es] Concert de Jazz" ||
+			got.Text != "[es] El teu esdeveniment Concert de Jazz s'ha retirat per moderació. Motiu: Spam" {
+			t.Errorf("unexpected moderation notification: %+v", got)
+		}
+	})
+
+	t.Run("GET /notifications/user/{id}?lang=en translates event-title and leaves friend-only untouched", func(t *testing.T) {
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, signedIn(fmt.Sprintf("/notifications/user/%s?lang=en", validUserID)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+		}
+		var got []notification_model.Notification
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 4 {
+			t.Fatalf("got %d notifications, want 4", len(got))
+		}
+		if got[0].EventTitle != "[en] Concert de Jazz" || got[0].Action != notification_model.ActionFriendSignup {
+			t.Errorf("got[0] = %+v", got[0])
+		}
+		if got[1].EventTitle != "" || got[1].Action != notification_model.ActionFriendAccepted {
+			t.Errorf("got[1] = %+v", got[1])
+		}
+		if got[2].EventTitle != "[en] Concert de Jazz" ||
+			got[2].Action != notification_model.ActionModeration ||
+			got[2].Text != "[en] El teu esdeveniment Concert de Jazz s'ha retirat per moderació. Motiu: Spam" {
+			t.Errorf("got[2] (Administracio) = %+v", got[2])
+		}
+		if got[3].Action != notification_model.ActionLevelUp ||
+			got[3].Text != `Has assolit el nivell "Explorador/a". Enhorabona!` {
+			t.Errorf("got[3] (Nivell) = %+v", got[3])
+		}
+	})
+
+	t.Run("fallback to original event-title when translation service fails", func(t *testing.T) {
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{Err: errors.New("upstream down")})
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, signedIn("/notifications/1?lang=en"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var got notification_model.Notification
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if got.EventTitle != "Concert de Jazz" {
+			t.Errorf("EventTitle = %q, want original Catalan title", got.EventTitle)
+		}
+	})
+
+	t.Run("user settings language applies when lang query param is omitted", func(t *testing.T) {
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{userLang: "es"}, &translate_client.FakeClient{})
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, signedIn("/notifications/1"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var got notification_model.Notification
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if got.EventTitle != "[es] Concert de Jazz" {
+			t.Errorf("EventTitle = %q, want %q", got.EventTitle, "[es] Concert de Jazz")
+		}
+	})
+
+	t.Run("catalan lang keeps original event-title", func(t *testing.T) {
+		client := &translate_client.FakeClient{}
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{userLang: "en"}, client)
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, signedIn("/notifications/1?lang=ca"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var got notification_model.Notification
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if got.EventTitle != "Concert de Jazz" || client.Calls() != 0 {
+			t.Errorf("EventTitle = %q, calls = %d", got.EventTitle, client.Calls())
+		}
+	})
+
+	t.Run("invalid lang returns 400 on both GET endpoints", func(t *testing.T) {
+		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
+		mux := http.NewServeMux()
+		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
+			WithResolver(fakeResolver{id: validUserID}).
+			WithTranslator(tr).
+			RegisterRoutes(mux)
+
+		for _, target := range []string{
+			"/notifications/1?lang=fr",
+			fmt.Sprintf("/notifications/user/%s?lang=fr", validUserID),
+		} {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, signedIn(target))
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("%s: status = %d, want 400", target, rec.Code)
+			}
+		}
+	})
 }

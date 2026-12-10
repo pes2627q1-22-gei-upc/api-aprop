@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/repositories/postgres/sqlc"
 	"api-aprop/internal/repositories/user_repository"
@@ -61,8 +62,7 @@ func (r *UserRepository) GetByID(ctx context.Context, uid pgtype.UUID) (user_mod
 	if err != nil {
 		return user_model.User{}, fmt.Errorf("get user by uuid %q: %w", uid, err)
 	}
-	u := mapGetUserRowToUser(row)
-	return u, nil
+	return mapGetUserRowToUser(row), nil
 }
 
 func (r *UserRepository) CountFriends(ctx context.Context, uid pgtype.UUID) (int, error) {
@@ -140,9 +140,13 @@ func (r *UserRepository) ListCreatedEvents(ctx context.Context, uid pgtype.UUID)
 	return events, nil
 }
 
-func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string) (user_model.User, error) {
+func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name, username, biography, profilePicture *string, setActiveBadge bool, activeBadge *int) (user_model.User, error) {
 	params := sqlc.UpdateUserProfileParams{
-		ID: id,
+		ID:             id,
+		SetActiveBadge: setActiveBadge,
+	}
+	if setActiveBadge && activeBadge != nil {
+		params.ActiveBadge = pgtype.Int4{Int32: int32(*activeBadge), Valid: true}
 	}
 	if name != nil {
 		params.Name = pgtype.Text{String: *name, Valid: true}
@@ -190,6 +194,10 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id pgtype.UUID, name
 		lvl := int(row.Level.Int32)
 		u.Level = &lvl
 	}
+	if row.Activebadge.Valid {
+		b := int(row.Activebadge.Int32)
+		u.ActiveBadge = &b
+	}
 	if row.Rating.Valid {
 		r := row.Rating.Float32
 		u.Rating = &r
@@ -213,8 +221,11 @@ func (r *UserRepository) UpdateSettings(ctx context.Context, settings user_model
 	if err != nil {
 		return err
 	}
+	// Non-configurable types (Administracio, SolicitudAmistat) cannot be toggled in settings.
 	for _, v := range settings.AllowedNotifTypes {
-		if !slices.ContainsFunc(nottypes, func(i1 sqlc.Notificationtype) bool { return i1.ID == int32(v) }) {
+		if !slices.ContainsFunc(nottypes, func(i1 sqlc.Notificationtype) bool {
+			return i1.ID == int32(v) && notification_model.Configurable(i1.Name)
+		}) {
 			return user_repository.ErrInvalidNotificationType
 		}
 	}
@@ -314,6 +325,10 @@ func mapGetUserRowToUser(row sqlc.GetUserByUUIDRow) user_model.User {
 		l := int(row.Level.Int32)
 		u.Level = &l
 	}
+	if row.Activebadge.Valid {
+		b := int(row.Activebadge.Int32)
+		u.ActiveBadge = &b
+	}
 	if row.Rating.Valid {
 		r := row.Rating.Float32
 		u.Rating = &r
@@ -322,7 +337,7 @@ func mapGetUserRowToUser(row sqlc.GetUserByUUIDRow) user_model.User {
 }
 
 func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
-	return toModel(sqlc.Event{
+	return toModelExtended(sqlc.GetEventRow{
 		ID:           row.ID,
 		Title:        row.Title,
 		Subtitle:     row.Subtitle,
@@ -350,7 +365,11 @@ func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
 		Activityurl:  row.Activityurl,
 		Startdate:    row.Startdate,
 		Enddate:      row.Enddate,
-	}, 0)
+		Rating:       row.Rating,
+		State:        sqlc.NullUnofficialeventstate{Valid: true, Unofficialeventstate: row.State},
+		Creator:      row.Creator,
+		Datecreated:  row.Datecreated,
+	}, []string{})
 }
 
 func toFriendRequest(row sqlc.Friendrequest) user_model.FriendRequest {
@@ -432,13 +451,6 @@ func (r *UserRepository) GetSettings(ctx context.Context, id int) (user_model.Se
 		return user_model.Settings{}, err
 	}
 
-	allowed := []int{}
-	if rows[0].Notificationtype != -1 {
-		for _, val := range rows {
-			allowed = append(allowed, int(val.Notificationtype))
-		}
-	}
-
 	language, err := r.queries.GetSettingsLanguage(ctx, int32(id))
 	if err != nil {
 		return user_model.Settings{}, err
@@ -449,7 +461,30 @@ func (r *UserRepository) GetSettings(ctx context.Context, id int) (user_model.Se
 		return user_model.Settings{}, err
 	}
 
-	return user_model.Settings{ID: int(rows[0].ID), NotificationBefore: intervalToString(rows[0].Notificationbefore), ShowPlans: rows[0].Showplans, AllowedNotifTypes: allowed, Language: language, PushEnabled: pushEnabled}, nil
+	settings := toSettings(rows, language, pushEnabled)
+	// Non-configurable types (Administracio, SolicitudAmistat) are not part of the settings.
+	nottypes, err := r.queries.GetNotificationTypes(ctx)
+	if err == nil {
+		settings.AllowedNotifTypes = slices.DeleteFunc(settings.AllowedNotifTypes, func(t int) bool {
+			return slices.ContainsFunc(nottypes, func(nt sqlc.Notificationtype) bool {
+				return int(nt.ID) == t && !notification_model.Configurable(nt.Name)
+			})
+		})
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return user_model.Settings{}, err
+	}
+	return settings, nil
+}
+
+func toSettings(rows []sqlc.GetSettingsRow, language string, pushEnabled bool) user_model.Settings {
+	allowed := []int{}
+	if rows[0].Notificationtype != -1 {
+		for _, val := range rows {
+			allowed = append(allowed, int(val.Notificationtype))
+		}
+	}
+
+	return user_model.Settings{ID: int(rows[0].ID), NotificationBefore: intervalToString(rows[0].Notificationbefore), ShowPlans: rows[0].Showplans, AllowedNotifTypes: allowed, Language: language, PushEnabled: pushEnabled}
 }
 
 func toTimestamp(t time.Time) pgtype.Timestamp {

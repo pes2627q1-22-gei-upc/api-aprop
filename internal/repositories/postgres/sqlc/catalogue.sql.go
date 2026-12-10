@@ -12,19 +12,54 @@ import (
 )
 
 const listEventsByIDs = `-- name: ListEventsByIDs :many
-SELECT id, title, subtitle, description, schedule, url, tickets, ticketsurl, free, permanent, relatedurls, urlnames, images, videos, email, phone, activityurl, startdate, enddate, modality, place, latitude, longitude, postalcode, municipality, region, address, rating FROM Events
-WHERE ID = ANY($1::integer[])
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl, e.free, e.permanent, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone, e.activityurl, e.startdate, e.enddate, e.modality, e.place, e.latitude, e.longitude, e.postalcode, e.municipality, e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state, oe.code FROM Events e left join unofficialevents ue on ue.id=e.id left join officialevents oe on oe.id=e.id
+WHERE e.ID = ANY($1::integer[])
 `
 
-func (q *Queries) ListEventsByIDs(ctx context.Context, ids []int32) ([]Event, error) {
+type ListEventsByIDsRow struct {
+	ID           int32
+	Title        string
+	Subtitle     pgtype.Text
+	Description  pgtype.Text
+	Schedule     pgtype.Text
+	Url          pgtype.Text
+	Tickets      pgtype.Text
+	Ticketsurl   pgtype.Text
+	Free         pgtype.Bool
+	Permanent    pgtype.Bool
+	Relatedurls  pgtype.Text
+	Urlnames     pgtype.Text
+	Images       pgtype.Text
+	Videos       pgtype.Text
+	Email        pgtype.Text
+	Phone        pgtype.Text
+	Activityurl  pgtype.Text
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
+	Modality     pgtype.Text
+	Place        pgtype.Text
+	Latitude     pgtype.Float4
+	Longitude    pgtype.Float4
+	PostalCode   pgtype.Text
+	Municipality pgtype.Text
+	Region       pgtype.Text
+	Address      pgtype.Text
+	Rating       pgtype.Float4
+	Creator      pgtype.UUID
+	Datecreated  pgtype.Timestamp
+	State        NullUnofficialeventstate
+	Code         pgtype.Int8
+}
+
+func (q *Queries) ListEventsByIDs(ctx context.Context, ids []int32) ([]ListEventsByIDsRow, error) {
 	rows, err := q.db.Query(ctx, listEventsByIDs, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Event
+	var items []ListEventsByIDsRow
 	for rows.Next() {
-		var i Event
+		var i ListEventsByIDsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -54,6 +89,10 @@ func (q *Queries) ListEventsByIDs(ctx context.Context, ids []int32) ([]Event, er
 			&i.Region,
 			&i.Address,
 			&i.Rating,
+			&i.Creator,
+			&i.Datecreated,
+			&i.State,
+			&i.Code,
 		); err != nil {
 			return nil, err
 		}
@@ -66,7 +105,7 @@ func (q *Queries) ListEventsByIDs(ctx context.Context, ids []int32) ([]Event, er
 }
 
 const searchEvents = `-- name: SearchEvents :many
-SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl, e.free, e.permanent, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone, e.activityurl, e.startdate, e.enddate, e.modality, e.place, e.latitude, e.longitude, e.postalcode, e.municipality, e.region, e.address, e.rating FROM Events e
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl, e.free, e.permanent, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone, e.activityurl, e.startdate, e.enddate, e.modality, e.place, e.latitude, e.longitude, e.postalcode, e.municipality, e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state, oe.code FROM Events e left join unofficialevents ue on ue.id=e.id left join officialevents oe on oe.id=e.id
 WHERE ($1::text IS NULL OR unaccent(e.Municipality) ILIKE '%' || unaccent($1::text) || '%')
 AND (
     $2::text IS NULL
@@ -79,8 +118,8 @@ AND (
     OR unaccent(e.Subtitle) ILIKE '%' || unaccent($2::text) || '%'
     OR unaccent(e.Description) ILIKE '%' || unaccent($2::text) || '%'
 )
-AND ($3::date IS NULL OR e.StartDate <= $3::date)
-AND ($4::date IS NULL OR COALESCE(e.EndDate, e.StartDate) >= $4::date)
+AND ($3::date IS NULL OR (e.StartDate IS NULL AND e.Permanent) OR e.StartDate < ($3::date + INTERVAL '1 day'))
+AND ($4::date IS NULL OR COALESCE(e.EndDate, CASE WHEN e.Permanent THEN 'infinity'::timestamptz ELSE e.StartDate END) >= $4::date)
 ORDER BY (
     CASE WHEN $2::text IS NULL THEN 0 ELSE
         (CASE WHEN unaccent(e.Title) ILIKE '%' || unaccent($2::text) || '%' THEN 3 ELSE 0 END)
@@ -109,11 +148,46 @@ type SearchEventsParams struct {
 	MaxResults   int32
 }
 
+type SearchEventsRow struct {
+	ID           int32
+	Title        string
+	Subtitle     pgtype.Text
+	Description  pgtype.Text
+	Schedule     pgtype.Text
+	Url          pgtype.Text
+	Tickets      pgtype.Text
+	Ticketsurl   pgtype.Text
+	Free         pgtype.Bool
+	Permanent    pgtype.Bool
+	Relatedurls  pgtype.Text
+	Urlnames     pgtype.Text
+	Images       pgtype.Text
+	Videos       pgtype.Text
+	Email        pgtype.Text
+	Phone        pgtype.Text
+	Activityurl  pgtype.Text
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
+	Modality     pgtype.Text
+	Place        pgtype.Text
+	Latitude     pgtype.Float4
+	Longitude    pgtype.Float4
+	PostalCode   pgtype.Text
+	Municipality pgtype.Text
+	Region       pgtype.Text
+	Address      pgtype.Text
+	Rating       pgtype.Float4
+	Creator      pgtype.UUID
+	Datecreated  pgtype.Timestamp
+	State        NullUnofficialeventstate
+	Code         pgtype.Int8
+}
+
 // Events matching the optional filters that overlap the [from_date, to_date] range.
 // The category also matches the title and description; matching ignores accents (unaccent extension).
 // Relevance of the text (title 3, category 2, subtitle 1, description 1) plus the largest preference weight
 // of the user over the event categories (1 when unknown), then soonest first.
-func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]Event, error) {
+func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]SearchEventsRow, error) {
 	rows, err := q.db.Query(ctx, searchEvents,
 		arg.Municipality,
 		arg.Category,
@@ -126,9 +200,9 @@ func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]E
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Event
+	var items []SearchEventsRow
 	for rows.Next() {
-		var i Event
+		var i SearchEventsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -158,6 +232,10 @@ func (q *Queries) SearchEvents(ctx context.Context, arg SearchEventsParams) ([]E
 			&i.Region,
 			&i.Address,
 			&i.Rating,
+			&i.Creator,
+			&i.Datecreated,
+			&i.State,
+			&i.Code,
 		); err != nil {
 			return nil, err
 		}

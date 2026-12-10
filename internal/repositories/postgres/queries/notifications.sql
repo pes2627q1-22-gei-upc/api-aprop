@@ -1,10 +1,48 @@
 -- name: GetNotification :one
-SELECT * FROM notifications where id = $1;
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.id = $1;
 
 -- name: GetUserNotifications :many
-SELECT * FROM notifications where userid = $1
-and (sqlc.arg(filtertype)::integer = 0 or type = sqlc.arg(filtertype)::integer)
-ORDER BY notificationdate desc;
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.userid = $1
+  AND (sqlc.arg(filtertype)::integer = 0 OR n.type = sqlc.arg(filtertype)::integer)
+ORDER BY n.notificationdate DESC;
 
 -- name: CreateNotification :one
 INSERT INTO notifications (userid, notificationdate, friend, requestdate, event, type, text) VALUES ($1, now(), $2, $3, $4, $5, $6) RETURNING id;
@@ -22,24 +60,66 @@ SELECT * FROM notificationtypes;
 SELECT id FROM notificationtypes where name = $1;
 
 -- name: RemoveNotificationTypes :exec
-DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio';
+DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio' and name!='Valoracio' and name!='Nivell' and name!='Administracio' and name!='SolicitudAmistat';
 
 -- name: RestoreNotificationTypes :exec
 INSERT INTO notificationtypes (name) values
     ('Social'),
     ('Recomanacio'),
     ('Recordatori'),
-    ('Cancelacio') on conflict do nothing;
+    ('Valoracio'),
+    ('Cancelacio'),
+    ('Nivell'),
+    ('Administracio'),
+    ('SolicitudAmistat') on conflict do nothing;
 
 -- name: CreateReminders :many
 WITH nottype AS (SELECT id from notificationtypes where name='Recordatori')
 INSERT INTO notifications (userid, notificationdate, type, event, text)
 SELECT su.userid, now(), nt.id, e.id, CONCAT(e.title, ' comença aviat. No hi faltis!')
 from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
-left join notifications n on (n.event=e.id and n.userid=su.userid)
+left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
 where n.id is null and exists(select * from allowednotifications where settings=st.id and notificationtype=nt.id)
-and e.startdate - now() > '0 seconds'::interval and e.startdate - now() < st.notificationbefore
+and e.startdate IS NOT NULL and e.startdate - now() > '0 seconds'::interval and e.startdate - now() < st.notificationbefore
 returning id;
+
+-- name: CreateRatingReminders :many
+WITH nottype AS (SELECT id from notificationtypes where name='Valoracio')
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT su.userid, now(), nt.id, e.id, CONCAT('No t''oblidis de valorar l''esdeveniment ', e.title, '!')
+from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
+left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
+where n.id is null and exists(select * from allowednotifications where settings=st.id and notificationtype=nt.id)
+and su.attendance and ((not exists(select * from eventratings er where er.event=e.id and er.userid=su.userid))
+or (exists(select * from unofficialevents ue where ue.id=e.id) and not exists(select * from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id;
+
+-- name: CreateRecommendationNotifications :many
+WITH nottype AS (SELECT id from notificationtypes where name='Recomanacio'),
+candidates AS (
+    SELECT u.id AS userid, nt.id AS notiftype, e.id AS eventid, e.title AS eventtitle, PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) as score
+    FROM nottype nt cross join users u join settings st on u.settings=st.id join allowednotifications an on an.settings=st.id and an.notificationtype=nt.id -- Only users with recommendations allowed
+    join events e on e.permanent or (e.enddate > now() and ((e.startdate > now() and e.startdate - st.notificationbefore < now()) or e.enddate - st.notificationbefore < now()))    -- Only active events, either permanent or ending/starting soon
+    join eventcategories ec on ec.event=e.id join userpreferences up on up.userid=u.id and up.category=ec.category -- Get categories and weights
+    cross join lateral (select count(*) as total_signs from signup su where su.userid=u.id) ts   -- Get total signups
+    cross join lateral (select count(*) as category_signs from signup su join eventcategories sec on su.event=sec.event where su.userid=u.id and sec.category=ec.category) cs   -- Get signups for that category
+    left join unofficialevents ue on ue.id=e.id
+    WHERE (ue.id is null OR ue.State='Active')  -- Exclude cancelled/withdrawn events
+    AND not exists(select * from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+    AND not exists(select * from signup su where su.userid=u.id and su.event=e.id) -- Only events the user is not signed up to
+    GROUP BY u.id, e.id, nt.id, ts.total_signs
+    HAVING PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) > (sqlc.arg(thresh)::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with high weight. Values both interest test and signups
+),
+partitions AS (
+    SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY userid
+        ORDER BY score DESC
+    ) as rownum from candidates
+)
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT userid, now(), notiftype, eventid, CONCAT(eventtitle, ' et pot interessar, fes-li una ullada!')
+FROM partitions
+WHERE rownum<=5
+RETURNING id;
 
 -- name: CreateFriendSignupNotifications :many
 WITH nottype AS (SELECT id from notificationtypes where name='Social')

@@ -30,3 +30,11 @@ sql:
             go_type:
               import: "github.com/jackc/pgx/v5/pgtype"
               type: "Float4"
+          - column: "events.startdate"
+            go_type:
+              import: "github.com/jackc/pgx/v5/pgtype"
+              type: "Timestamptz"
+          - column: "events.enddate"
+            go_type:
+              import: "github.com/jackc/pgx/v5/pgtype"
+              type: "Timestamptz"

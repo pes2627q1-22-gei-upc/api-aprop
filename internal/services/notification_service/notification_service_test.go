@@ -19,6 +19,7 @@ type fakeNotificationRepository struct {
 	getNotificationTypesFunc      func() ([]notification_model.NotificationType, error)
 	getNotificationTypeByNameFunc func(string) (int, error)
 	createRemindersFunc           func() ([]int32, error)
+	createRatingRemindersFunc     func() ([]int32, error)
 	createFriendSignupFunc        func(pgtype.UUID, int, string) ([]int32, error)
 }
 
@@ -77,6 +78,13 @@ func (f *fakeNotificationRepository) CreateReminders() ([]int32, error) {
 	}
 	return nil, nil
 }
+func (f *fakeNotificationRepository) CreateRatingReminders() ([]int32, error) {
+	if f.createRatingRemindersFunc != nil {
+		return f.createRatingRemindersFunc()
+	}
+	return []int32{}, nil
+}
+func (f *fakeNotificationRepository) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
 
 func (f *fakeNotificationRepository) CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error) {
 	if f.createFriendSignupFunc != nil {
@@ -183,6 +191,26 @@ func TestGetNotificationTypes(t *testing.T) {
 			repo: &fakeNotificationRepository{
 				getNotificationTypesFunc: func() ([]notification_model.NotificationType, error) {
 					return validTypes, nil
+				},
+			},
+			want: validTypes,
+		},
+		{
+			name: "moderation notices are not configurable",
+			repo: &fakeNotificationRepository{
+				getNotificationTypesFunc: func() ([]notification_model.NotificationType, error) {
+					return append(append([]notification_model.NotificationType{}, validTypes...),
+						notification_model.NotificationType{ID: 6, Name: notification_model.AdminTypeName}), nil
+				},
+			},
+			want: validTypes,
+		},
+		{
+			name: "friend request notices are not configurable",
+			repo: &fakeNotificationRepository{
+				getNotificationTypesFunc: func() ([]notification_model.NotificationType, error) {
+					return append(append([]notification_model.NotificationType{}, validTypes...),
+						notification_model.NotificationType{ID: 7, Name: notification_model.FriendRequestTypeName}), nil
 				},
 			},
 			want: validTypes,
@@ -547,5 +575,162 @@ func TestCreateReminders(t *testing.T) {
 				t.Errorf("reminder IDs = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// Two plans of the same user enter the reminder window in one pass. The service
+// returns every id; it does not collapse them because they share a user.
+func TestCreateRemindersSeveralEventsSameUser(t *testing.T) {
+	want := []int32{11, 12}
+	svc := NewNotificationService(&fakeNotificationRepository{
+		createRemindersFunc: func() ([]int32, error) {
+			return want, nil
+		},
+	})
+
+	got, err := svc.CreateReminders()
+	if err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reminder IDs = %v, want both events of the same user", got)
+	}
+}
+
+func TestCreateRatingRemindersSeveralEventsSameUser(t *testing.T) {
+	want := []int32{21, 22}
+	svc := NewNotificationService(&fakeNotificationRepository{
+		createRatingRemindersFunc: func() ([]int32, error) {
+			return want, nil
+		},
+	})
+
+	got, err := svc.CreateRatingReminders()
+	if err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("rating reminder IDs = %v, want both events of the same user", got)
+	}
+}
+
+func TestCreateRatingReminders(t *testing.T) {
+	tests := []struct {
+		name    string
+		repo    *fakeNotificationRepository
+		want    []int32
+		wantErr error
+	}{
+		{
+			name: "no reminders created",
+			repo: &fakeNotificationRepository{},
+			want: []int32{},
+		},
+		{
+			name: "repository error",
+			repo: &fakeNotificationRepository{
+				createRatingRemindersFunc: func() ([]int32, error) {
+					return nil, errRepository
+				},
+			},
+			want:    []int32{},
+			wantErr: errRepository,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewNotificationService(tt.repo).CreateRatingReminders()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("rating reminder IDs = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDerivesActionWhenMissingFromRepository(t *testing.T) {
+	repo := &fakeNotificationRepository{
+		getFunc: func(id int) (notification_model.Notification, error) {
+			return notification_model.Notification{
+				ID:         id,
+				UserID:     validUUID,
+				Type:       2,
+				TypeName:   "Recordatori",
+				Event:      pgtype.Int4{Int32: 7, Valid: true},
+				EventTitle: "Concert",
+				Text:       "Concert comença aviat. No hi faltis!",
+			}, nil
+		},
+		getUserNotificationsFunc: func(id pgtype.UUID, p map[string]any) ([]notification_model.Notification, error) {
+			return []notification_model.Notification{
+				{
+					ID:             1,
+					UserID:         id,
+					Type:           1,
+					TypeName:       "Social",
+					FriendUsername: "anna",
+					Event:          pgtype.Int4{Int32: 7, Valid: true},
+					EventTitle:     "Concert",
+					Text:           "anna s'ha apuntat a Concert",
+				},
+				{
+					ID:       2,
+					UserID:   id,
+					Type:     5,
+					TypeName: "Cancelacio",
+					Action:   notification_model.ActionEventCancelled,
+					Text:     "Concert s'ha cancel·lat.",
+				},
+				{
+					ID:       3,
+					UserID:   id,
+					Type:     6,
+					TypeName: "Nivell",
+					Text:     `Has assolit el nivell "Explorador/a". Enhorabona!`,
+				},
+				{
+					ID:         4,
+					UserID:     id,
+					Type:       7,
+					TypeName:   notification_model.AdminTypeName,
+					Event:      pgtype.Int4{Int32: 7, Valid: true},
+					EventTitle: "Concert",
+					Text:       "El teu esdeveniment Concert s'ha retirat per moderació. Motiu: Spam",
+				},
+			}, nil
+		},
+	}
+
+	svc := NewNotificationService(repo)
+
+	gotOne, err := svc.GetNotification(10)
+	if err != nil {
+		t.Fatalf("GetNotification error: %v", err)
+	}
+	if gotOne.Action != notification_model.ActionReminder {
+		t.Errorf("GetNotification.Action = %q, want %q", gotOne.Action, notification_model.ActionReminder)
+	}
+
+	gotList, err := svc.GetUserNotifications(validUUID, map[string]any{"filterType": ""})
+	if err != nil {
+		t.Fatalf("GetUserNotifications error: %v", err)
+	}
+	if len(gotList) != 4 {
+		t.Fatalf("got %d notifications, want 4", len(gotList))
+	}
+	if gotList[0].Action != notification_model.ActionFriendSignup {
+		t.Errorf("gotList[0].Action = %q, want %q", gotList[0].Action, notification_model.ActionFriendSignup)
+	}
+	if gotList[1].Action != notification_model.ActionEventCancelled {
+		t.Errorf("gotList[1].Action = %q, want %q", gotList[1].Action, notification_model.ActionEventCancelled)
+	}
+	if gotList[2].Action != notification_model.ActionLevelUp {
+		t.Errorf("gotList[2].Action = %q, want %q", gotList[2].Action, notification_model.ActionLevelUp)
+	}
+	if gotList[3].Action != notification_model.ActionModeration {
+		t.Errorf("gotList[3].Action = %q, want %q", gotList[3].Action, notification_model.ActionModeration)
 	}
 }

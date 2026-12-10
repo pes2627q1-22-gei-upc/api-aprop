@@ -14,24 +14,26 @@ import (
 
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
 	"api-aprop/internal/repositories/postgres/sqlc"
 )
 
 // EventRepository stores events in Postgres using the sqlc generated queries.
 type EventRepository struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	location *time.Location
 }
 
 var _ event_repository.Repository = (*EventRepository)(nil)
 
-func NewEventRepository(pool *pgxpool.Pool) *EventRepository {
-	return &EventRepository{pool: pool, queries: sqlc.New(pool)}
+func NewEventRepository(pool *pgxpool.Pool, locations ...*time.Location) *EventRepository {
+	return &EventRepository{pool: pool, queries: sqlc.New(pool), location: appLocation(locations)}
 }
 
 // Create stores the event, its official or unofficial row and its categories in a single transaction.
-func (r *EventRepository) Create(e event_model.Event, official bool) (event_model.Event, error) {
+func (r *EventRepository) Create(e event_model.Event, official bool, award *xp_model.Award) (event_model.Event, error) {
 	ctx := context.Background()
 	var row sqlc.Event
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
@@ -41,7 +43,19 @@ func (r *EventRepository) Create(e event_model.Event, official bool) (event_mode
 		if err != nil {
 			return err
 		}
-		return setCategories(ctx, q, int(row.ID), e.Categories, official, false)
+		if err := setCategories(ctx, q, int(row.ID), e.Categories, official, false); err != nil {
+			return err
+		}
+		if award != nil && !official {
+			entityID := int(row.ID)
+			awardValue := *award
+			awardValue.EntityID = &entityID
+			uid := e.Creator
+			if _, err := awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(e.DateCreated, r.location)); err != nil {
+				return fmt.Errorf("award event creation XP: %w", err)
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return event_model.Event{}, err
@@ -53,6 +67,24 @@ func (r *EventRepository) Create(e event_model.Event, official bool) (event_mode
 	res.DateCreated = e.DateCreated
 	res.Categories = e.Categories
 	return res, nil
+}
+
+func eventAwardDate(at time.Time, location *time.Location) time.Time {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return at.In(location)
+}
+
+func appLocation(locations []*time.Location) *time.Location {
+	if len(locations) > 0 && locations[0] != nil {
+		return locations[0]
+	}
+	location, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		return time.Local
+	}
+	return location
 }
 
 func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, official bool) (sqlc.Event, error) {
@@ -81,8 +113,8 @@ func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, offi
 		Address:      toText(e.Address),
 		Phone:        toText(e.Phone),
 		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toDate(e.StartDate),
-		Enddate:      toDate(e.EndDate),
+		Startdate:    toNullableTimestamptz(e.StartDate),
+		Enddate:      toNullableTimestamptz(e.EndDate),
 	})
 	if err != nil {
 		return sqlc.Event{}, fmt.Errorf("create event: %w", err)
@@ -111,12 +143,33 @@ func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, offi
 }
 
 // Update replaces the event fields and its categories in a single transaction.
-// The official/unofficial row is not changed: its creator and creation date stay the same.
+// The official/unofficial row is not changed: its creator and creation date stay the same. An unofficial event that a
+// moderator approved goes back to the review backlog if its title, description or image change (US #335), and a new
+// title or description has to be checked again for illicit content (TextCheckedAt = NULL, US #306).
 func (r *EventRepository) Update(id int, e event_model.Event, official bool) (event_model.Event, error) {
 	ctx := context.Background()
 	var row sqlc.Event
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := r.queries.WithTx(tx)
+		if !official {
+			// Before the update, to compare with the stored values
+			if err := q.ResetUnofficialEventReview(ctx, sqlc.ResetUnofficialEventReviewParams{
+				ID:               int32(id),
+				Title:            pgtype.Text{String: e.Title, Valid: true},
+				CheckDescription: true,
+				Description:      toText(e.Description),
+				CheckImages:      true,
+				Images:           toText(e.Images),
+			}); err != nil {
+				return fmt.Errorf("reset review of event %d: %w", id, err)
+			}
+			if err := q.ResetImageModeration(ctx, sqlc.ResetImageModerationParams{ID: int32(id), Images: toText(e.Images)}); err != nil {
+				return fmt.Errorf("reset image moderation of event %d: %w", id, err)
+			}
+			if err := q.ResetTextModeration(ctx, sqlc.ResetTextModerationParams{ID: int32(id), Title: e.Title, Description: toText(e.Description)}); err != nil {
+				return fmt.Errorf("reset text moderation of event %d: %w", id, err)
+			}
+		}
 		var err error
 		row, err = updateEvent(ctx, q, id, e)
 		if err != nil {
@@ -163,8 +216,8 @@ func updateEvent(ctx context.Context, q *sqlc.Queries, id int, e event_model.Eve
 		Address:      toText(e.Address),
 		Phone:        toText(e.Phone),
 		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toDate(e.StartDate),
-		Enddate:      toDate(e.EndDate),
+		Startdate:    toNullableTimestamptz(e.StartDate),
+		Enddate:      toNullableTimestamptz(e.EndDate),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.Event{}, fmt.Errorf("update event %d: %w", id, event_repository.ErrEventNotFound)
@@ -202,11 +255,11 @@ func (r *EventRepository) CreateOrReplace(e event_model.Event) (event_model.Even
 		Address:      toText(e.Address),
 		Phone:        toText(e.Phone),
 		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toDate(e.StartDate),
-		Enddate:      toDate(e.EndDate),
+		Startdate:    toNullableTimestamptz(e.StartDate),
+		Enddate:      toNullableTimestamptz(e.EndDate),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return r.Create(e, true)
+		return r.Create(e, true, nil)
 	}
 	if err != nil {
 		return event_model.Event{}, fmt.Errorf("check event %d: %w", e.ID, err)
@@ -231,8 +284,8 @@ func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) err
 		AstronomicalID: id,
 		Title:          e.Title,
 		Description:    toText(e.Description),
-		StartDate:      toDate(e.StartDate),
-		EndDate:        toDate(e.EndDate),
+		StartDate:      toNullableTimestamptz(e.StartDate),
+		EndDate:        toNullableTimestamptz(e.EndDate),
 		Schedule:       toText(e.Schedule),
 		Place:          toText(e.Place),
 		Latitude:       toPGXFloat(e.Latitude),
@@ -299,10 +352,22 @@ func deleteEventTx(ctx context.Context, q *sqlc.Queries, eventID int32) (int64, 
 	return deleted, nil
 }
 
+// UpdateImage replaces the image of the event. An approved unofficial event goes back to the review backlog (US #335).
 func (r *EventRepository) UpdateImage(ctx context.Context, id int, imageURL string) error {
-	return r.queries.UpdateEventImage(ctx, sqlc.UpdateEventImageParams{
-		ID:     int32(id),
-		Images: toText(imageURL),
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		if err := q.ResetUnofficialEventReview(ctx, sqlc.ResetUnofficialEventReviewParams{
+			ID: int32(id), CheckImages: true, Images: toText(imageURL),
+		}); err != nil {
+			return fmt.Errorf("reset review of event %d: %w", id, err)
+		}
+		if err := q.ResetImageModeration(ctx, sqlc.ResetImageModerationParams{ID: int32(id), Images: toText(imageURL)}); err != nil {
+			return fmt.Errorf("reset image moderation of event %d: %w", id, err)
+		}
+		return q.UpdateEventImage(ctx, sqlc.UpdateEventImageParams{
+			ID:     int32(id),
+			Images: toText(imageURL),
+		})
 	})
 }
 
@@ -465,7 +530,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if startBeforeTmp == "" {
 		startBefore = time.Time{}
 	} else {
-		startBefore, err = time.Parse("2006-01-02T15:04:05.000", startBeforeTmp)
+		startBefore, err = parseListFilterTime(startBeforeTmp, true)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: startBefore: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -474,7 +539,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if startAfterTmp == "" {
 		startAfter = time.Time{}
 	} else {
-		startAfter, err = time.Parse("2006-01-02T15:04:05.000", startAfterTmp)
+		startAfter, err = parseListFilterTime(startAfterTmp, false)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: startAfter: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -483,7 +548,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if endBeforeTmp == "" {
 		endBefore = time.Time{}
 	} else {
-		endBefore, err = time.Parse("2006-01-02T15:04:05.000", endBeforeTmp)
+		endBefore, err = parseListFilterTime(endBeforeTmp, true)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: endBefore: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -492,7 +557,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	if endAfterTmp == "" {
 		endAfter = time.Time{}
 	} else {
-		endAfter, err = time.Parse("2006-01-02T15:04:05.000", endAfterTmp)
+		endAfter, err = parseListFilterTime(endAfterTmp, false)
 		if err != nil {
 			return nil, fmt.Errorf("list events: %w: endAfter: %v", event_repository.ErrInvalidFilter, err)
 		}
@@ -547,10 +612,10 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 		Offset:      int32(pageNum * pageSize),
 		Category:    int32(filterCategory),
 		Region:      filterRegion,
-		Startbefore: toDate(startBefore),
-		Startafter:  toDate(startAfter),
-		Endbefore:   toDate(endBefore),
-		Endafter:    toDate(endAfter),
+		Startbefore: toNullableTimestamptz(startBefore),
+		Startafter:  toNullableTimestamptz(startAfter),
+		Endbefore:   toNullableTimestamptz(endBefore),
+		Endafter:    toNullableTimestamptz(endAfter),
 		Permanent:   filterPermanent,
 		Official:    filterOfficial,
 		Free:        filterFree,
@@ -612,6 +677,8 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 		Creator:      r.Creator,
 		Datecreated:  r.Datecreated,
 		Category:     r.Category,
+		Rating:       r.Rating,
+		State:        r.State,
 	}
 }
 
@@ -922,6 +989,9 @@ func mapEventRowToModel(row sqlc.ListMapEventsRow, cats []string) event_model.Ma
 			Startdate:    row.Startdate,
 			Enddate:      row.Enddate,
 			State:        row.State,
+			Rating:       row.Rating,
+			Datecreated:  row.Datecreated,
+			Creator:      row.Creator,
 		}, cats),
 		IsOfficial: row.IsOfficial,
 		HasFriends: row.HasFriends,
@@ -966,8 +1036,8 @@ func toModel(row sqlc.Event, code int64) event_model.Event {
 		Address:      row.Address.String,
 		Phone:        row.Phone.String,
 		ActivityURL:  row.Activityurl.String,
-		StartDate:    row.Startdate.Time,
-		EndDate:      row.Enddate.Time,
+		StartDate:    fromTimestamptz(row.Startdate),
+		EndDate:      fromTimestamptz(row.Enddate),
 		Rating:       rating,
 	}
 }
@@ -1014,8 +1084,8 @@ func toModelExtended(row sqlc.GetEventRow, cats []string) event_model.Event {
 		Address:      row.Address.String,
 		Phone:        row.Phone.String,
 		ActivityURL:  row.Activityurl.String,
-		StartDate:    row.Startdate.Time,
-		EndDate:      row.Enddate.Time,
+		StartDate:    fromTimestamptz(row.Startdate),
+		EndDate:      fromTimestamptz(row.Enddate),
 		Creator:      row.Creator,
 		DateCreated:  row.Datecreated.Time,
 		Categories:   cats,
@@ -1032,6 +1102,41 @@ func toText(s string) pgtype.Text {
 // toDate stores the zero time as NULL.
 func toDate(t time.Time) pgtype.Date {
 	return pgtype.Date{Time: t, Valid: !t.IsZero()}
+}
+
+// toNullableTimestamptz stores the zero time as NULL and normalizes non-zero timestamps to UTC.
+func toNullableTimestamptz(t time.Time) pgtype.Timestamptz {
+	if t.IsZero() {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: t.UTC(), Valid: true}
+}
+
+// fromTimestamptz converts a nullable database timestamp into a UTC time.Time (or zero time when NULL).
+func fromTimestamptz(ts pgtype.Timestamptz) time.Time {
+	if !ts.Valid {
+		return time.Time{}
+	}
+	return ts.Time.UTC()
+}
+
+// parseListFilterTime accepts both RFC3339 timestamps and the legacy zone-less millisecond layout.
+// When inclusiveEndOfDay is true and the caller sent a legacy zone-less midnight value
+// (e.g. "2027-01-15T00:00:00.000"), the bound extends to 23:59:59.999999Z so timed events
+// on that day remain included.
+func parseListFilterTime(s string, inclusiveEndOfDay bool) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UTC(), nil
+	}
+	t, err := time.Parse("2006-01-02T15:04:05.000", s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	u := t.UTC()
+	if inclusiveEndOfDay && u.Hour() == 0 && u.Minute() == 0 && u.Second() == 0 && u.Nanosecond() == 0 {
+		return u.Add(24*time.Hour - time.Microsecond), nil
+	}
+	return u, nil
 }
 
 func toPGXFloat(f float32) pgtype.Float4 {

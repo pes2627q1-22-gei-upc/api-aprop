@@ -1,8 +1,12 @@
 package event_model
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // States of an unofficial event (NoOficial.estat). Only Active events can be modified or cancelled.
@@ -60,6 +64,61 @@ type Event struct {
 	DateCreated        time.Time   `json:"date-created"`
 }
 
+// ParseEventTime parses an event timestamp from either RFC3339/RFC3339Nano
+// (e.g. "2027-01-15T18:00:00Z") or a legacy date-only string ("2027-01-15",
+// interpreted as UTC midnight).
+func ParseEventTime(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse(time.DateOnly, s); err == nil {
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("invalid event time %q: expected RFC3339 or YYYY-MM-DD", s)
+}
+
+type eventTime struct {
+	time.Time
+}
+
+func (et *eventTime) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		et.Time = time.Time{}
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	t, err := ParseEventTime(s)
+	if err != nil {
+		return err
+	}
+	et.Time = t
+	return nil
+}
+
+// UnmarshalJSON accepts both full RFC3339 timestamps and legacy YYYY-MM-DD
+// date-only strings for start-date and end-date.
+func (e *Event) UnmarshalJSON(data []byte) error {
+	type alias Event
+	aux := struct {
+		*alias
+		StartDate eventTime `json:"start-date"`
+		EndDate   eventTime `json:"end-date"`
+	}{
+		alias:     (*alias)(e),
+		StartDate: eventTime{Time: e.StartDate},
+		EndDate:   eventTime{Time: e.EndDate},
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	e.StartDate = aux.StartDate.Time
+	e.EndDate = aux.EndDate.Time
+	return nil
+}
+
 type Category struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
@@ -79,6 +138,28 @@ type MapEvent struct {
 	Event
 	IsOfficial bool `json:"is-official"`
 	HasFriends bool `json:"has-friends"`
+}
+
+// UnmarshalJSON decodes embedded Event fields as well as MapEvent's own flags,
+// preventing Event.UnmarshalJSON from shadowing IsOfficial and HasFriends.
+func (m *MapEvent) UnmarshalJSON(data []byte) error {
+	if err := json.Unmarshal(data, &m.Event); err != nil {
+		return err
+	}
+	var extra struct {
+		IsOfficial *bool `json:"is-official"`
+		HasFriends *bool `json:"has-friends"`
+	}
+	if err := json.Unmarshal(data, &extra); err != nil {
+		return err
+	}
+	if extra.IsOfficial != nil {
+		m.IsOfficial = *extra.IsOfficial
+	}
+	if extra.HasFriends != nil {
+		m.HasFriends = *extra.HasFriends
+	}
+	return nil
 }
 
 // SearchResult represents the result of an event search query with total count.

@@ -4,33 +4,50 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/postgres/sqlc"
 	"api-aprop/internal/repositories/rating_repository"
 )
 
 // RatingRepository stores event ratings in Postgres using the sqlc generated queries.
 type RatingRepository struct {
-	queries *sqlc.Queries
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	location *time.Location
 }
 
 var _ rating_repository.Repository = (*RatingRepository)(nil)
 
-func NewRatingRepository(pool *pgxpool.Pool) *RatingRepository {
-	return &RatingRepository{queries: sqlc.New(pool)}
+func NewRatingRepository(pool *pgxpool.Pool, locations ...*time.Location) *RatingRepository {
+	return &RatingRepository{pool: pool, queries: sqlc.New(pool), location: appLocation(locations)}
 }
 
-func (r *RatingRepository) Create(ctx context.Context, userID string, eventID, score int) (bool, error) {
+func (r *RatingRepository) Create(ctx context.Context, userID string, eventID, score int, award *xp_model.Award) (bool, error) {
 	uid, err := user_model.ParseID(userID)
 	if err != nil {
 		return false, err
 	}
-	rows, err := r.queries.CreateEventRating(ctx, sqlc.CreateEventRatingParams{UserID: uid, EventID: int32(eventID), Rating: int32(score)})
+	var rows int64
+	err = pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var txErr error
+		rows, txErr = r.queries.WithTx(tx).CreateEventRating(ctx, sqlc.CreateEventRatingParams{UserID: uid, EventID: int32(eventID), Rating: int32(score)})
+		if txErr != nil || rows == 0 || award == nil {
+			return txErr
+		}
+		entityID := eventID
+		awardValue := *award
+		awardValue.EntityID = &entityID
+		_, txErr = awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(time.Now(), r.location))
+		return txErr
+	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation {
 		return false, fmt.Errorf("rate event %d: %w", eventID, rating_repository.ErrEventNotFound)

@@ -97,14 +97,94 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 	return id, err
 }
 
+const createRatingReminders = `-- name: CreateRatingReminders :many
+WITH nottype AS (SELECT id from notificationtypes where name='Valoracio')
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT su.userid, now(), nt.id, e.id, CONCAT('No t''oblidis de valorar l''esdeveniment ', e.title, '!')
+from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
+left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
+where n.id is null and exists(select settings, notificationtype from allowednotifications where settings=st.id and notificationtype=nt.id)
+and su.attendance and ((not exists(select userid, event, ratingdate, rating from eventratings er where er.event=e.id and er.userid=su.userid))
+or (exists(select id, creator, datecreated, state, reviewstatus, reviewedby, reviewedat, textwarning, textwarningreason, textriskscore, textcheckedat, imagescanned, imagewarning, imagewarninglabel, imageriskscore, imagescannedat, imagescannedby, withdrawnbydeactivation, previousstate from unofficialevents ue where ue.id=e.id) and not exists(select id, creator, datecreated, state, reviewstatus, reviewedby, reviewedat, textwarning, textwarningreason, textriskscore, textcheckedat, imagescanned, imagewarning, imagewarninglabel, imageriskscore, imagescannedat, imagescannedby, withdrawnbydeactivation, previousstate, rater, rated, event, ratingdate, rating from unofficialevents ue join userratings ur on ue.id=ur.event where ue.id=e.id and ur.rater=su.userid))) returning id
+`
+
+func (q *Queries) CreateRatingReminders(ctx context.Context) ([]int32, error) {
+	rows, err := q.db.Query(ctx, createRatingReminders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const createRecommendationNotifications = `-- name: CreateRecommendationNotifications :many
+WITH nottype AS (SELECT id from notificationtypes where name='Recomanacio'),
+candidates AS (
+    SELECT u.id AS userid, nt.id AS notiftype, e.id AS eventid, e.title AS eventtitle, PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) as score
+    FROM nottype nt cross join users u join settings st on u.settings=st.id join allowednotifications an on an.settings=st.id and an.notificationtype=nt.id -- Only users with recommendations allowed
+    join events e on e.permanent or (e.enddate > now() and ((e.startdate > now() and e.startdate - st.notificationbefore < now()) or e.enddate - st.notificationbefore < now()))    -- Only active events, either permanent or ending/starting soon
+    join eventcategories ec on ec.event=e.id join userpreferences up on up.userid=u.id and up.category=ec.category -- Get categories and weights
+    cross join lateral (select count(*) as total_signs from signup su where su.userid=u.id) ts   -- Get total signups
+    cross join lateral (select count(*) as category_signs from signup su join eventcategories sec on su.event=sec.event where su.userid=u.id and sec.category=ec.category) cs   -- Get signups for that category
+    left join unofficialevents ue on ue.id=e.id
+    WHERE (ue.id is null OR ue.State='Active')  -- Exclude cancelled/withdrawn events
+    AND not exists(select notificationdate, requestdate, event, type, id, read, userid, friend, text, pushedat from notifications n where n.userid=u.id and n.event=e.id and n.type=nt.id)   -- Only users who have not been notified
+    AND not exists(select userid, event, signupdate, attendance, exportedgoogle from signup su where su.userid=u.id and su.event=e.id) -- Only events the user is not signed up to
+    GROUP BY u.id, e.id, nt.id, ts.total_signs
+    HAVING PRODUCT(up.weight) + 0.5 * COALESCE(SUM(cs.category_signs) / NULLIF(ts.total_signs, 0), 0) > ($1::real * (select AVG(up2.weight) from userpreferences up2 where up2.userid=u.id))    -- Filter only the events with high weight. Values both interest test and signups
+),
+partitions AS (
+    SELECT userid, notiftype, eventid, eventtitle, score, ROW_NUMBER() OVER (
+        PARTITION BY userid
+        ORDER BY score DESC
+    ) as rownum from candidates
+)
+INSERT INTO notifications (userid, notificationdate, type, event, text)
+SELECT userid, now(), notiftype, eventid, CONCAT(eventtitle, ' et pot interessar, fes-li una ullada!')
+FROM partitions
+WHERE rownum<=5
+RETURNING id
+`
+
+func (q *Queries) CreateRecommendationNotifications(ctx context.Context, thresh float32) ([]int32, error) {
+	rows, err := q.db.Query(ctx, createRecommendationNotifications, thresh)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var id int32
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createReminders = `-- name: CreateReminders :many
 WITH nottype AS (SELECT id from notificationtypes where name='Recordatori')
 INSERT INTO notifications (userid, notificationdate, type, event, text)
 SELECT su.userid, now(), nt.id, e.id, CONCAT(e.title, ' comença aviat. No hi faltis!')
 from signup su join events e on e.id=su.event join users u on u.id=su.userid join settings st on st.id=u.settings cross join nottype nt
-left join notifications n on (n.event=e.id and n.userid=su.userid)
+left join notifications n on (n.event=e.id and n.userid=su.userid and n.type=nt.id)
 where n.id is null and exists(select settings, notificationtype from allowednotifications where settings=st.id and notificationtype=nt.id)
-and e.startdate - now() > '0 seconds'::interval and e.startdate - now() < st.notificationbefore
+and e.startdate IS NOT NULL and e.startdate - now() > '0 seconds'::interval and e.startdate - now() < st.notificationbefore
 returning id
 `
 
@@ -129,12 +209,48 @@ func (q *Queries) CreateReminders(ctx context.Context) ([]int32, error) {
 }
 
 const getNotification = `-- name: GetNotification :one
-SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text FROM notifications where id = $1
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.id = $1
 `
 
-func (q *Queries) GetNotification(ctx context.Context, id int32) (Notification, error) {
+type GetNotificationRow struct {
+	Notificationdate pgtype.Timestamp
+	Requestdate      pgtype.Timestamp
+	Event            pgtype.Int4
+	Type             int32
+	ID               int32
+	Read             bool
+	Userid           pgtype.UUID
+	Friend           pgtype.UUID
+	Text             string
+	Pushedat         pgtype.Timestamp
+	TypeName         string
+	FriendUsername   string
+	FriendName       string
+	EventTitle       string
+}
+
+func (q *Queries) GetNotification(ctx context.Context, id int32) (GetNotificationRow, error) {
 	row := q.db.QueryRow(ctx, getNotification, id)
-	var i Notification
+	var i GetNotificationRow
 	err := row.Scan(
 		&i.Notificationdate,
 		&i.Requestdate,
@@ -145,6 +261,11 @@ func (q *Queries) GetNotification(ctx context.Context, id int32) (Notification, 
 		&i.Userid,
 		&i.Friend,
 		&i.Text,
+		&i.Pushedat,
+		&i.TypeName,
+		&i.FriendUsername,
+		&i.FriendName,
+		&i.EventTitle,
 	)
 	return i, err
 }
@@ -185,9 +306,28 @@ func (q *Queries) GetNotificationTypes(ctx context.Context) ([]Notificationtype,
 }
 
 const getUserNotifications = `-- name: GetUserNotifications :many
-SELECT notificationdate, requestdate, event, type, id, read, userid, friend, text FROM notifications where userid = $1
-and ($2::integer = 0 or type = $2::integer)
-ORDER BY notificationdate desc
+SELECT
+    n.notificationdate,
+    n.requestdate,
+    n.event,
+    n.type,
+    n.id,
+    n.read,
+    n.userid,
+    n.friend,
+    n.text,
+    n.pushedat,
+    COALESCE(nt.name, '')::varchar AS type_name,
+    COALESCE(fu.username, '')::varchar AS friend_username,
+    COALESCE(fu.name, '')::varchar AS friend_name,
+    COALESCE(e.title, '')::varchar AS event_title
+FROM notifications n
+LEFT JOIN notificationtypes nt ON nt.id = n.type
+LEFT JOIN users fu ON fu.id = n.friend
+LEFT JOIN events e ON e.id = n.event
+WHERE n.userid = $1
+  AND ($2::integer = 0 OR n.type = $2::integer)
+ORDER BY n.notificationdate DESC
 `
 
 type GetUserNotificationsParams struct {
@@ -195,15 +335,32 @@ type GetUserNotificationsParams struct {
 	Filtertype int32
 }
 
-func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]Notification, error) {
+type GetUserNotificationsRow struct {
+	Notificationdate pgtype.Timestamp
+	Requestdate      pgtype.Timestamp
+	Event            pgtype.Int4
+	Type             int32
+	ID               int32
+	Read             bool
+	Userid           pgtype.UUID
+	Friend           pgtype.UUID
+	Text             string
+	Pushedat         pgtype.Timestamp
+	TypeName         string
+	FriendUsername   string
+	FriendName       string
+	EventTitle       string
+}
+
+func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]GetUserNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, getUserNotifications, arg.Userid, arg.Filtertype)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Notification
+	var items []GetUserNotificationsRow
 	for rows.Next() {
-		var i Notification
+		var i GetUserNotificationsRow
 		if err := rows.Scan(
 			&i.Notificationdate,
 			&i.Requestdate,
@@ -214,6 +371,11 @@ func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificat
 			&i.Userid,
 			&i.Friend,
 			&i.Text,
+			&i.Pushedat,
+			&i.TypeName,
+			&i.FriendUsername,
+			&i.FriendName,
+			&i.EventTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -244,7 +406,7 @@ func (q *Queries) ReadUserNotifications(ctx context.Context, userid pgtype.UUID)
 }
 
 const removeNotificationTypes = `-- name: RemoveNotificationTypes :exec
-DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio'
+DELETE FROM notificationtypes where name!='Social' and name!='Recomanacio' and name!='Recordatori' and name!='Cancelacio' and name!='Valoracio' and name!='Nivell' and name!='Administracio' and name!='SolicitudAmistat'
 `
 
 func (q *Queries) RemoveNotificationTypes(ctx context.Context) error {
@@ -257,7 +419,11 @@ INSERT INTO notificationtypes (name) values
     ('Social'),
     ('Recomanacio'),
     ('Recordatori'),
-    ('Cancelacio') on conflict do nothing
+    ('Valoracio'),
+    ('Cancelacio'),
+    ('Nivell'),
+    ('Administracio'),
+    ('SolicitudAmistat') on conflict do nothing
 `
 
 func (q *Queries) RestoreNotificationTypes(ctx context.Context) error {

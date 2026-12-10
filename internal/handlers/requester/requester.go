@@ -38,6 +38,9 @@ func ID(w http.ResponseWriter, r *http.Request, resolver Resolver) (string, bool
 		case errors.Is(err, auth_service.ErrUserNotRegistered):
 			response.WriteError(w, http.StatusUnauthorized, "user not registered")
 			return "", false
+		case errors.Is(err, auth_service.ErrAccountDeactivated):
+			response.WriteError(w, http.StatusForbidden, auth_service.ErrAccountDeactivated.Error())
+			return "", false
 		case err != nil:
 			log.Printf("internal error: %v", err)
 			response.WriteError(w, http.StatusInternalServerError, "internal server error")

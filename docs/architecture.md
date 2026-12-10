@@ -24,7 +24,7 @@ flowchart TD
     HANDLERS[internal/handlers<br/>event, assistant, auth, signup]
     SERVICES[internal/services<br/>event, assistant, auth, signup]
     REPOS[internal/repositories/postgres<br/>sqlc + pgxpool]
-    CLIENTS[internal/clients<br/>gencat, groq, firebase, mcp, translate]
+    CLIENTS[internal/clients<br/>gencat, groq, firebase, mcp, translate, google calendar]
   end
 
   subgraph Persistència i Externs
@@ -33,6 +33,7 @@ flowchart TD
     GENCAT[Dades Obertes Gencat]
     GROQ[Groq AI API]
     TRANSLATOR[Servei de traducció]
+    GCAL[Google Calendar API]
     MCP[mcp-aprop<br/>cmd/mcp]
   end
 
@@ -50,6 +51,7 @@ flowchart TD
   CLIENTS -->|HTTPS| GENCAT
   CLIENTS -->|HTTPS| GROQ
   CLIENTS -->|HTTPS| TRANSLATOR
+  CLIENTS -->|HTTPS| GCAL
   CLIENTS -->|Streamable HTTP /mcp| MCP
   MCP -->|pgxpool| SUPABASE
 ```
@@ -62,12 +64,14 @@ flowchart TD
 | `cmd/mcp/main.go` | Servidor MCP independent que exposa el catàleg d'esdeveniments com a eines MCP (Streamable HTTP a `/mcp`) per al xatbot. |
 | `internal/router/` | Multiplexor de rutes HTTP (`http.ServeMux`). Aplica `authMiddleware` i registra els handlers de l'aplicació. |
 | `internal/middleware/auth_middleware/` | Middleware d'autenticació que valida els tokens JWT de Firebase Auth i injecta el context d'usuari a la petició. |
+| `internal/middleware/admin_middleware/` | `RequireAdmin` del grup `/admin/*` (webapp d'administració, US #332): després del middleware de Firebase, només deixa passar usuaris amb `Users.IsAdmin` i el compte `Active` (`401`/`403`) i desa el moderador al context. `router.NewAdminGroup` registra els handlers d'administració en un mux propi que només és accessible a través d'aquest middleware. |
+| `internal/middleware/cors_middleware/` | Política CORS: orígens de `CORS_ALLOWED_ORIGINS` més els de la webapp d'administració (`CORS_ADMIN_ORIGINS`). Embolcalla el middleware d'autenticació perquè el *preflight* no porta token. |
 | `internal/handlers/requester/` | Identifica qui fa la petició: `requester.ID` tradueix el UID de Firebase del context a l'UUID de la BD amb `auth_service.ResolveUserID` (sense middleware, llegeix l'UUID de `X-User-ID`). Sense identitat respon `401`; si el compte no ha fet `POST /auth/sync`, `401 user not registered`. Tots els handlers l'han de fer servir; els serveis reben sempre l'UUID. |
 | `internal/handlers/<x>_handler/` | Adaptadors HTTP: parsegen peticions, validen formats d'entrada, invoquen el servei corresponent i serialitzen la resposta JSON utilitzant `handlers/response`. |
 | `internal/services/<x>_service/` | Lògica de negoci de l'aplicació. Defineixen la seva interfície (`interface.go`) i orquestren repositoris i clients externs. |
 | `internal/repositories/<x>_repository/` | Interfícies que defineixen les operacions de persistència de dades requerides pels serveis. |
 | `internal/repositories/postgres/` | Implementació de la persistència en PostgreSQL (Supabase) utilitzant consultes tipades generades per `sqlc`. |
-| `internal/clients/<x>_client/` | Clients HTTP per consumir serveis externs (`gencat_client`, `groq_client`, `firebase_client`, `mcp_client`, `translate_client`), cadascun darrere d'una interfície (`interface.go`). |
+| `internal/clients/<x>_client/` | Clients HTTP per consumir serveis externs (`gencat_client`, `groq_client`, `firebase_client`, `mcp_client`, `translate_client`, `google_calendar_client`), cadascun darrere d'una interfície (`interface.go`). |
 | `internal/models/<x>_model/` | Structs del domini amb tags de serialització JSON en kebab-case (`start-date`, `place-id`, etc.). `user_model.NormalizeID` / `ParseID` són l'única validació i conversió d'IDs d'usuari (UUID canònic). |
 | `internal/drivers/postgres_driver/` | Configuració del pool de connexions amb PostgreSQL mitjançant `pgxpool`. |
 | `supabase/migrations/` | Migracions oficials versionades de l'esquema de Supabase (amb suport per a Row Level Security). |

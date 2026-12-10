@@ -35,7 +35,7 @@ func (q *Queries) CreateEventRating(ctx context.Context, arg CreateEventRatingPa
 const createUserRating = `-- name: CreateUserRating :execrows
 INSERT INTO UserRatings (rater, rated, ratingdate, event, rating)
 VALUES ($1::uuid, $2::uuid, now(), $3::integer, $4::integer)
-ON CONFLICT (rater, rated, event) DO NOTHING
+ON CONFLICT (rater, event) DO NOTHING
 `
 
 type CreateUserRatingParams struct {

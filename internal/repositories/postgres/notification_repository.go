@@ -21,7 +21,12 @@ type NotificationRepository struct {
 
 var _ notification_repository.Repository = (*NotificationRepository)(nil)
 
-const NumNotificationTypes int = 4
+const (
+	NumNotificationTypes int = 8
+
+	notificationTypeSocial = "Social"
+)
+const recommendation_threshold = 1.3 // In order for an event to be recommended, its combined weight must be 1.3x the average weight in the user's preferences
 
 func (r *NotificationRepository) loadNotificationTypes() error {
 	rows, err := r.queries.GetNotificationTypes(context.Background())
@@ -74,20 +79,43 @@ func (r *NotificationRepository) GetNotificationTypes() ([]notification_model.No
 	return nottypes, nil
 }
 
+// resolveAllowedNotificationType returns the notification type ID checked against
+// AllowedNotifications. SolicitudAmistat does not have its own Settings toggle and
+// follows the Social preference instead.
+func resolveAllowedNotificationType(typeID int32, lookup func(name string) (int32, error)) (int32, error) {
+	reqTypeID, err := lookup(notification_model.FriendRequestTypeName)
+	if err != nil || typeID != reqTypeID {
+		return typeID, nil
+	}
+	socialTypeID, err := lookup(notificationTypeSocial)
+	if err != nil {
+		return 0, fmt.Errorf("fetch %s notification type: %w", notificationTypeSocial, err)
+	}
+	return socialTypeID, nil
+}
+
 func (r *NotificationRepository) Create(n notification_model.Notification) (int, error) {
-	user, err := r.queries.GetUserByUUID(context.Background(), n.UserID)
+	ctx := context.Background()
+	user, err := r.queries.GetUserByUUID(ctx, n.UserID)
 	if err != nil {
 		return 0, fmt.Errorf("fetch user: %w", err)
 	}
 
-	settings, err := r.queries.GetSettings(context.Background(), int32(user.Settings))
+	settings, err := r.queries.GetSettings(ctx, int32(user.Settings))
 	if err != nil {
 		return 0, fmt.Errorf("fetch settings: %w", err)
 	}
 
+	allowedType, err := resolveAllowedNotificationType(int32(n.Type), func(name string) (int32, error) {
+		return r.queries.GetNotificationTypeByName(ctx, name)
+	})
+	if err != nil {
+		return 0, err
+	}
+
 	for _, v := range settings {
-		if v.Notificationtype == int32(n.Type) {
-			row, err := r.queries.CreateNotification(context.Background(), sqlc.CreateNotificationParams{
+		if v.Notificationtype == allowedType {
+			row, err := r.queries.CreateNotification(ctx, sqlc.CreateNotificationParams{
 				Userid:      n.UserID,
 				Requestdate: n.RequestDate,
 				Event:       n.Event,
@@ -132,7 +160,7 @@ func (r *NotificationRepository) GetUserNotifications(id pgtype.UUID, params map
 
 	notifs := []notification_model.Notification{}
 	for _, row := range rows {
-		notifs = append(notifs, toNotification(row))
+		notifs = append(notifs, toNotification(sqlc.GetNotificationRow(row)))
 	}
 
 	return notifs, nil
@@ -163,24 +191,48 @@ func (r *NotificationRepository) ReadUserNotifications(id pgtype.UUID) error {
 	return nil
 }
 
-func toNotification(row sqlc.Notification) notification_model.Notification {
-	return notification_model.Notification{
+func toNotification(row sqlc.GetNotificationRow) notification_model.Notification {
+	n := notification_model.Notification{
 		ID:               int(row.ID),
 		NotificationDate: row.Notificationdate,
 		RequestDate:      row.Requestdate,
 		Event:            row.Event,
 		Type:             int(row.Type),
+		TypeName:         row.TypeName,
+		FriendUsername:   row.FriendUsername,
+		FriendName:       row.FriendName,
+		EventTitle:       row.EventTitle,
 		Read:             row.Read,
 		UserID:           row.Userid,
 		Friend:           row.Friend,
 		Text:             row.Text,
 	}
+	n.Action = notification_model.DeriveAction(n)
+	return n
 }
 
 func (r *NotificationRepository) CreateReminders() ([]int32, error) {
 	ids, err := r.queries.CreateReminders(context.Background())
 	if err != nil {
 		return []int32{}, fmt.Errorf("create reminders: %w", err)
+	}
+
+	return ids, nil
+}
+
+func (r *NotificationRepository) CreateRatingReminders() ([]int32, error) {
+	ids, err := r.queries.CreateRatingReminders(context.Background())
+	if err != nil {
+		return []int32{}, fmt.Errorf("create rating reminders: %w", err)
+	}
+
+	return ids, nil
+}
+
+func (r *NotificationRepository) CreateRecommendations() ([]int32, error) {
+	ids, err := r.queries.CreateRecommendationNotifications(context.Background(), recommendation_threshold)
+	if err != nil {
+		return []int32{}, fmt.Errorf("create recommendation notifications: %w", err)
 	}
 
 	return ids, nil

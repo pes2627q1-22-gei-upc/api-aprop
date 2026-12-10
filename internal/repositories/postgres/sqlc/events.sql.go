@@ -86,8 +86,8 @@ type CreateEventParams struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 }
 
 func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event, error) {
@@ -329,8 +329,8 @@ type EqualEventExistsParams struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 }
 
 func (q *Queries) EqualEventExists(ctx context.Context, arg EqualEventExistsParams) (int32, error) {
@@ -452,8 +452,8 @@ type GetEventRow struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Place        pgtype.Text
 	Latitude     pgtype.Float4
 	Longitude    pgtype.Float4
@@ -589,8 +589,8 @@ type GetPopularEventsRow struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Place        pgtype.Text
 	Latitude     pgtype.Float4
 	Longitude    pgtype.Float4
@@ -683,10 +683,10 @@ SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule,
     WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate)
     and ($3::int = 0 or exists (select 1 from eventcategories ec where ec.event=e.id and ec.category = $3::int))   -- category filter
     and ($4::text = '' or e.region = $4::text)    -- region filter
-    and ($5::date is null or e.startdate <= $5::date)   -- start-before filter
-    and ($6::date is null or e.startdate >= $6::date)   -- start-after filter
-    and ($7::date is null or e.enddate <= $7::date)   -- end-before filter
-    and (($8::date is null and (e.enddate is null or e.enddate > now())) or e.enddate >= $8::date)   -- end-after filter
+    and ($5::timestamptz is null or (e.startdate is null and e.permanent) or e.startdate <= $5::timestamptz)   -- start-before filter
+    and ($6::timestamptz is null or (e.startdate is null and e.permanent) or e.startdate >= $6::timestamptz)   -- start-after filter
+    and ($7::timestamptz is null or e.enddate <= $7::timestamptz)   -- end-before filter
+    and (($8::timestamptz is null and (e.enddate is null or e.enddate > now())) or e.enddate >= $8::timestamptz)   -- end-after filter
     and ($9::boolean is null or e.permanent = $9::boolean)  -- permanent filter
     and ($10::boolean is null or e.free = $10::boolean) -- free filter
     and ($11::boolean is null or $11::boolean = true and oe.id is not null or $11::boolean = false and oe.id is null)   -- official filter
@@ -702,10 +702,10 @@ type ListEventsParams struct {
 	Offset      int32
 	Category    int32
 	Region      string
-	Startbefore pgtype.Date
-	Startafter  pgtype.Date
-	Endbefore   pgtype.Date
-	Endafter    pgtype.Date
+	Startbefore pgtype.Timestamptz
+	Startafter  pgtype.Timestamptz
+	Endbefore   pgtype.Timestamptz
+	Endafter    pgtype.Timestamptz
 	Permanent   pgtype.Bool
 	Free        pgtype.Bool
 	Official    pgtype.Bool
@@ -731,8 +731,8 @@ type ListEventsRow struct {
 	Email        pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 	Place        pgtype.Text
 	Latitude     pgtype.Float4
 	Longitude    pgtype.Float4
@@ -871,8 +871,8 @@ type UpdateEventParams struct {
 	Address      pgtype.Text
 	Phone        pgtype.Text
 	Activityurl  pgtype.Text
-	Startdate    pgtype.Date
-	Enddate      pgtype.Date
+	Startdate    pgtype.Timestamptz
+	Enddate      pgtype.Timestamptz
 }
 
 func (q *Queries) UpdateEvent(ctx context.Context, arg UpdateEventParams) (Event, error) {
@@ -1014,8 +1014,8 @@ type UpsertAstronomicalEventParams struct {
 	AstronomicalID string
 	Title          string
 	Description    pgtype.Text
-	StartDate      pgtype.Date
-	EndDate        pgtype.Date
+	StartDate      pgtype.Timestamptz
+	EndDate        pgtype.Timestamptz
 	Schedule       pgtype.Text
 	Place          pgtype.Text
 	Latitude       pgtype.Float4

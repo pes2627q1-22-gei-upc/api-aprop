@@ -46,9 +46,43 @@ func (r *CatalogueRepository) Search(ctx context.Context, filter catalogue_repos
 	if err != nil {
 		return nil, fmt.Errorf("search events: %w", err)
 	}
+
 	events := make([]event_model.Event, 0, len(rows))
 	for _, row := range rows {
-		events = append(events, toModel(row, 0))
+		events = append(events, toModelExtended(sqlc.GetEventRow{
+			ID:           row.ID,
+			Title:        row.Title,
+			Subtitle:     row.Subtitle,
+			Description:  row.Description,
+			Schedule:     row.Schedule,
+			Tickets:      row.Tickets,
+			Url:          row.Url,
+			Ticketsurl:   row.Ticketsurl,
+			Free:         row.Free,
+			Permanent:    row.Permanent,
+			Modality:     row.Modality,
+			Relatedurls:  row.Relatedurls,
+			Urlnames:     row.Urlnames,
+			Images:       row.Images,
+			Videos:       row.Videos,
+			Email:        row.Email,
+			Phone:        row.Phone,
+			Activityurl:  row.Activityurl,
+			Startdate:    row.Startdate,
+			Enddate:      row.Enddate,
+			Place:        row.Place,
+			Latitude:     row.Latitude,
+			Longitude:    row.Longitude,
+			PostalCode:   row.PostalCode,
+			Municipality: row.Municipality,
+			Region:       row.Region,
+			Address:      row.Address,
+			Code:         row.Code,
+			Creator:      row.Creator,
+			State:        row.State,
+			Datecreated:  row.Datecreated,
+			Rating:       row.Rating,
+		}, []string{}))
 	}
 	return events, nil
 }
@@ -67,7 +101,40 @@ func (r *CatalogueRepository) ListByIDs(ctx context.Context, ids []int) ([]event
 	}
 	byID := make(map[int]event_model.Event, len(rows))
 	for _, row := range rows {
-		byID[int(row.ID)] = toModel(row, 0)
+		byID[int(row.ID)] = toModelExtended(sqlc.GetEventRow{
+			ID:           row.ID,
+			Title:        row.Title,
+			Subtitle:     row.Subtitle,
+			Description:  row.Description,
+			Schedule:     row.Schedule,
+			Tickets:      row.Tickets,
+			Url:          row.Url,
+			Ticketsurl:   row.Ticketsurl,
+			Free:         row.Free,
+			Permanent:    row.Permanent,
+			Modality:     row.Modality,
+			Relatedurls:  row.Relatedurls,
+			Urlnames:     row.Urlnames,
+			Images:       row.Images,
+			Videos:       row.Videos,
+			Email:        row.Email,
+			Phone:        row.Phone,
+			Activityurl:  row.Activityurl,
+			Startdate:    row.Startdate,
+			Enddate:      row.Enddate,
+			Place:        row.Place,
+			Latitude:     row.Latitude,
+			Longitude:    row.Longitude,
+			PostalCode:   row.PostalCode,
+			Municipality: row.Municipality,
+			Region:       row.Region,
+			Address:      row.Address,
+			Code:         row.Code,
+			Creator:      row.Creator,
+			State:        row.State,
+			Datecreated:  row.Datecreated,
+			Rating:       row.Rating,
+		}, []string{})
 	}
 	events := make([]event_model.Event, 0, len(ids))
 	for _, id := range ids {

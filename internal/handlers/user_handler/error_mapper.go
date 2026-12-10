@@ -17,6 +17,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		response.WriteError(w, http.StatusUnauthorized, "unauthorized")
 	case errors.Is(err, user_service.ErrForbidden):
 		response.WriteError(w, http.StatusForbidden, "forbidden: profile plans are private")
+	case errors.Is(err, user_service.ErrBadgeLocked):
+		response.WriteError(w, http.StatusForbidden, "level not unlocked")
 	case errors.Is(err, user_service.ErrUsernameTaken):
 		response.WriteError(w, http.StatusConflict, "username already taken")
 	case errors.Is(err, user_service.ErrInvalidInput), errors.Is(err, user_service.ErrInvalidUserID):

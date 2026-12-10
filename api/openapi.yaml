@@ -9,7 +9,10 @@ info:
     - Totes les claus JSON de peticions i respostes són en **kebab-case**.
     - Tots els endpoints passen pel middleware d'autenticació (`internal/middleware/auth_middleware`):
       cal la capçalera `Authorization: Bearer <Firebase ID token>`. Sense token o amb un token
-      invàlid, revocat, d'un usuari desactivat o inexistent es respon `401`.
+      invàlid, revocat o d'un usuari inexistent es respon `401`.
+    - Si un moderador ha desactivat el compte (US #42), qualsevol endpoint autenticat, també
+      `POST /auth/sync`, respon `403` amb `{"error": "account deactivated"}`, encara que Firebase no
+      s'hagi pogut deshabilitar. El client l'ha de distingir del `401` per mostrar que el compte està desactivat.
     - L'usuari autenticat s'identifica pel seu UID de Firebase, que el backend tradueix al seu
       ID de base de dades (UUID). Si l'usuari encara no s'ha sincronitzat amb `POST /auth/sync`,
       els endpoints que necessiten el seu ID responen `401 user not registered`.
@@ -39,6 +42,13 @@ tags:
     description: Test d'interessos i preferències per categoria
   - name: assistant
     description: Xatbot que recomana esdeveniments del catàleg (Groq AI + servidor MCP)
+  - name: admin
+    description: |
+      Webapp d'administració (moderadors, US #332). Tots els endpoints `/admin/*` passen pel middleware
+      `RequireAdmin`: cal un usuari amb el rol `Users.IsAdmin` i el compte `Active`. Sense identitat → `401`;
+      sense el rol o amb el compte no actiu → `403` (també per a rutes `/admin/*` inexistents).
+  - name: reports
+    description: Denúncies d'usuaris i d'esdeveniments no oficials (US #41) i consulta per als moderadors (US #44)
 
 paths:
   /auth/sync:
@@ -73,6 +83,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '409':
           description: El nom d'usuari ja està agafat
           content:
@@ -88,7 +100,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: 'invalid username: must have between 3 and 30 characters'
+                error: 'invalid username: must be 3-30 characters, start and end with a letter or digit, and contain only letters, digits, underscores, hyphens and dots without consecutive dots'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -175,6 +187,8 @@ paths:
                   $ref: '#/components/schemas/Event'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -185,7 +199,8 @@ paths:
         El creador és l'usuari autenticat. `id`, `code`, `is-official`, `creator` i `date-created`
         els assigna el servidor. Cos de com a màxim 1 MiB.
         R5: la data d'inici no pot ser anterior a la de creació (marge de 2 minuts) i la de fi no
-        pot ser anterior a la d'inici.
+        pot ser anterior a la d'inici. Els textos segueixen els límits del formulari del client
+        (`maxLength` a `EventInput`): el recompte és en caràcters Unicode.
       requestBody:
         required: true
         content:
@@ -203,6 +218,8 @@ paths:
           $ref: '#/components/responses/InvalidEvent'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -246,6 +263,8 @@ paths:
                 $ref: '#/components/schemas/SearchResult'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -346,6 +365,8 @@ paths:
                     error: invalid user id
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -374,6 +395,8 @@ paths:
           $ref: '#/components/responses/InvalidBoundingBox'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -399,6 +422,8 @@ paths:
           $ref: '#/components/responses/InvalidBoundingBox'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -426,6 +451,8 @@ paths:
           $ref: '#/components/responses/InvalidEventId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -587,6 +614,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -603,6 +632,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -619,6 +650,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -640,6 +673,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -655,6 +690,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -674,6 +711,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -704,6 +743,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
     
@@ -798,6 +839,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -818,6 +861,8 @@ paths:
           $ref: '#/components/responses/InvalidEventId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -921,6 +966,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -941,6 +988,8 @@ paths:
           $ref: '#/components/responses/InvalidEventId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no l'havia valorat
           content:
@@ -1066,6 +1115,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/EventNotFound'
         '500':
@@ -1101,6 +1152,8 @@ paths:
           $ref: '#/components/responses/InvalidSignUp'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'esdeveniment no existeix o l'usuari no hi està inscrit
           content:
@@ -1132,6 +1185,8 @@ paths:
                   $ref: '#/components/schemas/Category'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1164,6 +1219,8 @@ paths:
                 error: invalid category id
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1172,12 +1229,18 @@ paths:
       tags: [users]
       operationId: getMyProfile
       summary: Perfil propi
-      description: Inclou el correu i `plans-visible` sempre és `true`.
+      description: |
+        Inclou el correu i `plans-visible` sempre és `true`.
+        També el nivell i l'XP: `experience` (suma de `xp_gains`), `level` (1..5), `level-name`,
+        `current-level-experience`, `next-level-experience` (`null` al nivell màxim) i `badges` (5 insignies).
+        Un usuari sense files a `xp_gains` té nivell 1 i 0 XP.
       responses:
         '200':
           $ref: '#/components/responses/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1203,9 +1266,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: 'invalid input: username must be 3-30 characters long and contain only letters, numbers and underscores'
+                error: 'invalid input: username must be 3-30 characters, start and end with a letter or digit, and contain only letters, digits, underscores, hyphens and dots without consecutive dots'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El distintiu sol·licitat (`active-badge`) encara no està desbloquejat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: 'level not unlocked: level 4 requires unlocking (current level 3)'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
@@ -1216,6 +1287,49 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: username already taken
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/me/xp-history:
+    get:
+      tags: [users]
+      operationId: listMyXPHistory
+      summary: Consulta l'historial d'experiència propi
+      description: |
+        Retorna els guanys d'XP de l'usuari autenticat, del més recent al més antic.
+        Segueix la paginació de la resta de l'API: `pageNum` comença a 0 i `pageSize`
+        val 20 per defecte (màxim 100).
+      parameters:
+        - name: pageNum
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Historial paginat de guanys d'XP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/XPHistoryPage'
+        '400':
+          description: Paràmetres de paginació invàlids
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1260,6 +1374,8 @@ paths:
                     error: missing 'avatar' or 'file' multipart field
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1281,6 +1397,91 @@ paths:
               example:
                 error: avatar storage is not available
 
+  /users/me/agenda/export-google:
+    post:
+      tags: [signups]
+      operationId: exportAgendaToGoogle
+      summary: Exporta l'agenda a Google Calendar
+      description: |
+        Copia al calendari principal de Google les activitats de l'agenda de l'usuari autenticat
+        que encara no s'han exportat (`SignUp.ExportedGoogle` / exportadaGoogle) i les marca
+        perquè una altra exportació no les dupliqui. `exported` són les creades en aquesta petició;
+        `skipped` inclou les ja exportades, les que han vençut o no tenen data d'inici i les que Google
+        ja té (409 per l'identificador determinista). `failed` compta les activitats no exportades
+        després d'una fallada de Google quan ja s'ha exportat almenys una activitat. El token OAuth
+        (abast `calendar.events`) no es desa. Google 401/403 respon `401 google token rejected`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [access-token]
+              properties:
+                access-token:
+                  type: string
+                  description: Token d'accés OAuth de Google amb l'abast calendar.events
+            example:
+              access-token: ya29.token
+      responses:
+        '200':
+          description: Exportació feta
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [exported, skipped, failed]
+                properties:
+                  exported:
+                    type: integer
+                    minimum: 0
+                  skipped:
+                    type: integer
+                    minimum: 0
+                  failed:
+                    type: integer
+                    minimum: 0
+              example:
+                exported: 2
+                skipped: 1
+                failed: 0
+        '400':
+          description: Falta el token o el cos no és JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                missingToken:
+                  value:
+                    error: missing access-token
+                invalidBody:
+                  value:
+                    error: invalid request body
+        '401':
+          description: Sessió absent o token OAuth de Google rebutjat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unauthenticated:
+                  value:
+                    error: unauthorized
+                googleTokenRejected:
+                  value:
+                    error: google token rejected
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          description: La primera crida a Google ha fallat abans de poder exportar cap activitat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: google calendar export failed
+
   /users/{id}:
     get:
       tags: [users]
@@ -1289,6 +1490,7 @@ paths:
       description: |
         Perfil públic: sense correu. `is-friend` indica si és amic de l'usuari autenticat i
         `plans-visible` és `true` només si són amics i l'usuari mostra els seus plans.
+        Inclou el mateix nivell, XP i `badges` que `GET /users/me`. Sense files a `xp_gains`: nivell 1 i 0 XP.
       parameters:
         - $ref: '#/components/parameters/UserIdentifier'
       responses:
@@ -1296,6 +1498,8 @@ paths:
           $ref: '#/components/responses/UserProfile'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1320,6 +1524,8 @@ paths:
                   $ref: '#/components/schemas/Event'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1345,6 +1551,8 @@ paths:
                     $ref: '#/components/responses/UserRatingResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1367,6 +1575,8 @@ paths:
                   $ref: '#/components/schemas/BlockedUser'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1394,6 +1604,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1415,6 +1627,8 @@ paths:
           description: Dispositiu oblidat
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1450,6 +1664,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '409':
@@ -1476,6 +1692,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'usuari no existeix o no estava bloquejat
           content:
@@ -1485,7 +1703,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /users/{userId}/events:
+  /users/{userId}/signups:
     get:
       tags: [signups]
       operationId: listUserEvents
@@ -1542,6 +1760,75 @@ paths:
                     error: 'invalid date range: from must not be after to'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  
+  /users/{userId}/attended:
+    get:
+      tags: [signups]
+      operationId: listUserAttendedEvents
+      summary: Plans de l'usuari
+      description: |
+        Esdeveniments als quals l'usuari ha assistit que se solapen amb el rang de dates
+        (inclusiu; cada límit és opcional).
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+        - name: userId
+          in: path
+          required: true
+          description: ID de l'usuari (UUID)
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-11-01'
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-11-30'
+      responses:
+        '200':
+          description: Esdeveniments (pot ser buida)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Event'
+        '400':
+          description: UUID, data o rang de dates invàlid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                userId:
+                  value:
+                    error: invalid user id
+                date:
+                  value:
+                    error: invalid from date, expected YYYY-MM-DD
+                range:
+                  value:
+                    error: 'invalid date range: from must not be after to'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Els plans de l'usuari són privats i/o l'usuari que fa la consulta no és amic d'ell.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1566,6 +1853,8 @@ paths:
                 - "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
   
   /users/me/friend-requests:
     get:
@@ -1584,6 +1873,8 @@ paths:
                   $ref: '#/components/schemas/FriendRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
   
   /users/{id}/friends:
     get:
@@ -1616,6 +1907,8 @@ paths:
           $ref: '#/components/responses/InvalidUserId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
   
@@ -1667,6 +1960,8 @@ paths:
                     error: 'invalid date range: from must not be after to'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
   
@@ -1713,6 +2008,8 @@ paths:
                     error: requester and target cannot be the same
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: Usuari o sol·licitud d'amistat no existeixen
           content:
@@ -1770,6 +2067,8 @@ paths:
                     error: requester and target cannot be the same
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: Usuari o sol·licitud d'amistat no existeixen
           content:
@@ -1828,6 +2127,8 @@ paths:
                     error: requester and target cannot be the same
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
   
@@ -1845,6 +2146,8 @@ paths:
                 $ref: '#/components/schemas/Settings'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
 
   /notifications/{id}:
     get:
@@ -1853,6 +2156,7 @@ paths:
       summary: Detall d'una notificació
       parameters:
         - $ref: '#/components/parameters/NotificationId'
+        - $ref: '#/components/parameters/Lang'
       responses:
         '200':
           description: Notificació
@@ -1864,6 +2168,8 @@ paths:
           $ref: '#/components/responses/InvalidNotificationId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/NotificationNotFound'
         '500':
@@ -1889,6 +2195,8 @@ paths:
           $ref: '#/components/responses/InvalidNotificationId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/NotificationNotFound'
         '500':
@@ -1901,6 +2209,7 @@ paths:
       summary: Notificacions d'un usuari
       parameters:
         - $ref: '#/components/parameters/NotificationUserId'
+        - $ref: '#/components/parameters/Lang'
         - name: filterType
           in: query
           description: ID del tipus de notificació (`GET /notificationtypes`). Absent, tots.
@@ -1919,6 +2228,8 @@ paths:
           $ref: '#/components/responses/InvalidUserId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1942,6 +2253,8 @@ paths:
           $ref: '#/components/responses/InvalidUserId'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           $ref: '#/components/responses/UserNotFound'
         '500':
@@ -1952,6 +2265,9 @@ paths:
       tags: [notifications]
       operationId: listNotificationTypes
       summary: Tipus de notificació
+      description: |
+        Tipus que l'usuari pot activar o desactivar (`allowed-notif-types`). No inclou `Administracio` (avisos de
+        moderació), que sempre s'envia; enviar-ne l'ID a `allowed-notif-types` retorna `400`.
       responses:
         '200':
           description: Tipus de notificació
@@ -1963,6 +2279,8 @@ paths:
                   $ref: '#/components/schemas/NotificationType'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1995,6 +2313,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -2027,6 +2347,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2050,6 +2372,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2069,6 +2393,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2090,6 +2416,8 @@ paths:
           $ref: '#/components/responses/InvalidPreference'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2133,6 +2461,8 @@ paths:
                     error: 'invalid message: the text must have between 1 and 1000 characters'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '500':
           $ref: '#/components/responses/InternalError'
         '429':
@@ -2174,6 +2504,8 @@ paths:
                 $ref: '#/components/schemas/Conversation'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'usuari encara no té cap conversa
           content:
@@ -2210,6 +2542,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
         '404':
           description: L'usuari no té cap missatge del xatbot amb aquesta clau
           content:
@@ -2248,6 +2582,731 @@ paths:
                       type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
+
+  /admin/me:
+    get:
+      tags: [admin]
+      operationId: getAdminMe
+      summary: Moderador autenticat
+      description: |
+        La webapp d'administració la crida després d'iniciar sessió amb Firebase per saber si l'usuari és moderador.
+        `200` amb el moderador; `403` si no té el rol (la webapp mostra la pantalla d'accés denegat).
+      responses:
+        '200':
+          description: Moderador
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/users:
+    post:
+      tags: [reports]
+      operationId: reportUser
+      summary: Denuncia un usuari (DenúnciaUsuari)
+      description: |
+        Crea una denúncia `Pending` contra un altre usuari (des del seu perfil). R14: ningú no es pot denunciar a si
+        mateix. Un usuari només pot tenir una denúncia pendent contra el mateix usuari. Veure DP-056.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user-id, reason]
+              properties:
+                user-id:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  maxLength: 1000
+                  example: Insults al xat de l'esdeveniment
+      responses:
+        '201':
+          description: Denúncia creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          description: Cos, id o motiu invàlids, o denúncia a un mateix (`you cannot report yourself`, R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
+        '404':
+          description: L'usuari denunciat no existeix
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Ja hi ha una denúncia pendent d'aquest usuari contra el mateix usuari
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/events:
+    post:
+      tags: [reports]
+      operationId: reportEvent
+      summary: Denuncia un esdeveniment no oficial (DenúnciaEsdeveniment)
+      description: |
+        Crea una denúncia `Pending` sobre un esdeveniment `NoOficial` (des de la seva fitxa). Els esdeveniments oficials
+        i externs (Talaia) no es poden denunciar (`422`), ni els ja retirats. R14: ningú no denuncia un esdeveniment propi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event-id, reason]
+              properties:
+                event-id:
+                  type: integer
+                reason:
+                  type: string
+                  maxLength: 1000
+                  example: Imatge amb contingut sexual
+      responses:
+        '201':
+          description: Denúncia creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          description: Cos, id o motiu invàlids, o esdeveniment propi (`you cannot report your own event`, R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AccountDeactivated'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: Ja hi ha una denúncia pendent d'aquest usuari sobre el mateix esdeveniment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Esdeveniment oficial, extern o ja retirat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/reports:
+    get:
+      tags: [admin, reports]
+      operationId: listReports
+      summary: Llista les denúncies (moderadors)
+      description: Denúncies de la més recent a la més antiga, amb filtres opcionals. Pestanya «Denúncies» de la webapp.
+      parameters:
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [Pending, Accepted, Rejected]
+          description: Sense distingir majúscules
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [User, Event]
+        - name: event-id
+          in: query
+          schema:
+            type: integer
+          description: Només les denúncies sobre aquest esdeveniment
+        - name: user-id
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Denúncies contra l'usuari i contra els esdeveniments que ha creat
+        - name: pageNum
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Pàgina de denúncies
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/reports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      tags: [admin, reports]
+      operationId: getReport
+      summary: Detall d'una denúncia (moderadors)
+      responses:
+        '200':
+          description: Denúncia
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          description: La denúncia no existeix
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/unofficial:
+    get:
+      tags: [admin]
+      operationId: listUnofficialEventsForReview
+      summary: Backlog d'esdeveniments no oficials (moderadors)
+      description: |
+        Esdeveniments `NoOficial` segons el seu estat de revisió. Per defecte només els pendents (`Pending`), del més
+        antic al més recent; la resta de llistes, del més recent al més antic. `pending-count` és la mida de tot el backlog.
+        Amb `flagged=true` és la llista prioritària d'alertes de contingut il·lícit (US #306, #307): només els que tenen
+        alerta de text o d'imatge, del risc més alt al més baix.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Pending, Approved, Withdrawn, all]
+            default: Pending
+          description: Sense distingir majúscules
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+          description: Cerca al títol o al nom d'usuari o correu del creador
+        - name: flagged
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Només els esdeveniments amb `text-warning` o `image-warning`, ordenats pel risc més alt
+        - name: image-scanned
+          in: query
+          schema:
+            type: boolean
+          description: "`false`: els que la webapp encara ha d'analitzar amb nsfwjs; `true`: els ja analitzats"
+        - name: pageNum
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Pàgina del backlog
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEventPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [admin]
+      operationId: getUnofficialEventForReview
+      summary: Fitxa de moderació d'un esdeveniment no oficial
+      description: L'esdeveniment amb el creador, l'estat de revisió i totes les denúncies sobre ell.
+      responses:
+        '200':
+          description: Fitxa de moderació
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ModerationEvent'
+                  - type: object
+                    properties:
+                      reports:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: approveUnofficialEvent
+      summary: Aprova (marca com a revisat) un esdeveniment no oficial
+      description: |
+        `review-status` passa a `Approved` amb `reviewed-by` i `reviewed-at`, i surt del backlog. Si el creador en canvia
+        després el títol, la descripció o la imatge, torna a `Pending`. R14: un moderador no aprova els seus esdeveniments.
+      responses:
+        '200':
+          description: Esdeveniment aprovat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o l'esdeveniment és seu (`moderators cannot review their own events`, R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: L'esdeveniment ja està retirat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: withdrawUnofficialEvent
+      summary: Retira un esdeveniment no oficial (moderació proactiva)
+      description: |
+        En una transacció: crea una DenúnciaEsdeveniment d'ofici ja `Accepted` amb el motiu (R7, R15), accepta les
+        denúncies pendents sobre l'esdeveniment, el passa a `Withdrawn` (`state` i `review-status`) i notifica els
+        inscrits (tipus `Cancelacio`, «<títol> s'ha retirat.») i el creador (amb el motiu, tipus `Administracio`, que
+        sempre s'envia: no és a la configuració de notificacions). Es pot retirar un esdeveniment
+        actiu o cancel·lat. R14: un moderador no retira els seus esdeveniments. Oficials i externs: `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '200':
+          description: Esdeveniment retirat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    $ref: '#/components/schemas/ModerationEvent'
+                  report-id:
+                    type: integer
+                    description: Denúncia d'ofici que justifica la retirada
+                  accepted-reports:
+                    type: integer
+                    description: Denúncies pendents que s'han acceptat
+                  notified-users:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o l'esdeveniment és seu (R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: L'esdeveniment ja està retirat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/events/{id}/image-scan:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [admin]
+      operationId: scanUnofficialEventImage
+      summary: Desa l'anàlisi nsfwjs de la imatge d'un esdeveniment (US #307)
+      description: |
+        La webapp analitza la imatge amb nsfwjs al navegador i n'envia les prediccions. El backend en calcula l'alerta:
+        la classe de risc (`Porn`, `Hentai`, `Sexy`) amb més probabilitat, amb avís a partir de 0,6 (DP-058). Només es
+        desa si `image` encara és la imatge de l'esdeveniment; una imatge nova esborra l'anàlisi. R14: un moderador no
+        desa l'anàlisi d'un esdeveniment seu.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageScan'
+      responses:
+        '200':
+          description: Anàlisi desada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o l'esdeveniment és seu (R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/EventNotFound'
+        '409':
+          description: La imatge analitzada ja no és la de l'esdeveniment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: the analysed image is not the current image of the event
+        '422':
+          $ref: '#/components/responses/NotModerable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users:
+    get:
+      tags: [admin]
+      operationId: listUsersForModeration
+      summary: Usuaris per als moderadors (US #338)
+      description: |
+        Usuaris amb l'estat del compte, les denúncies i els esdeveniments no oficials. Amb `reported=true` només els que
+        tenen denúncies pendents, els més denunciats primer; si no, per nom d'usuari.
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+          description: Cerca al nom d'usuari, al nom o al correu
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [Active, Deactivated, all]
+            default: all
+          description: Sense distingir majúscules
+        - name: reported
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: pageNum
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Pàgina d'usuaris
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationUserPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ModeratedUserId'
+    get:
+      tags: [admin]
+      operationId: getUserForModeration
+      summary: Fitxa de moderació d'un usuari
+      description: L'usuari, els seus esdeveniments no oficials (`events`) i les denúncies contra ell o els seus esdeveniments (`reports`).
+      responses:
+        '200':
+          description: Fitxa de l'usuari
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationUserDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AdminForbidden'
+        '404':
+          $ref: '#/components/responses/ModeratedUserNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users/{id}/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/ModeratedUserId'
+    post:
+      tags: [admin]
+      operationId: deactivateUser
+      summary: Desactiva el compte d'un usuari (US #42)
+      description: |
+        En una transacció: crea una DenúnciaUsuari d'ofici ja `Accepted` amb el motiu (R6, R15), accepta les denúncies
+        pendents contra l'usuari, posa el compte `Deactivated` i retira els seus esdeveniments no oficials (R7: creador
+        desactivat), notificant els inscrits dels que eren actius. Després deshabilita el compte de Firebase i en revoca
+        les sessions (`firebase-synced`); si Firebase falla, l'API rebutja igualment l'usuari (`403 account deactivated`).
+        R14: un moderador no es desactiva a si mateix; tampoc no desactiva un altre moderador.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '200':
+          description: Usuari desactivat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deactivation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador, és el mateix moderador (R14) o un altre moderador
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/ModeratedUserNotFound'
+        '409':
+          description: L'usuari ja està desactivat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users/{id}/reactivate:
+    parameters:
+      - $ref: '#/components/parameters/ModeratedUserId'
+    post:
+      tags: [admin]
+      operationId: reactivateUser
+      summary: Torna a activar un compte desactivat
+      description: |
+        El compte torna a `Active`, els esdeveniments retirats per la desactivació recuperen l'estat anterior i tornen al
+        backlog (`Pending`), i es torna a habilitar el compte de Firebase. Els esdeveniments que un moderador havia retirat
+        un per un continuen retirats. Les denúncies acceptades es conserven.
+      responses:
+        '200':
+          description: Usuari reactivat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/ModerationUser'
+                  restored-events:
+                    type: integer
+                  firebase-synced:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o és el mateix moderador (R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/ModeratedUserNotFound'
+        '409':
+          description: L'usuari no està desactivat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/reports/{id}/resolve:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    post:
+      tags: [admin, reports]
+      operationId: resolveReport
+      summary: Accepta o rebutja una denúncia pendent
+      description: |
+        `reject` només tanca la denúncia. `accept` també actua sobre el que s'ha denunciat, amb aquesta denúncia com a
+        justificació (sense denúncia d'ofici): una DenúnciaUsuari desactiva l'usuari (R6, com
+        `POST /admin/users/{id}/deactivate`) i una DenúnciaEsdeveniment retira l'esdeveniment (R7, com
+        `POST /admin/events/{id}/withdraw`), excepte si ja ho estaven. R14: el moderador no resol denúncies contra ell ni
+        sobre esdeveniments seus, ni n'accepta cap que desactivi un altre moderador. R15: només es resolen les pendents.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, resolution]
+              properties:
+                decision:
+                  type: string
+                  enum: [accept, reject]
+                resolution:
+                  type: string
+                  maxLength: 1000
+                  description: Resolució que veuen els moderadors; en acceptar, és també el motiu de la desactivació o la retirada
+      responses:
+        '200':
+          description: Denúncia resolta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResolution'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: No és moderador o la denúncia el té a ell o un esdeveniment seu com a objecte (R14)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: La denúncia no existeix
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: La denúncia ja està resolta (R15)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
 components:
   securitySchemes:
@@ -2286,6 +3345,14 @@ components:
       schema:
         type: integer
     NotificationUserId:
+      name: id
+      in: path
+      required: true
+      description: ID de l'usuari (UUID)
+      schema:
+        type: string
+        format: uuid
+    ModeratedUserId:
       name: id
       in: path
       required: true
@@ -2395,6 +3462,43 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: internal server error
+    AccountDeactivated:
+      description: Un moderador ha desactivat el compte de l'usuari (US #42). Ho pot respondre qualsevol endpoint autenticat
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: account deactivated
+    AdminForbidden:
+      description: L'usuari no té el rol de moderador o el seu compte no està actiu
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notAdmin:
+              value:
+                error: admin role required
+            notActive:
+              value:
+                error: account is not active
+    NotModerable:
+      description: L'esdeveniment és oficial o extern (no es pot moderar ni retirar, R7)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: official and external events cannot be moderated
+    ModeratedUserNotFound:
+      description: L'usuari no existeix
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: user not found
     InvalidEventId:
       description: Id d'esdeveniment invàlid
       content:
@@ -2432,6 +3536,9 @@ components:
             title:
               value:
                 error: title is required
+            length:
+              value:
+                error: 'event field exceeds the maximum length: title cannot exceed 80 characters'
             description:
               value:
                 error: description is required
@@ -2594,6 +3701,376 @@ components:
               format: date-time
 
   schemas:
+    ModerationUser:
+      type: object
+      description: Usuari vist pels moderadors (US #338)
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+        profile-picture:
+          type: string
+        email:
+          type: string
+        account-state:
+          type: string
+          enum: [Active, Deactivated]
+        is-admin:
+          type: boolean
+        date-registered:
+          type: string
+          format: date-time
+        pending-reports:
+          type: integer
+          description: DenúnciaUsuari pendents contra l'usuari
+        accepted-reports:
+          type: integer
+        unofficial-events:
+          type: integer
+        deactivated-by:
+          $ref: '#/components/schemas/UserSummaryRef'
+        deactivated-at:
+          type: string
+          format: date-time
+          nullable: true
+        deactivation-reason:
+          type: string
+          nullable: true
+
+    ModerationUserPage:
+      type: object
+      properties:
+        total:
+          type: integer
+        page-num:
+          type: integer
+        page-size:
+          type: integer
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModerationUser'
+
+    ModerationUserDetail:
+      allOf:
+        - $ref: '#/components/schemas/ModerationUser'
+        - type: object
+          properties:
+            events:
+              type: array
+              items:
+                $ref: '#/components/schemas/ModerationEvent'
+            reports:
+              type: array
+              items:
+                $ref: '#/components/schemas/Report'
+
+    Deactivation:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/ModerationUser'
+        report-id:
+          type: integer
+          description: DenúnciaUsuari que justifica la desactivació (R6), d'ofici o la resolta
+        accepted-reports:
+          type: integer
+          description: Denúncies pendents contra l'usuari que s'han acceptat
+        withdrawn-events:
+          type: integer
+        notified-users:
+          type: integer
+        firebase-synced:
+          type: boolean
+          description: El compte de Firebase s'ha deshabilitat i se n'han revocat les sessions
+
+    ReportResolution:
+      type: object
+      properties:
+        report:
+          $ref: '#/components/schemas/Report'
+        deactivation:
+          $ref: '#/components/schemas/Deactivation'
+        withdrawal:
+          type: object
+          description: Només en acceptar una DenúnciaEsdeveniment sobre un esdeveniment no retirat
+          properties:
+            event:
+              $ref: '#/components/schemas/ModerationEvent'
+            report-id:
+              type: integer
+            accepted-reports:
+              type: integer
+            notified-users:
+              type: integer
+
+    ModerationEvent:
+      type: object
+      description: Esdeveniment no oficial vist pels moderadors
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        images:
+          type: string
+        place:
+          type: string
+        municipality:
+          type: string
+        address:
+          type: string
+        start-date:
+          type: string
+          format: date-time
+        end-date:
+          type: string
+          format: date-time
+          nullable: true
+        date-created:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [Active, Cancelled, Withdrawn]
+        review-status:
+          type: string
+          enum: [Pending, Approved, Withdrawn]
+        reviewed-by:
+          $ref: '#/components/schemas/UserSummaryRef'
+        reviewed-at:
+          type: string
+          format: date-time
+          nullable: true
+        creator:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            username:
+              type: string
+            name:
+              type: string
+            profile-picture:
+              type: string
+            email:
+              type: string
+            account-state:
+              type: string
+        pending-reports:
+          type: integer
+        text-warning:
+          type: boolean
+          description: El títol o la descripció contenen termes de contingut il·lícit (US #306)
+        text-warning-reason:
+          type: string
+          description: "Categories i fragments trobats, p. ex. `drogues: «cocain»`"
+        text-risk-score:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+          description: Null si el text encara no s'ha comprovat
+        text-checked-at:
+          type: string
+          format: date-time
+          nullable: true
+        image-scanned:
+          type: boolean
+          description: La webapp ja ha analitzat la imatge actual amb nsfwjs
+        image-warning:
+          type: boolean
+        image-warning-label:
+          type: string
+          description: Classe de risc més probable (o la més probable si no n'hi ha cap)
+          enum: ['', Drawing, Hentai, Neutral, Porn, Sexy]
+        image-risk-score:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        image-scanned-at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ImageScan:
+      type: object
+      required: [image, predictions]
+      properties:
+        image:
+          type: string
+          description: URL de la imatge analitzada (ha de ser la imatge actual de l'esdeveniment)
+        predictions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [class-name, probability]
+            properties:
+              class-name:
+                type: string
+                enum: [Drawing, Hentai, Neutral, Porn, Sexy]
+              probability:
+                type: number
+                minimum: 0
+                maximum: 1
+      example:
+        image: https://xyz.supabase.co/storage/v1/object/public/media/events/12.jpg
+        predictions:
+          - class-name: Porn
+            probability: 0.91
+          - class-name: Sexy
+            probability: 0.06
+          - class-name: Neutral
+            probability: 0.03
+
+    ModerationEventPage:
+      type: object
+      properties:
+        total:
+          type: integer
+        pending-count:
+          type: integer
+          description: Esdeveniments pendents de revisió (tot el backlog)
+        page-num:
+          type: integer
+        page-size:
+          type: integer
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModerationEvent'
+
+    UserSummaryRef:
+      type: object
+      nullable: true
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+        profile-picture:
+          type: string
+
+    Report:
+      type: object
+      description: Denúncia d'un usuari (`type` User) o d'un esdeveniment no oficial (`type` Event)
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [User, Event]
+        state:
+          type: string
+          enum: [Pending, Accepted, Rejected]
+        reason:
+          type: string
+        date-created:
+          type: string
+          format: date-time
+        ex-officio:
+          type: boolean
+          description: Creada pel backend, ja acceptada, quan un moderador actua sense denúncia prèvia (R6/R7)
+        reporter:
+          $ref: '#/components/schemas/UserSummaryRef'
+        reported-user:
+          type: object
+          nullable: true
+          description: Només a les denúncies de tipus User
+          properties:
+            id:
+              type: string
+              format: uuid
+            username:
+              type: string
+            name:
+              type: string
+            profile-picture:
+              type: string
+            account-state:
+              type: string
+              example: Active
+        reported-event:
+          type: object
+          nullable: true
+          description: Només a les denúncies de tipus Event
+          properties:
+            id:
+              type: integer
+            title:
+              type: string
+            description:
+              type: string
+            images:
+              type: string
+            start-date:
+              type: string
+              format: date-time
+              nullable: true
+            state:
+              type: string
+              enum: [Active, Cancelled, Withdrawn]
+            creator:
+              $ref: '#/components/schemas/UserSummaryRef'
+        resolved-by:
+          $ref: '#/components/schemas/UserSummaryRef'
+        date-resolved:
+          type: string
+          format: date-time
+          nullable: true
+        resolution:
+          type: string
+          nullable: true
+
+    ReportPage:
+      type: object
+      properties:
+        total:
+          type: integer
+        page-num:
+          type: integer
+        page-size:
+          type: integer
+        reports:
+          type: array
+          items:
+            $ref: '#/components/schemas/Report'
+
+    Admin:
+      type: object
+      description: Usuari amb el rol de moderador (`Users.IsAdmin`)
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        profile-picture:
+          type: string
+          description: URL signada (bucket privat) o URL externa; buit si no en té
+        account-state:
+          type: string
+          example: Active
+        is-admin:
+          type: boolean
+          example: true
+
     Error:
       type: object
       required: [error]
@@ -2615,17 +4092,21 @@ components:
 
     EventInput:
       type: object
-      description: Camps editables d'un esdeveniment no oficial
+      description: |
+        Camps editables d'un esdeveniment no oficial. Els `maxLength` són caràcters Unicode
+        (el mateix recompte que el formulari del client).
       required: [title, description, categories, start-date]
       properties:
         title:
           type: string
+          maxLength: 80
           example: Concert de jazz a la plaça
         subtitle:
           type: string
         schedule:
           type: string
-          description: Horari en text lliure
+          maxLength: 140
+          description: Horari en text lliure. En els esdeveniments no oficials el servidor el genera automàticament a partir de `start-date` i `end-date` (en hora de `Europe/Madrid`) i sobreescriu qualsevol valor enviat pel client.
         tickets:
           type: string
           description: Informació sobre les entrades en text lliure
@@ -2637,6 +4118,7 @@ components:
           description: URL per comprar entrades
         description:
           type: string
+          maxLength: 1000
         free:
           type: boolean
           nullable: true
@@ -2662,7 +4144,8 @@ components:
           type: string
         place:
           type: string
-          description: Nom de l'espai
+          maxLength: 200
+          description: Nom de l'espai. El client el mostra juntament amb `address` al camp d'indicacions (200).
         latitude:
           type: number
           format: float
@@ -2681,11 +4164,15 @@ components:
           type: string
         address:
           type: string
+          maxLength: 200
+          description: Indicacions per arribar-hi (camp del formulari, 200 caràcters).
         phone:
           type: string
         activity-url:
           type: string
-          description: URL on es fa l'activitat (esdeveniments en línia)
+          description: |
+            URL on es fa l'activitat (esdeveniments en línia). Buit si no n'hi ha; si n'hi ha,
+            ha de ser `http` o `https` amb host.
         start-date:
           type: string
           format: date-time
@@ -2697,7 +4184,8 @@ components:
         categories:
           type: array
           minItems: 1
-          description: Noms de les categories (`GET /categories`)
+          maxItems: 3
+          description: Noms de les categories (`GET /categories`). El formulari en permet com a màxim 3.
           items:
             type: string
           example: [concerts]
@@ -2735,7 +4223,13 @@ components:
               format: float
               nullable: true
               readOnly: true
-              description: Fiabilitat de l'organitzador (`GET /events/{id}`, valor de `Users.Rating`, mitjana d'`EventRatings` dels seus esdeveniments no oficials mantinguda per trigger). `null` als oficials o quan no té valoracions.
+              description: Fiabilitat de l'organitzador (`GET /events/{id}`, valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger). `null` als oficials o quan no té valoracions.
+            rating:
+              type: number
+              format: float
+              nullable: true
+              readOnly: true
+              description: Valoració de l'esdeveniment. Mitjana dels EventRatings que ha rebut l'esdeveniment, nul si no ha rebut cap valoració.
             date-created:
               type: string
               format: date-time
@@ -2780,6 +4274,41 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Event'
+
+    XPHistoryPage:
+      type: object
+      required: [items, page-num, page-size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/XPHistoryItem'
+        page-num:
+          type: integer
+          minimum: 0
+        page-size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+          description: Nombre total de guanys d'XP
+
+    XPHistoryItem:
+      type: object
+      required: [action, points, earned-at]
+      properties:
+        action:
+          type: string
+          enum: [interest-test, attendance, rating, event-creation, other]
+        points:
+          type: integer
+          minimum: 1
+        earned-at:
+          type: string
+          format: date-time
+          description: Data en què s'ha guanyat l'XP (precisió de dia, columna `DATE` en dia d'`Europe/Madrid`, retornat com a `date-time` a les 00:00 del dia).
 
     Category:
       type: object
@@ -2939,7 +4468,11 @@ components:
           type: string
           minLength: 3
           maxLength: 30
-          description: Només cal el primer cop (quan es crea l'usuari)
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{1,28}[a-zA-Z0-9]$'
+          description: |
+            Només cal el primer cop (quan es crea l'usuari).
+            Lletres ASCII, dígits, `_`, `-` i `.`; comença i acaba amb lletra o dígit.
+            El patró admet `..`; el servidor el rebutja igualment.
 
     BlockedUser:
       type: object
@@ -2987,6 +4520,12 @@ components:
           type: integer
           nullable: true
           description: '`null` fins que arriba al primer nivell'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3005,9 +4544,26 @@ components:
           type: boolean
           description: '`true` el primer inici de sessió'
 
+    LevelBadge:
+      type: object
+      required: [level, name, required-experience, unlocked]
+      properties:
+        level:
+          type: integer
+          minimum: 1
+          maximum: 5
+        name:
+          type: string
+          example: Curiós/a
+        required-experience:
+          type: integer
+          minimum: 0
+        unlocked:
+          type: boolean
+
     UserProfile:
       type: object
-      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
+      required: [id, username, name, profile-picture, biography, date-registered, account-state, experience, level, level-name, current-level-experience, next-level-experience, badges, active-badge, rating, reliability, friends-count, plans-count, completed-plans-count, show-plans, plans-visible]
       properties:
         id:
           type: string
@@ -3036,9 +4592,35 @@ components:
           type: integer
         experience:
           type: integer
+          minimum: 0
+          description: Suma dels punts de `xp_gains`. Sense files és 0.
         level:
           type: integer
+          minimum: 1
+          maximum: 5
+          description: Nivell actual (1..5). Sense files a `xp_gains` és 1.
+        level-name:
+          type: string
+          example: Aventurer/a cultural
+        current-level-experience:
+          type: integer
+          minimum: 0
+          description: Llindar d'XP del nivell actual.
+        next-level-experience:
+          type: integer
           nullable: true
+          description: Llindar d'XP del nivell següent. `null` al nivell màxim.
+        badges:
+          type: array
+          description: Les 5 insignies de nivell, de la més baixa a la més alta. `unlocked` és cert quan `experience` arriba al llindar.
+          items:
+            $ref: '#/components/schemas/LevelBadge'
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: Distintiu actiu (`1..5`, número de posició del nivell, no l'id de `levels`), o `null` si no n'hi ha cap (#217, DP-054)
         rating:
           type: number
           format: float
@@ -3078,7 +4660,12 @@ components:
           maxLength: 100
         username:
           type: string
-          pattern: '^[a-zA-Z0-9_]{3,30}$'
+          minLength: 3
+          maxLength: 30
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{1,28}[a-zA-Z0-9]$'
+          description: |
+            Lletres ASCII, dígits, `_`, `-` i `.`; comença i acaba amb lletra o dígit.
+            El patró admet `..`; el servidor el rebutja igualment.
         biography:
           type: string
           maxLength: 500
@@ -3104,6 +4691,14 @@ components:
         push-enabled:
           type: boolean
           description: Activa o desactiva les notificacions push. Desactivades, continuen arribant a la bústia.
+        active-badge:
+          type: integer
+          minimum: 1
+          maximum: 5
+          nullable: true
+          description: |
+            Distintiu de nivell (`1..5`) a mostrar al perfil (US #67, #217); ha d'estar desbloquejat (nivell actual >= sol·licitat), si no respon `403`.
+            `null` el treu; si s'omet es manté.
 
     RegisterDeviceRequest:
       type: object
@@ -3120,7 +4715,7 @@ components:
 
     Notification:
       type: object
-      required: [id, user-id, notification-date, friend-id, request-date, event, type, read]
+      required: [id, user-id, notification-date, friend-id, request-date, event, type, read, text]
       properties:
         id:
           type: integer
@@ -3145,8 +4740,43 @@ components:
         type:
           type: integer
           description: ID del tipus (`GET /notificationtypes`)
+        type-name:
+          type: string
+          description: Nom del tipus de notificació (`Social`, `Recordatori`, `Recomanacio`, `Valoracio`, `Cancelacio`, `Nivell`, `Administracio`, `SolicitudAmistat`)
+        action:
+          type: string
+          description: Subtipus canònic per localitzar la notificació al client sense analitzar el text
+          enum:
+            - reminder
+            - rating-reminder
+            - recommendation
+            - event-cancelled
+            - event-withdrawn
+            - friend-request
+            - friend-accepted
+            - friend-rejected
+            - friend-removed
+            - friend-signup
+            - friend-unenroll
+            - level-up
+            - moderation
+        friend-username:
+          type: string
+          description: Nom d'usuari de l'amic relacionat, si n'hi ha
+        friend-name:
+          type: string
+          description: Nom visible de l'amic relacionat, si n'hi ha
+        event-title:
+          type: string
+          description: Títol de l'esdeveniment relacionat (traduït segons `lang` o l'idioma de l'usuari amb retorn a l'original)
         read:
           type: boolean
+        text:
+          type: string
+          description: >
+            Text llegible conservat per retrocompatibilitat i notificacions push. En les notificacions de tipus
+            `Administracio` (que inclouen el motiu de moderació en text lliure) es tradueix segons `lang` o l'idioma
+            de l'usuari amb retorn a l'original; en la resta de tipus es manté en català.
 
     CreateNotificationRequest:
       type: object

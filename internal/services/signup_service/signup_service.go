@@ -9,6 +9,7 @@ import (
 	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/signup_model"
 	"api-aprop/internal/models/user_model"
+	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
 	"api-aprop/internal/repositories/notification_repository"
 	"api-aprop/internal/repositories/signup_repository"
@@ -46,7 +47,7 @@ func (s *SignUpService) SignUp(ctx context.Context, userID string, eventID int) 
 	if err != nil {
 		return signup_model.SignUp{}, err
 	}
-	if event.EndDate.Before(time.Now()) {
+	if (!event.Permanent.Valid || !event.Permanent.Bool) && event.EndDate.Before(time.Now()) {
 		return signup_model.SignUp{}, fmt.Errorf("sign up to event %d: %w", eventID, ErrEventExpired)
 	}
 
@@ -128,11 +129,15 @@ func (s *SignUpService) SetAttendance(ctx context.Context, userID string, eventI
 		if err != nil {
 			return signup_model.Attendance{}, err
 		}
-		if !event.StartDate.Before(s.now()) {
+		if !event.StartDate.IsZero() && !event.StartDate.Before(s.now()) {
 			return signup_model.Attendance{}, fmt.Errorf("set attendance for event %d: %w", eventID, ErrEventNotStarted)
 		}
 	}
-	updated, err := s.signUpRepository.SetAttendance(ctx, userID, eventID, attendance)
+	var award *xp_model.Award
+	if attendance != nil && *attendance {
+		award = &xp_model.Award{Action: "attendance_confirmed", Points: xp_model.PointsAttendanceConfirmed}
+	}
+	updated, err := s.signUpRepository.SetAttendance(ctx, userID, eventID, attendance, award)
 	if err != nil {
 		return signup_model.Attendance{}, err
 	}
@@ -170,9 +175,11 @@ func (s *SignUpService) GetEnrollmentStatus(ctx context.Context, userID string, 
 			if err != nil {
 				return signup_model.EnrollmentStatus{}, err
 			}
-			hasAttended, err = s.signUpRepository.GetAttendance(ctx, normalizedUID, eventID)
-			if err != nil {
-				return signup_model.EnrollmentStatus{}, err
+			if isEnrolled {
+				hasAttended, err = s.signUpRepository.GetAttendance(ctx, normalizedUID, eventID)
+				if err != nil {
+					return signup_model.EnrollmentStatus{}, err
+				}
 			}
 		}
 	}
@@ -196,6 +203,29 @@ func (s *SignUpService) ListUserEvents(ctx context.Context, userID string, dateR
 
 	events, err := s.signUpRepository.ListUserEvents(ctx, userID, dateRange)
 	if err != nil {
+		return nil, err
+	}
+	if events == nil {
+		events = []event_model.Event{}
+	}
+	return events, nil
+}
+
+func (s *SignUpService) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
+	userID, err := user_model.NormalizeID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if dateRange.From != nil && dateRange.To != nil && dateRange.From.After(*dateRange.To) {
+		return nil, fmt.Errorf("%w: from is after to", ErrInvalidDateRange)
+	}
+
+	events, err := s.signUpRepository.ListUserAttendedEvents(ctx, userID, requesterID, dateRange)
+	if errors.Is(err, signup_repository.ErrUserNotFound) {
+		return nil, ErrUserNotFound
+	} else if errors.Is(err, signup_repository.ErrPrivatePlans) {
+		return nil, ErrPrivatePlans
+	} else if err != nil {
 		return nil, err
 	}
 	if events == nil {

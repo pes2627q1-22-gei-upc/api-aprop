@@ -5,7 +5,7 @@ SELECT
     e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
     e.free, e.permanent, COALESCE(e.modality::text, '')::text AS modality, e.relatedurls, e.urlnames, e.images,
     e.videos, e.email, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, e.phone, e.activityurl, e.startdate, e.enddate, c.name as category,
+    e.region, e.address, e.phone, e.activityurl, e.startdate, e.enddate, e.rating, c.name as category,
     (ue.id is null)::boolean AS is_official, ue.creator, ue.datecreated, ue.state,
     (
         sqlc.narg(user_id)::uuid IS NOT NULL
@@ -33,5 +33,5 @@ WHERE (ue.id is null or ue.state='Active'::unofficialeventstate)
   AND e.Latitude <= sqlc.arg(max_lat)::real
   AND e.Longitude >= sqlc.arg(min_lng)::real
   AND e.Longitude <= sqlc.arg(max_lng)::real
-  AND e.enddate is null or e.enddate > now()
+  AND (e.enddate IS NULL OR e.enddate > now())
 ORDER BY e.StartDate NULLS LAST, e.ID;
