@@ -248,18 +248,16 @@ func main() {
 		}
 		chatClient = groq_client.NewFallbackClient(chatClient, groq_client.NewGroqClient(httpClient, groq_client.GeminiBaseURL, geminiKey, geminiModel))
 	}
+	// Supabase Storage: profile pictures in a private bucket served with signed URLs (#247) and event posters in a
+	// public bucket (#360)
 	s3Client := s3_client.NewS3Client(httpClient, s3_client.S3Config{
-		Bucket:    os.Getenv("S3_BUCKET"),
-		Region:    os.Getenv("S3_REGION"),
-		Endpoint:  os.Getenv("S3_ENDPOINT"),
-		PublicURL: os.Getenv("S3_PUBLIC_URL"),
-		// #247: profile pictures in a private bucket, served with signed URLs
-		SupabaseURL:  os.Getenv("SUPABASE_URL"),
-		SecretKey:    os.Getenv("SUPABASE_SECRET_KEY"),
-		AvatarBucket: os.Getenv("S3_AVATAR_BUCKET"),
+		SupabaseURL:      os.Getenv("SUPABASE_URL"),
+		SecretKey:        os.Getenv("SUPABASE_SECRET_KEY"),
+		AvatarBucket:     os.Getenv("S3_AVATAR_BUCKET"),
+		EventImageBucket: os.Getenv("S3_EVENT_IMAGE_BUCKET"),
 	})
 	if os.Getenv("SUPABASE_URL") == "" || os.Getenv("SUPABASE_SECRET_KEY") == "" {
-		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar uploads answer 503 and stored avatars are hidden")
+		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar and event image uploads answer 503 and stored avatars are hidden")
 	}
 	talaiaClient := talaia_client.NewTalaiaClient(httpClient, talaiaEventsURL, talaiaAPIKey)
 	calendarClient := google_calendar_client.New(httpClient, "")

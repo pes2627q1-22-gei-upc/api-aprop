@@ -397,6 +397,24 @@ func TestUploadEventImage(t *testing.T) {
 			s3Client:    mockS3Client{imageErr: s3_client.ErrInvalidContentType},
 			wantErr:     ErrInvalidContentType,
 		},
+		{
+			name:        "storage not configured",
+			eventID:     10,
+			filename:    "cartell.jpg",
+			contentType: "image/jpeg",
+			repo:        fakeEventRepository{getEvent: event_model.Event{ID: 10}},
+			s3Client:    mockS3Client{imageErr: s3_client.ErrStorageNotConfigured},
+			wantErr:     ErrImageStorageUnavailable,
+		},
+		{
+			name:        "storage error",
+			eventID:     10,
+			filename:    "cartell.jpg",
+			contentType: "image/jpeg",
+			repo:        fakeEventRepository{getEvent: event_model.Event{ID: 10}},
+			s3Client:    mockS3Client{imageErr: s3_client.ErrUploadFailed},
+			wantErr:     ErrImageUploadFailed,
+		},
 	}
 
 	for _, tt := range tests {
@@ -410,6 +428,9 @@ func TestUploadEventImage(t *testing.T) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)
 			}
 			if tt.wantErr != nil {
+				if url != "" || repo.updatedImg != "" {
+					t.Errorf("url = %q, repo updatedImg = %q; the event must keep its image when the upload fails", url, repo.updatedImg)
+				}
 				return
 			}
 			if url != tt.wantURL {
