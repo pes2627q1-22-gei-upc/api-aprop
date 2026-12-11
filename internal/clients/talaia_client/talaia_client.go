@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"api-aprop/internal/clients"
@@ -71,13 +72,21 @@ func mapEvent(val map[string]any) (string, event_model.Event) {
 
 	ubicacio, _ := val["ubicacio"].(map[string]any)
 	e.Place, _ = ubicacio["nom"].(string)
+	if m, _ := ubicacio["municipi"].(string); m != "" {
+		e.Municipality = event_model.NormalizeMunicipality(m)
+	} else if l, _ := ubicacio["localitat"].(string); l != "" {
+		e.Municipality = event_model.NormalizeMunicipality(l)
+	}
 	tmpfloat, _ = ubicacio["latitud"].(float64)
 	e.Latitude = float32(tmpfloat)
 	tmpfloat, _ = ubicacio["longitud"].(float64)
 	e.Longitude = float32(tmpfloat)
 
 	tmp, _ = val["tipus"].(string)
-	e.Categories = []string{"talaia:ambits/astronomic", fmt.Sprintf("talaia:categories/%s", tmp)}
+	e.Categories = []string{"talaia:ambits/astronòmic"}
+	if normalizedTipus := normalizeTalaiaCategory(tmp); normalizedTipus != "" {
+		e.Categories = append(e.Categories, fmt.Sprintf("talaia:categories/%s", normalizedTipus))
+	}
 
 	tmp, ok := val["maxim"].(string)
 	if ok && tmp != "" {
@@ -129,4 +138,20 @@ func toMonth(m int) string {
 
 func toTime(h int, m int) string {
 	return fmt.Sprintf("%02d:%02d", h, m)
+}
+
+var talaiaCategoryAccents = map[string]string{
+	"conjuncio": "conjunció",
+	"ocultacio": "ocultació",
+}
+
+func normalizeTalaiaCategory(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if accented, ok := talaiaCategoryAccents[strings.ToLower(trimmed)]; ok {
+		return accented
+	}
+	return trimmed
 }

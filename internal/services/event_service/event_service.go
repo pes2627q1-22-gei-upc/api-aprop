@@ -471,12 +471,14 @@ func (s *EventService) GetCategory(id int) (event_model.Category, error) {
 	return cat, err
 }
 
-// normalizeUnofficialEvent trims the fields the form trims before sending them.
+// normalizeUnofficialEvent trims the fields the form trims before sending them
+// and normalizes known Catalan municipality names to restore accents.
 func normalizeUnofficialEvent(e *event_model.Event) {
 	e.Title = strings.TrimSpace(e.Title)
 	e.Description = strings.TrimSpace(e.Description)
 	e.Address = strings.TrimSpace(e.Address)
 	e.Place = strings.TrimSpace(e.Place)
+	e.Municipality = event_model.NormalizeMunicipality(e.Municipality)
 	e.Schedule = strings.TrimSpace(e.Schedule)
 	e.ActivityURL = strings.TrimSpace(e.ActivityURL)
 }

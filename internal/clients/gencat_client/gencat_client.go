@@ -152,8 +152,11 @@ func mapEvent(val map[string]any) event_model.Event {
 	e.Place, _ = val["espai"].(string)
 	e.PostalCode, _ = val["codi_postal"].(string)
 	e.Address, _ = val["adre_a"].(string)
-	e.Municipality, _ = val["municipi"].(string)
-	e.Region, _ = val["comarca"].(string)
+	municipi, _ := val["municipi"].(string)
+	localitat, _ := val["localitat"].(string)
+	comarca, _ := val["comarca"].(string)
+	e.Municipality = event_model.ResolveGencatMunicipality(municipi, localitat, comarca)
+	e.Region = comarca
 
 	e.Images, _ = val["imatges"].(string)
 

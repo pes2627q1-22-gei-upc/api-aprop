@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"api-aprop/internal/models/event_model"
 	"api-aprop/internal/models/moderation_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/repositories/moderation_repository"
@@ -178,7 +179,7 @@ func toModerationEvent(row sqlc.ListUnofficialEventsForReviewRow) moderation_mod
 		Description:  row.Description,
 		Images:       row.Images,
 		Place:        row.Place,
-		Municipality: row.Municipality,
+		Municipality: event_model.NormalizeMunicipality(row.Municipality),
 		Address:      row.Address,
 		StartDate:    row.Startdate.Time,
 		DateCreated:  row.Datecreated.Time,
