@@ -42,6 +42,7 @@ import (
 	"api-aprop/internal/middleware/apikey_middleware"
 	"api-aprop/internal/middleware/auth_middleware"
 	"api-aprop/internal/middleware/cors_middleware"
+	"api-aprop/internal/middleware/security_headers_middleware"
 	postgres_repository "api-aprop/internal/repositories/postgres"
 	"api-aprop/internal/router"
 	"api-aprop/internal/services/admin_service"
@@ -439,7 +440,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           security_headers_middleware.New()(mux), // every response, also the ones outside the router
 		Protocols:         protocols,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

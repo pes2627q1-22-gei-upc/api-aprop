@@ -793,6 +793,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend
 - **Resolució:**
 
+### DP-062 · Política de capçaleres de seguretat i de memòria cau de l'API
+- **Estat:** oberta
+- **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `feature/capcaleres-seguretat` (Taiga #304)
+- **Context:** `internal/middleware/security_headers_middleware`, `cmd/app/main.go` (`http.Server.Handler`).
+- **Dubte:** quina política de memòria cau volem (totes les respostes porten dades d'un usuari autenticat, però el catàleg d'esdeveniments es podria guardar uns segons) i si l'API ha d'enviar `Strict-Transport-Security` o ho fa el proxy/plataforma que acaba el TLS.
+- **Opcions:** A) `Cache-Control: no-store` a tot arreu, sense HSTS · B) `private, max-age=N` als `GET` del catàleg i `no-store` a la resta · C) afegir també `Strict-Transport-Security: max-age=63072000` des de l'API.
+- **Provisionalment:** A. `no-store` per defecte a totes les respostes (un handler el pot sobreescriure posant el seu `Cache-Control` abans d'escriure) i sense HSTS. `TODO(DP-062)` a `security_headers_middleware.go`.
+- **Qui decideix:** backend
+- **Resolució:**
+
 ### DP-063 · Orígens CORS permesos (sense comodí `*`)
 - **Estat:** oberta
 - **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `fix/cors-origens` (Taiga #295)
