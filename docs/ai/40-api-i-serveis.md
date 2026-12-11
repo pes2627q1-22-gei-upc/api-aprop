@@ -83,6 +83,12 @@ Les fotos pujades es desen al bucket privat `avatars` (`S3_AVATAR_BUCKET`) i `Us
 URL externes (p. ex. la foto de Google) es retornen tal qual. Si no es pot signar, `profile-picture` surt buit (o l'avatar generat al
 perfil). `PATCH /users/me` només accepta `profile-picture` buit o una URL `http(s)` (`400` en cas contrari). Detalls a DP-045.
 
+### Cartells d'esdeveniments (issue #360)
+`POST /events/{id}/image` (multipart `image` o `file`; JPEG, PNG o WebP; màxim 5 MB; només el creador) puja el cartell al bucket
+**públic** `event-images` (`S3_EVENT_IMAGE_BUCKET`) de Supabase Storage amb `SUPABASE_URL`/`SUPABASE_SECRET_KEY` i desa a `images`
+la URL pública (`<SUPABASE_URL>/storage/v1/object/public/event-images/events/<id>/poster-<ms>.<ext>`). `201` amb `image-url`; `400`
+imatge invàlida; `502` si Storage falla; `503` sense configuració. La migració 000044 crea el bucket a Supabase. Detalls a DP-064.
+
 ### Idioma i traducció d'esdeveniments (US #28)
 Idiomes: `ca` (original, per defecte), `es`, `en`. L'idioma de l'usuari es guarda a `Settings.Language` i es llegeix/modifica
 amb el camp `language` de `GET /users/me` (només al perfil propi) i `PATCH /users/me` (`400` si no és `ca`/`es`/`en`).
@@ -180,7 +186,7 @@ Fora del router i del middleware de Firebase: s'autentica amb la capçalera `X-A
 | Servei | Ús | Si falla |
 |---|---|---|
 | **Supabase (PostgreSQL 15+)** | Base de dades principal gestionada al cloud amb Row Level Security (RLS) habilitat | L'API retorna error 500 |
-| **Supabase Storage** | Fotos de perfil al bucket privat `avatars` (`s3_client`, API REST amb `SUPABASE_SECRET_KEY`; URLs signades) | Pujada: `502`/`503`; lectura: `profile-picture` buit |
+| **Supabase Storage** | Fotos de perfil al bucket privat `avatars` (URLs signades) i cartells d'esdeveniments al bucket públic `event-images` (`s3_client`, API REST amb `SUPABASE_SECRET_KEY`) | Pujada: `502`/`503`; lectura: `profile-picture` buit |
 | **Firebase Auth** | Validació de tokens JWT d'usuaris (`firebase_client`) | Petició no autoritzada (401) |
 | **Firebase Cloud Messaging (API V1)** | Enviament de notificacions push als dispositius (`firebase_client/push.go`, mateix compte de servei) | La notificació queda a la bústia i es reintenta fins a 24 h |
 | **Dades Obertes de Catalunya** | Ingesta diària automàtica d'esdeveniments oficials (`gencat_client`) | Es manté l'últim catàleg sincronitzat |

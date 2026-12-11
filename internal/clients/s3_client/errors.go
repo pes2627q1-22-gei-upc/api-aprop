@@ -8,5 +8,5 @@ var (
 	ErrFileTooLarge         = errors.New("file is too large (maximum 5MB)")
 	ErrDeleteFailed         = errors.New("failed to delete file from storage")
 	ErrSignFailed           = errors.New("failed to sign avatar urls")
-	ErrStorageNotConfigured = errors.New("avatar storage is not configured (SUPABASE_URL and SUPABASE_SECRET_KEY)")
+	ErrStorageNotConfigured = errors.New("image storage is not configured (SUPABASE_URL and SUPABASE_SECRET_KEY)")
 )
