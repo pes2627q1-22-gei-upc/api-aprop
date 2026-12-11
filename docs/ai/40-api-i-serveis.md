@@ -123,7 +123,8 @@ Endpoints de la webapp dels moderadors. Es registren amb `router.NewAdminGroup`:
 `RequireAdmin` (`internal/middleware/admin_middleware`) després del de Firebase. Només hi entren els usuaris amb el rol
 `Users.IsAdmin` i el compte `Active`: sense identitat `401`; sense el rol o amb el compte no actiu `403` (també a les rutes
 `/admin/*` que no existeixen). El rol no es pot donar per API: el designa algú de l'equip des de la BD (DP-055).
-La webapp crida l'API des d'un altre origen: cal afegir-lo a `CORS_ADMIN_ORIGINS` si `CORS_ALLOWED_ORIGINS` no és `*`.
+La webapp crida l'API des d'un altre origen: cal afegir-lo a `CORS_ADMIN_ORIGINS` (o a `CORS_ALLOWED_ORIGINS`). L'API no
+accepta el comodí `*`: només respon amb `Access-Control-Allow-Origin` als orígens configurats (DP-063).
 
 | Mètode i ruta | Handler | Descripció | Estat |
 |---|---|---|---|
