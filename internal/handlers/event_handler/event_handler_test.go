@@ -525,6 +525,14 @@ func TestUploadEventImageHandler(t *testing.T) {
 			wantStatus: http.StatusBadGateway,
 			wantCalls:  1,
 		},
+		{
+			name:       "storage not configured returns 503",
+			path:       "/events/15/image",
+			userID:     validUserID,
+			service:    fakeEventService{event: unofficialEvent(t, 15, validUserID), uploadImageErr: event_service.ErrImageStorageUnavailable},
+			wantStatus: http.StatusServiceUnavailable,
+			wantCalls:  1,
+		},
 	}
 
 	for _, tt := range tests {

@@ -16,7 +16,7 @@ flowchart LR
   subgraph Cloud & Infraestructura
     EC2[Contenidor Docker Linux<br/>API REST Go net/http:8080<br/>Servidor MCP mcp-aprop:8081]
     SUPA[(Supabase PostgreSQL 15+<br/>RLS + PostgREST + CLI)]
-    S3[(S3: fotos i cartells)]
+    S3[(Supabase Storage: fotos de perfil i cartells)]
   end
   subgraph Externs
     FB[Firebase Auth]
