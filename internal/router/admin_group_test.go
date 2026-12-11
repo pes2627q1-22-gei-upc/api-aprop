@@ -27,7 +27,7 @@ func TestAdminGroupOnlyServesThroughRequireAdmin(t *testing.T) {
 		mux.HandleFunc("GET /events", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	})
 	passThrough := func(next http.Handler) http.Handler { return next }
-	h := NewRouter(passThrough, passThrough, publicRoutes, NewAdminGroup(requireAdmin, adminRoutes))
+	h := NewRouter(passThrough, passThrough, passThrough, publicRoutes, NewAdminGroup(requireAdmin, adminRoutes))
 
 	cases := []struct {
 		name, path string

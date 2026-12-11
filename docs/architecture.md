@@ -62,10 +62,11 @@ flowchart TD
 |---|---|
 | `cmd/app/main.go` | Punt d'entrada de l'API. Carrega configuració (`.env`), connecta amb Supabase, executa migracions, instancia i injecta dependències, i inicia el servidor HTTP. |
 | `cmd/mcp/main.go` | Servidor MCP independent que exposa el catàleg d'esdeveniments com a eines MCP (Streamable HTTP a `/mcp`) per al xatbot. |
-| `internal/router/` | Multiplexor de rutes HTTP (`http.ServeMux`). Aplica `authMiddleware` i registra els handlers de l'aplicació. |
+| `internal/router/` | Multiplexor de rutes HTTP (`http.ServeMux`). Aplica CORS, `authMiddleware` i el límit de peticions per usuari (en aquest ordre) i registra els handlers de l'aplicació. |
 | `internal/middleware/auth_middleware/` | Middleware d'autenticació que valida els tokens JWT de Firebase Auth i injecta el context d'usuari a la petició. |
 | `internal/middleware/admin_middleware/` | `RequireAdmin` del grup `/admin/*` (webapp d'administració, US #332): després del middleware de Firebase, només deixa passar usuaris amb `Users.IsAdmin` i el compte `Active` (`401`/`403`) i desa el moderador al context. `router.NewAdminGroup` registra els handlers d'administració en un mux propi que només és accessible a través d'aquest middleware. |
 | `internal/middleware/cors_middleware/` | Política CORS: només els orígens de `CORS_ALLOWED_ORIGINS` més els de la webapp d'administració (`CORS_ADMIN_ORIGINS`); sense cap origen configurat no se'n permet cap i el comodí `*` s'ignora (DP-063). Embolcalla el middleware d'autenticació perquè el *preflight* no porta token. |
+| `internal/middleware/rate_limit_middleware/` | Límit de peticions (issue #290): *token bucket* en memòria per clau amb `golang.org/x/time/rate`; en exhaurir-lo respon `429` amb `Retry-After` sense arribar al handler. Tres capes a `cmd/app/main.go`: **per IP** a tot el servidor, abans de validar el token (100 de cop, 300/min); **per usuari** (UID de Firebase) dins el router, després de l'autenticació i dins CORS (20 de cop, 120/min), amb límits propis per a `POST /assistant/messages` (Groq, 3 de cop, 6/min) i `POST /auth/sync` (5 de cop, 5/min); i **per IP** a `POST /auth/password-reset` (5 de cop, 1/min). `RATE_LIMIT=off` el desactiva i `RATE_LIMIT_TRUST_PROXY=true` agafa la IP de l'última entrada de `X-Forwarded-For` (DP-066). |
 | `internal/middleware/security_headers_middleware/` | Capçaleres de seguretat a **totes** les respostes (embolcalla el mux sencer a `cmd/app/main.go`): `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` (per defecte; un handler el pot sobreescriure), `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY` i `Referrer-Policy: no-referrer` (DP-062). |
 | `internal/handlers/requester/` | Identifica qui fa la petició: `requester.ID` tradueix el UID de Firebase del context a l'UUID de la BD amb `auth_service.ResolveUserID` (sense middleware, llegeix l'UUID de `X-User-ID`). Sense identitat respon `401`; si el compte no ha fet `POST /auth/sync`, `401 user not registered`. Tots els handlers l'han de fer servir; els serveis reben sempre l'UUID. |
 | `internal/handlers/<x>_handler/` | Adaptadors HTTP: parsegen peticions, validen formats d'entrada, invoquen el servei corresponent i serialitzen la resposta JSON utilitzant `handlers/response`. |
@@ -84,7 +85,10 @@ flowchart TD
 Petició HTTP (ex: GET /events/map)
        │
        ▼
-internal/router (authMiddleware)
+security headers + límit per IP (cmd/app/main.go)
+       │
+       ▼
+internal/router (CORS → authMiddleware → límit per usuari)
        │
        ▼
 internal/handlers/event_handler.ListMapEvents

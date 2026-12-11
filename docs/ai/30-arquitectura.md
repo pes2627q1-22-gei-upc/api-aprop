@@ -51,7 +51,7 @@ flowchart LR
 
 ## Capes del Backend (`api-aprop`)
 
-- `cmd/app/main.go` → `internal/router` (`http.ServeMux` + `authMiddleware`)
+- `cmd/app/main.go` (capçaleres de seguretat + límit per IP) → `internal/router` (`http.ServeMux` + CORS + `authMiddleware` + límit per usuari, issue #290)
   → `handlers/<x>_handler` (transport HTTP, validació, `response`)
   → `services/<x>_service` (lògica de negoci darrere d'interfície)
   → `repositories/postgres` (consultes tipades via `sqlc` sobre `pgxpool`)

@@ -17,6 +17,12 @@ info:
       ID de base de dades (UUID). Si l'usuari encara no s'ha sincronitzat amb `POST /auth/sync`,
       els endpoints que necessiten el seu ID responen `401 user not registered`.
     - Els errors tenen sempre el format `{"error": "<missatge>"}`.
+    - **Límit de peticions** (issue #290): qualsevol endpoint pot respondre `429` amb la capçalera
+      `Retry-After` (segons que cal esperar) i `{"error": "too many requests, try again later"}`.
+      Es compta per usuari (UID de Firebase): 20 peticions de cop i després 120 per minut;
+      `POST /assistant/messages` (crida Groq) en té un de propi de 3 de cop i 6 per minut, i
+      `POST /auth/sync`, de 5 de cop i 5 per minut. A més, totes les peticions es compten per IP
+      abans de validar el token (100 de cop i 300 per minut). Valors provisionals (DP-066).
 
     Fora d'abast: el servidor MCP del catàleg (`cmd/mcp`, `POST /mcp`) és un altre binari que parla
     el protocol MCP (JSON-RPC sobre Streamable HTTP) i només el fa servir l'API per al xatbot.
@@ -101,6 +107,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: 'invalid username: must be 3-30 characters, start and end with a letter or digit, and contain only letters, digits, underscores, hyphens and dots without consecutive dots'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -189,6 +197,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/AccountDeactivated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -2482,13 +2492,23 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '429':
-          description: Massa missatges (màxim 20 per minut per usuari); es pot reintentar passat un minut
+          description: |
+            Massa missatges. El middleware en deixa enviar 3 de cop i després 6 per minut per usuari i respon
+            amb `Retry-After` (issue #290); el servei, a més, en limita 20 per minut per usuari.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: too many messages, wait a minute and try again
+              examples:
+                middleware:
+                  value:
+                    error: too many requests, try again later
+                service:
+                  value:
+                    error: too many messages, wait a minute and try again
         '502':
           description: Groq AI (i Gemini, si està configurat) no responen correctament
           content:
@@ -3445,7 +3465,27 @@ components:
         type: string
         format: uuid
 
+  headers:
+    RetryAfter:
+      description: Segons que cal esperar abans de tornar-ho a provar
+      schema:
+        type: integer
+        minimum: 1
+      example: 10
   responses:
+    TooManyRequests:
+      description: |
+        Massa peticions (issue #290): es pot tornar a provar passats els segons de `Retry-After`.
+        Qualsevol endpoint ho pot respondre; vegeu els límits a la descripció de l'API.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: too many requests, try again later
     BadRequest:
       description: Petició invàlida
       content:

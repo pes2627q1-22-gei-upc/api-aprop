@@ -13,12 +13,14 @@ type Handler interface {
 // NewRouter registers the endpoints of every handler.
 // Every endpoint goes through authMiddleware, so only signed in users can use the API.
 // corsMiddleware wraps it because browsers send the CORS preflight request without the token.
-func NewRouter(corsMiddleware, authMiddleware func(http.Handler) http.Handler, handlers ...Handler) http.Handler {
+// rateLimitMiddleware goes after authMiddleware so it counts the requests of each user (issue #290), and inside
+// corsMiddleware so browsers can read its 429.
+func NewRouter(corsMiddleware, authMiddleware, rateLimitMiddleware func(http.Handler) http.Handler, handlers ...Handler) http.Handler {
 	mux := http.NewServeMux()
 	for _, handler := range handlers {
 		handler.RegisterRoutes(mux)
 	}
-	return corsMiddleware(authMiddleware(mux))
+	return corsMiddleware(authMiddleware(rateLimitMiddleware(mux)))
 }
 
 // adminGroup registers the endpoints of the admin webapp behind requireAdmin.

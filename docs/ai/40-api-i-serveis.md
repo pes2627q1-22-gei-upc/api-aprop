@@ -9,6 +9,13 @@
 
 Totes les respostes i cossos de petició utilitzen claus JSON en **kebab-case**.
 
+**Límit de peticions (issue #290, `rate_limit_middleware`, DP-066):** qualsevol endpoint pot respondre `429` amb
+`Retry-After` (segons) i `{"error": "too many requests, try again later"}`, sense arribar al handler. Per usuari (UID de
+Firebase): 20 peticions de cop i després 120/min; `POST /assistant/messages` 3 de cop i 6/min (cada missatge crida Groq);
+`POST /auth/sync` 5 de cop i 5/min. Per IP, abans de validar el token: 100 de cop i 300/min a totes les peticions, i
+`POST /auth/password-reset` 5 de cop i 1/min. Comptadors en memòria per instància. `RATE_LIMIT=off` el desactiva;
+darrere d'un proxy invers cal `RATE_LIMIT_TRUST_PROXY=true`.
+
 ### Esdeveniments i Categories (`event_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
 |---|---|---|---|
@@ -55,14 +62,14 @@ Totes les respostes i cossos de petició utilitzen claus JSON en **kebab-case**.
 ### Assistent Virtual i Xatbot (`assistant_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
 |---|---|---|---|
-| `POST /assistant/messages` | `AssistantHandler.SendMessage` | Envia un missatge a l'assistent; orquestra Groq AI i eines MCP per retornar resposta i recomanacions | Implementat |
+| `POST /assistant/messages` | `AssistantHandler.SendMessage` | Envia un missatge a l'assistent; orquestra Groq AI i eines MCP per retornar resposta i recomanacions. `429` + `Retry-After` a partir del 4t missatge de cop (després 6/min, issue #290); el servei a més en limita 20/min | Implementat |
 | `GET /assistant/conversation` | `AssistantHandler.GetConversation` | Recupera l'historial de la conversa activa de l'usuari | Implementat |
 
 ### Autenticació i Usuaris (`auth_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
 |---|---|---|---|
 | `POST /auth/sync` | `AuthHandler.Sync` | Sincronitza l'usuari autenticat amb Firebase a la taula d'usuaris de Supabase | Implementat |
-| `POST /auth/password-reset` | `PasswordResetHandler.Reset` | **Públic** (sense `Authorization`; fora del router). Cos `{"identifier": "<correu o nom d'usuari>"}`. Fa que Firebase enviï el correu de restabliment de contrasenya (en català). `204` tant si el compte existeix com si no; `400` identificador invàlid; `429` + `Retry-After` si es repeteix abans de 60 s; `502` si Firebase falla; `503` sense `FIREBASE_WEB_API_KEY` | Implementat (DP-039) |
+| `POST /auth/password-reset` | `PasswordResetHandler.Reset` | **Públic** (sense `Authorization`; fora del router). Cos `{"identifier": "<correu o nom d'usuari>"}`. Fa que Firebase enviï el correu de restabliment de contrasenya (en català). `204` tant si el compte existeix com si no; `400` identificador invàlid; `429` + `Retry-After` si es repeteix abans de 60 s o si la mateixa IP en fa més de 5 de cop (després 1/min, issue #290); `502` si Firebase falla; `503` sense `FIREBASE_WEB_API_KEY` | Implementat (DP-039) |
 
 ### Compte d'usuari (`user_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |

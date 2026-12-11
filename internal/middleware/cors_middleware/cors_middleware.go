@@ -46,6 +46,8 @@ func New(allowedOrigins []string) func(http.Handler) http.Handler {
 		AllowOriginFunc: func(origin string) bool { return slices.Contains(allowed, strings.ToLower(origin)) },
 		AllowedMethods:  []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
 		AllowedHeaders:  []string{"Authorization", "Content-Type", requester.UserIDHeader},
-		MaxAge:          600, // seconds the browser caches the preflight response
+		// The webapp can read how long to wait after a 429 (issue #290)
+		ExposedHeaders: []string{"Retry-After"},
+		MaxAge:         600, // seconds the browser caches the preflight response
 	}).Handler
 }
