@@ -829,6 +829,21 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Opcions:** A) bucket públic amb URL fixa · B) bucket privat amb URLs signades com els avatars (cal signar a totes les respostes amb `images`).
 - **Provisionalment:** A.
 - **Qui decideix:** backend + frontend
+
+### DP-065 · Sanitització dels camps de text i dels enllaços d'una activitat (#299)
+- **Estat:** oberta
+- **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `feature/sanititzar-camps-299` (Taiga #299)
+- **Context:** `event_service.validateUnofficialEventContent` (`text_sanitize.go`), `normalizeUnofficialEvent`, `response.WriteJSON`. `POST /events` i `PUT /events/{id}`.
+- **Dubte:** com tractar a l'entrada el contingut que és perillós si es mostra fora de l'app Flutter (webapp de moderació, correus, exports): rebutjar-lo, netejar-lo (treure etiquetes) o desar-lo tal qual i escapar-lo només a la sortida. També quins caràcters es consideren perillosos.
+- **Opcions:** A) rebutjar amb `400` l'HTML, els caràcters de control i els enllaços no `http(s)` · B) treure les etiquetes i desar el text net (canvia el que l'usuari ha escrit sense avisar) · C) desar-ho tot i escapar només a cada sortida HTML.
+- **Provisionalment:** A, més l'escapament que ja fa la sortida:
+  1. **Marques HTML:** es rebutja un `<` seguit d'una lletra ASCII, `/`, `!` o `?` (inici d'etiqueta, comentari o *doctype*) a tots els camps de text. `Nens <12 anys`, `< 5 €` i `x<3` (dígit, espai) s'accepten; `a<b` es rebutja.
+  2. **Caràcters de control** (categoria Unicode `Cc`) i **controls bidireccionals** (U+202A–U+202E, U+2066–U+2069) i UTF-8 invàlid: rebutjats. La descripció i `tickets` admeten salt de línia i tabulació. Els salts de línia `\r\n` i `\r` es desen com a `\n`.
+  3. **Emojis** i la resta d'Unicode imprimible (inclosos ZWJ i selectors de variació) **s'accepten**: no són perillosos per si mateixos i l'app els mostra bé.
+  4. **Enllaços** (`url`, `tickets-url`, `related-urls`, `images`, `videos`; `related-urls`, `images` i `videos` separats per comes com a les Dades Obertes): han de ser `http`/`https` absoluts, sense espais, cometes, `<`, `>` ni accent greu. Això evita `javascript:` o `data:` en un `href` de la webapp.
+  5. **Sortida:** `response.WriteJSON` ja escapa `<`, `>` i `&` com a seqüències `\u003c`, `\u003e` i `\u0026` (comportament per defecte d'`encoding/json`); un test ho fixa. Escapar el text en pintar-lo en HTML és responsabilitat de cada client (webapp, plantilles de correu) i **no** es fa al backend, que no genera HTML.
+  6. **Fora d'abast:** les dades ja desades no es revisen (no hi ha migració de neteja); els esdeveniments oficials de la Generalitat no passen per aquesta validació; altres textos d'usuari (missatges del xat, noms i biografia, motius de denúncia) tampoc no es validen encara.
+- **Qui decideix:** backend + webapp + PO
 - **Resolució:**
 
 ## Resoltes

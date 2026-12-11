@@ -471,14 +471,16 @@ func (s *EventService) GetCategory(id int) (event_model.Category, error) {
 	return cat, err
 }
 
-// normalizeUnofficialEvent trims the fields the form trims before sending them.
+// normalizeUnofficialEvent trims every text and link field (as the form does) and unifies line
+// breaks to "\n", so the content checks and the stored text see the same value.
 func normalizeUnofficialEvent(e *event_model.Event) {
-	e.Title = strings.TrimSpace(e.Title)
-	e.Description = strings.TrimSpace(e.Description)
-	e.Address = strings.TrimSpace(e.Address)
-	e.Place = strings.TrimSpace(e.Place)
-	e.Schedule = strings.TrimSpace(e.Schedule)
-	e.ActivityURL = strings.TrimSpace(e.ActivityURL)
+	for _, f := range []*string{
+		&e.Title, &e.Subtitle, &e.Description, &e.Schedule, &e.Tickets, &e.URLnames, &e.Modality,
+		&e.Email, &e.Place, &e.PostalCode, &e.Municipality, &e.Region, &e.Address, &e.Phone,
+		&e.URL, &e.TicketsURL, &e.RelatedURLs, &e.Images, &e.Videos, &e.ActivityURL,
+	} {
+		*f = normalizeEventText(*f)
+	}
 }
 
 // validateUnofficialEvent checks the fields required to publish an unofficial event and rule R5
@@ -516,6 +518,10 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 		return fmt.Errorf("%w: at most %d categories", ErrTooManyCategories, event_model.MaxCategories)
 	}
 	if err := validateActivityURL(e.ActivityURL); err != nil {
+		return err
+	}
+	// #299: no markup, control characters or non-http links, whatever the client sends.
+	if err := validateUnofficialEventContent(e); err != nil {
 		return err
 	}
 
