@@ -86,7 +86,7 @@ func (q *Queries) CountCompletedUserPlans(ctx context.Context, userID pgtype.UUI
 const countFriends = `-- name: CountFriends :one
 SELECT COUNT(*)::bigint
 FROM Friendships
-WHERE User1 = $1::uuid OR User2 = $1::uuid
+WHERE User1 = $1::uuid
 `
 
 func (q *Queries) CountFriends(ctx context.Context, userID pgtype.UUID) (int64, error) {
