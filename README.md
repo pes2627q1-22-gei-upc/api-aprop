@@ -1,33 +1,23 @@
 # api-aprop
 
-Backend d'Aprop en Go. Té dos binaris:
-
-| Binari | Ruta | Què fa |
-|---|---|---|
-| API | `cmd/app` | API HTTP (`PORT`, per defecte 8080). Aplica les migracions i importa els esdeveniments oficials en arrencar. |
-| Servidor MCP | `cmd/mcp` | Exposa el catàleg d'esdeveniments com a eines MCP de només lectura (Streamable HTTP a `/mcp`, `MCP_PORT`). L'API ja el serveix a `/mcp` del seu port per al xatbot; `cmd/mcp` el permet arrencar sol. |
+Backend d'AProp! en Go. Compila un únic binari (`cmd/app`) que exposa l'API HTTP (`PORT`, per defecte 8080), aplica les migracions en arrencar i importa periòdicament els esdeveniments oficials.
 
 ## Arrencar en local
 
-Cal un Postgres accessible. Totes dues aplicacions llegeixen les variables de l'entorn o de `.env.example` (vegeu-hi la llista).
+Cal un Postgres accessible. L'aplicació llegeix les variables de l'entorn o de `.env` (vegeu la llista a `.env.example`).
 
 ```bash
 go run ./cmd/app   # API; aplica les migracions
-go run ./cmd/mcp   # opcional: servidor MCP sol, en una altra terminal
 ```
 
-El servidor MCP no aplica migracions: arrenca'l després que l'API hagi migrat la BD almenys un cop.
-
-Amb Docker, la mateixa imatge conté els dos binaris:
+Amb Docker:
 
 ```bash
 docker build -t api-aprop .
 docker run --env-file .env -p 8080:8080 api-aprop
-docker run --env-file .env -p 8081:8081 --entrypoint /app/mcp api-aprop
 ```
 
-Codi generat: les queries són a `internal/repositories/postgres/queries` i es generen amb `sqlc generate` (sqlc v1.31.1).
-Atenció: `models.go` i `events.sql.go` s'han editat a mà, així que regenerar-ho tot els sobreescriu; copia només els fitxers de les queries noves.
+Codi generat: les queries són a `internal/repositories/postgres/queries` i es generen amb `sqlc generate` (`sqlc` v1.31.1).
 
 ## Xatbot (Assistent)
 
@@ -35,24 +25,21 @@ Atenció: `models.go` i `events.sql.go` s'han editat a mà, així que regenerar-
 sequenceDiagram
   participant App as App
   participant API as api-aprop
-  participant LLM as Groq AI
-  participant MCP as mcp-aprop
+  participant LLM as Groq AI / Gemini
   participant DB as Postgres
   App->>API: POST /assistant/messages
-  API->>MCP: tools/list
-  API->>LLM: chat completion amb les eines MCP
-  LLM-->>API: tool_calls search_events
-  API->>MCP: tools/call search_events
-  MCP->>DB: cerca al catàleg
+  API->>LLM: chat completion amb eines directes (function calling)
+  LLM-->>API: tool_calls search_events / get_event / get_app_help
+  API->>DB: cerca al catàleg
   API->>LLM: tool message amb el resultat
   LLM-->>API: resposta en català
   API->>DB: desa els dos missatges i les recomanacions
   API-->>App: resposta, criteris interpretats i esdeveniments
 ```
 
-- Groq AI (Chat Completions API amb function calling) decideix quines eines MCP crida. L'API fa de client MCP.
+- Groq AI (Chat Completions API amb function calling, amb rotació de claus i Gemini com a còpia de seguretat) decideix quines eines internes crida el servei (`search_events`, `get_event` i `get_app_help`) directament sobre el catàleg i la guia d'ajuda.
 - Els criteris interpretats són els arguments de la darrera cerca i els esdeveniments recomanats són els que ha retornat el catàleg real: el model no pot inventar-ne cap.
-- Temps màxim de resposta: 8 s (NFR < 10 s). Si Groq AI o el MCP fallen, només falla aquesta petició (502/504) i no es desa res, així que l'app pot reintentar el mateix missatge.
+- Temps màxim de resposta: 8 s (NFR < 10 s). Si els proveïdors d'IA fallen, només falla aquesta petició (502/504) i no es desa res, així que l'app pot reintentar el mateix missatge.
 - R12 es comprova al servei i a la BD (`CHECK` i clau forana): només els missatges del xatbot interpreten i recomanen; només els de l'usuari poden ser per veu.
 
 ### Endpoints
@@ -84,11 +71,14 @@ L'usuari s'identifica amb el token de Firebase: el backend tradueix l'UID de Fir
 
 Els esdeveniments tenen el mateix format que `GET /events/{id}`. `interpretation` i `recommended-events` no hi són si no n'hi ha.
 
-`GET /assistant/conversation` respon `200` amb `{"started-at": "…", "messages": [ … ]}` (la conversa més recent, per recuperar-la en tornar de la fitxa) o `404` si l'usuari encara no en té.
+- `GET /assistant/conversation` respon `200` amb `{"started-at": "…", "messages": [ … ]}` (la conversa més recent, per recuperar-la en tornar de la fitxa) o `404` si l'usuari encara no en té.
+- `GET /assistant/suggestions` respon `200` amb suggeriments de consultes per a l'usuari.
+- `POST /assistant/feedback` desa si una resposta de l'assistent ha estat útil (`204 No Content`).
 
 | Codi | Quan |
 |---|---|
 | 400 | Sense autenticació, falta `X-User-ID` o no és un UUID; cos invàlid o text buit o de més de 1000 caràcters |
 | 401 | L'usuari de Firebase no està registrat a la BD (no ha fet `POST /auth/sync`) |
-| 502 | Groq AI o el servidor MCP no responen correctament |
+| 429 | Massa missatges en un minut (límit per usuari) |
+| 502 | El proveïdor d'IA no respon correctament |
 | 504 | El xatbot no ha respost en 8 s |
