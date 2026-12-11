@@ -14,7 +14,7 @@ import (
 // htmlTagStart matches the start of an HTML tag, comment, doctype or processing instruction: a
 // "<" followed directly by an ASCII letter, "/", "!" or "?". That is what an HTML parser reads as
 // markup; "<" followed by anything else ("Nens <12 anys", "< 5 €") stays text, so it is allowed.
-// TODO(DP-063): markup is rejected, not stripped or escaped on input.
+// TODO(DP-065): markup is rejected, not stripped or escaped on input.
 var htmlTagStart = regexp.MustCompile(`<[A-Za-z/!?]`)
 
 // eventTextField is a free-text field of an event and whether it may span several lines.
@@ -120,7 +120,7 @@ func checkSafeText(field, value string, multiline bool) error {
 // isBidiControl reports the explicit bidirectional formatting characters (LRE, RLE, PDF, LRO, RLO,
 // LRI, RLI, FSI, PDI). Zero-width joiners and variation selectors are not included: emojis need them.
 func isBidiControl(r rune) bool {
-	return (r >= '‪' && r <= '‮') || (r >= '⁦' && r <= '⁩')
+	return (r >= '\u202A' && r <= '\u202E') || (r >= '\u2066' && r <= '\u2069')
 }
 
 // checkSafeLink accepts an empty link. A non-empty one must be an absolute http or https URL

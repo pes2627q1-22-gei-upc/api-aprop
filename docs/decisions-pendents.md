@@ -573,7 +573,7 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
   5. **`PATCH /users/me`:** `profile-picture` només accepta buit o una URL `http(s)` externa (màx. 2048). Les rutes del bucket es rebutgen perquè ningú no pugui apuntar a l'avatar d'un altre. Encara s'accepten URL externes arbitràries: cal decidir si es tanquen.
   6. **Esborrat:** en pujar una foto nova o canviar-la amb `PATCH` s'esborra l'anterior del bucket (best-effort), igual que a la baixa del compte (DP-031), ara amb una petició autenticada (ja no queda l'esborrat sense signar de la DP-031). Si l'`UPDATE` falla després de pujar, s'esborra l'objecte pujat.
   7. **Migració 000025:** posa a `NULL` les URLs inventades `https://*.s3.*.amazonaws.com/avatars/...`. No crea el bucket: les migracions incrustades també s'executen contra PostgreSQL local, sense l'esquema `storage`.
-  8. **Fora d'abast:** els cartells d'esdeveniments (`UploadEventImage`) segueixen amb el codi antic i tampoc es pugen sense `S3_ENDPOINT`.
+  8. **Fora d'abast:** els cartells d'esdeveniments (`UploadEventImage`) segueixen amb el codi antic i tampoc es pugen sense `S3_ENDPOINT`. Ho arregla la issue #360 (DP-064).
   9. **No provat contra Supabase real:** pujada, signatura i esborrat només estan provats amb tests unitaris (servidor HTTP fals); falta verificar el format de resposta de `/object/sign` i que la *secret key* nova només a `apikey` funciona. Frontend: la URL caduca, cal un `cacheKey` estable (p. ex. l'id de l'usuari) si es fa servir `CachedNetworkImage`.
 - **Opcions:** —
 - **Provisionalment:** els supòsits anteriors.
@@ -793,7 +793,44 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend
 - **Resolució:**
 
-### DP-063 · Sanitització dels camps de text i dels enllaços d'una activitat (#299)
+### DP-062 · Política de capçaleres de seguretat i de memòria cau de l'API
+- **Estat:** oberta
+- **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `feature/capcaleres-seguretat` (Taiga #304)
+- **Context:** `internal/middleware/security_headers_middleware`, `cmd/app/main.go` (`http.Server.Handler`).
+- **Dubte:** quina política de memòria cau volem (totes les respostes porten dades d'un usuari autenticat, però el catàleg d'esdeveniments es podria guardar uns segons) i si l'API ha d'enviar `Strict-Transport-Security` o ho fa el proxy/plataforma que acaba el TLS.
+- **Opcions:** A) `Cache-Control: no-store` a tot arreu, sense HSTS · B) `private, max-age=N` als `GET` del catàleg i `no-store` a la resta · C) afegir també `Strict-Transport-Security: max-age=63072000` des de l'API.
+- **Provisionalment:** A. `no-store` per defecte a totes les respostes (un handler el pot sobreescriure posant el seu `Cache-Control` abans d'escriure) i sense HSTS. `TODO(DP-062)` a `security_headers_middleware.go`.
+- **Qui decideix:** backend
+- **Resolució:**
+
+### DP-063 · Orígens CORS permesos (sense comodí `*`)
+- **Estat:** oberta
+- **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `fix/cors-origens` (Taiga #295)
+- **Context:** `cors_middleware.ParseOrigins` i `cors_middleware.New`, `cmd/app/main.go`, `.env.example`.
+- **Problema:** l'API responia `Access-Control-Allow-Origin: *` (p. ex. al *preflight* `OPTIONS /events`). El risc és baix perquè l'autenticació va per `Authorization: Bearer` i no per galetes, però qualsevol origen podia llegir les respostes si tenia un token.
+- **Canvi:** ja no hi ha valor per defecte `*`. Només es permeten els orígens de `CORS_ALLOWED_ORIGINS` i `CORS_ADMIN_ORIGINS` (comparació exacta, sense distingir majúscules). Si no n'hi ha cap, cap navegador pot cridar l'API (rs/cors interpretaria una llista buida com «qualsevol origen», per això es fa servir `AllowOriginFunc`). El comodí `*` s'ignora amb un avís al log. L'app mòbil i curl no envien `Origin` i no els afecta.
+- **Dubte:** no consta al repositori el domini de producció del frontend web ni de la webapp d'administració (`admin.aprop.cat` només surt com a exemple).
+- **Provisionalment:** els dominis es configuren al desplegament (Render, `api-aprop.onrender.com`). **Cal definir `CORS_ALLOWED_ORIGINS` i/o `CORS_ADMIN_ORIGINS` abans de desplegar**; si no, la webapp del navegador deixarà de poder cridar l'API. `TODO(DP-063)` a `cmd/app/main.go`.
+- **Qui decideix:** backend + equip de la webapp/desplegament
+- **Resolució:**
+
+### DP-064 · Cartells d'esdeveniments en un bucket públic de Supabase Storage (#360)
+- **Estat:** oberta
+- **Obert per:** 2026-12-11 · Claude Code (Opus 5.5) · branca `feature/fix-imatges-esdeveniments-360` (Taiga issue #360)
+- **Context:** `s3_client/event_image_storage.go`, `s3_client/s3_client.go`, `event_service.UploadEventImage`, `event_handler/error_mapper.go`, `cmd/app/main.go`, migració 000044. Fins ara `POST /events/{id}/image` no pujava res sense `S3_ENDPOINT` (no estava configurada) i desava una URL inventada (`https://media.s3.eu-west-1.amazonaws.com/events/<id>/poster-<s>.<ext>`, d'un bucket d'AWS que no és nostre): l'API responia `201` però la imatge no es veia enlloc. Amb `S3_ENDPOINT` tampoc funcionava, perquè feia un `PUT` sense signar. És el punt 8 de la DP-045.
+- **Dubte / supòsits:**
+  1. **Bucket públic:** els cartells es pugen amb l'API REST de Storage (la mateixa `SUPABASE_URL` i `SUPABASE_SECRET_KEY` que els avatars) al bucket **públic** `event-images` (`S3_EVENT_IMAGE_BUCKET`), i `Events.Images` desa la URL pública `<SUPABASE_URL>/storage/v1/object/public/event-images/events/<id>/poster-<ms>.<ext>`. Així el frontend i la webapp (nsfwjs) la carreguen sense clau ni URLs signades, igual que les imatges de la Generalitat. Contrapartida: qualsevol persona amb la URL veu el cartell, també d'un esdeveniment retirat o esborrat.
+  2. **Creació del bucket:** la migració 000044 l'insereix a `storage.buckets` (públic, 5 MB, JPEG/PNG/WebP) només si existeix l'esquema `storage` (Supabase), i si l'usuari de la BD no hi té permís només deixa un `NOTICE` per no aturar l'arrencada. En aquest cas, o si es canvia `S3_EVENT_IMAGE_BUCKET`, s'ha de crear a mà (Storage > New bucket, *Public bucket* activat). `TODO(DP-064)` a la migració.
+  3. **Errors:** sense `SUPABASE_URL`/`SUPABASE_SECRET_KEY` la pujada respon `503` (abans `201` amb la URL inventada); si Storage falla (p. ex. el bucket no existeix), `502`. En cap dels dos casos es toca `Events.Images`.
+  4. **Dades existents:** la migració 000044 posa a `NULL` les URLs inventades `https://*.s3.*.amazonaws.com/events/...` i reinicia l'anàlisi nsfwjs d'aquells esdeveniments. Els fitxers no es van pujar mai: els creadors han de tornar a pujar el cartell.
+  5. **Configuració eliminada:** `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT` i `S3_PUBLIC_URL` ja no es llegeixen.
+  6. **Fora d'abast:** en substituir un cartell o esborrar l'esdeveniment, l'objecte anterior es queda al bucket (els avatars sí que s'esborren). `x-upsert: false` i el nom amb mil·lisegons eviten sobreescriure'n cap.
+  7. **No provat contra Supabase real:** la pujada només està provada amb tests unitaris (servidor HTTP fals) i la migració no s'ha executat contra Supabase (falta verificar el permís sobre `storage.buckets` i les columnes `file_size_limit`/`allowed_mime_types`).
+- **Opcions:** A) bucket públic amb URL fixa · B) bucket privat amb URLs signades com els avatars (cal signar a totes les respostes amb `images`).
+- **Provisionalment:** A.
+- **Qui decideix:** backend + frontend
+
+### DP-065 · Sanitització dels camps de text i dels enllaços d'una activitat (#299)
 - **Estat:** oberta
 - **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `feature/sanititzar-camps-299` (Taiga #299)
 - **Context:** `event_service.validateUnofficialEventContent` (`text_sanitize.go`), `normalizeUnofficialEvent`, `response.WriteJSON`. `POST /events` i `PUT /events/{id}`.

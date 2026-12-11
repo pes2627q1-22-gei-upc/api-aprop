@@ -42,6 +42,7 @@ import (
 	"api-aprop/internal/middleware/apikey_middleware"
 	"api-aprop/internal/middleware/auth_middleware"
 	"api-aprop/internal/middleware/cors_middleware"
+	"api-aprop/internal/middleware/security_headers_middleware"
 	postgres_repository "api-aprop/internal/repositories/postgres"
 	"api-aprop/internal/router"
 	"api-aprop/internal/services/admin_service"
@@ -83,10 +84,10 @@ const (
 	dbEnvPoolSize  = "DB_POOL_SIZE" // optional, defaults to the pgxpool default
 	defaultSslMode = "disable"
 
-	// CORS environment variable: comma separated origins that can call the API from a browser
-	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS" // optional, defaults to defaultCORSOrigins
-	defaultCORSOrigins    = "*"                    // any origin
-	// Origins of the admin webapp (US #332), added to the allowed ones. Only needed when CORS_ALLOWED_ORIGINS is not *
+	// CORS environment variable: comma separated origins (frontend domains) that can call the API from a browser.
+	// Optional: without it no browser origin is allowed. The wildcard * is ignored.
+	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS"
+	// Origins of the admin webapp (US #332), added to the allowed ones
 	corsEnvAdminOrigins = "CORS_ADMIN_ORIGINS" // optional
 
 	// Mobilicat environment variables
@@ -247,29 +248,33 @@ func main() {
 		}
 		chatClient = groq_client.NewFallbackClient(chatClient, groq_client.NewGroqClient(httpClient, groq_client.GeminiBaseURL, geminiKey, geminiModel))
 	}
+	// Supabase Storage: profile pictures in a private bucket served with signed URLs (#247) and event posters in a
+	// public bucket (#360)
 	s3Client := s3_client.NewS3Client(httpClient, s3_client.S3Config{
-		Bucket:    os.Getenv("S3_BUCKET"),
-		Region:    os.Getenv("S3_REGION"),
-		Endpoint:  os.Getenv("S3_ENDPOINT"),
-		PublicURL: os.Getenv("S3_PUBLIC_URL"),
-		// #247: profile pictures in a private bucket, served with signed URLs
-		SupabaseURL:  os.Getenv("SUPABASE_URL"),
-		SecretKey:    os.Getenv("SUPABASE_SECRET_KEY"),
-		AvatarBucket: os.Getenv("S3_AVATAR_BUCKET"),
+		SupabaseURL:      os.Getenv("SUPABASE_URL"),
+		SecretKey:        os.Getenv("SUPABASE_SECRET_KEY"),
+		AvatarBucket:     os.Getenv("S3_AVATAR_BUCKET"),
+		EventImageBucket: os.Getenv("S3_EVENT_IMAGE_BUCKET"),
 	})
 	if os.Getenv("SUPABASE_URL") == "" || os.Getenv("SUPABASE_SECRET_KEY") == "" {
-		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar uploads answer 503 and stored avatars are hidden")
+		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar and event image uploads answer 503 and stored avatars are hidden")
 	}
 	talaiaClient := talaia_client.NewTalaiaClient(httpClient, talaiaEventsURL, talaiaAPIKey)
 	calendarClient := google_calendar_client.New(httpClient, "")
 
 	// CORS: it wraps the auth middleware (see router.NewRouter) because browsers send the preflight without the token.
 	// Requests without an Origin header (mobile app, curl) are not affected.
-	corsOrigins := os.Getenv(corsEnvAllowedOrigins)
-	if corsOrigins == "" {
-		corsOrigins = defaultCORSOrigins
+	// TODO(DP-063): the production frontend domains are set on the deploy (Render), not here.
+	corsOrigins, corsWildcardIgnored := cors_middleware.ParseOrigins(os.Getenv(corsEnvAllowedOrigins), os.Getenv(corsEnvAdminOrigins))
+	if corsWildcardIgnored {
+		slog.Warn("CORS wildcard * ignored: list the frontend origins in " + corsEnvAllowedOrigins + " or " + corsEnvAdminOrigins)
 	}
-	corsMiddleware := cors_middleware.New(cors_middleware.ParseOrigins(corsOrigins, os.Getenv(corsEnvAdminOrigins)))
+	if len(corsOrigins) == 0 {
+		slog.Warn("no CORS origins set (" + corsEnvAllowedOrigins + ", " + corsEnvAdminOrigins + "): browsers cannot call the API")
+	} else {
+		slog.Info("CORS origins allowed", "origins", corsOrigins)
+	}
+	corsMiddleware := cors_middleware.New(corsOrigins)
 
 	var authMiddleware func(http.Handler) http.Handler
 	var accountDeleter firebase_client.AccountDeleter   // nil without Firebase: accounts are only deleted from the database
@@ -435,7 +440,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           security_headers_middleware.New()(mux), // every response, also the ones outside the router
 		Protocols:         protocols,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

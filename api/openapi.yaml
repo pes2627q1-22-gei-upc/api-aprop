@@ -549,7 +549,7 @@ paths:
       tags: [events]
       operationId: uploadEventImage
       summary: Puja la imatge d'un esdeveniment no oficial
-      description: Només el creador. Es desa a S3 i substitueix el camp `images` de l'esdeveniment. Màxim 5 MB.
+      description: Només el creador. Es desa al bucket públic `event-images` de Supabase Storage i el camp `images` de l'esdeveniment passa a ser la URL pública del cartell. JPEG, PNG o WebP; màxim 5 MB.
       requestBody:
         required: true
         content:
@@ -596,6 +596,22 @@ paths:
           $ref: '#/components/responses/EventNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '502':
+          description: Supabase Storage ha respost amb un error (p. ex. el bucket no existeix)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: image storage unavailable
+        '503':
+          description: L'emmagatzematge d'imatges no està configurat (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: image storage is not configured
 
   /events/{id}/signup:
     parameters:

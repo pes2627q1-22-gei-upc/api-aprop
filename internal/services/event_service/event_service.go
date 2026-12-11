@@ -382,7 +382,7 @@ func eventFinished(e event_model.Event, now time.Time) bool {
 	return !last.IsZero() && day(last.UTC()).Before(day(now.UTC()))
 }
 
-// UploadEventImage uploads an event poster/image to S3 storage and associates it with the event.
+// UploadEventImage uploads an event poster to the public bucket of Supabase Storage and stores its URL in the event.
 func (s *EventService) UploadEventImage(ctx context.Context, eventID int, filename string, contentType string, reader io.Reader) (string, error) {
 	if eventID <= 0 {
 		return "", ErrEventNotFound
@@ -398,13 +398,16 @@ func (s *EventService) UploadEventImage(ctx context.Context, eventID int, filena
 	}
 
 	if s.s3Client == nil {
-		return "", fmt.Errorf("%w: storage client not configured", ErrImageUploadFailed)
+		return "", ErrImageStorageUnavailable
 	}
 
 	url, err := s.s3Client.UploadEventImage(ctx, eventID, filename, contentType, reader)
 	if err != nil {
-		if errors.Is(err, s3_client.ErrInvalidContentType) {
+		switch {
+		case errors.Is(err, s3_client.ErrInvalidContentType):
 			return "", ErrInvalidContentType
+		case errors.Is(err, s3_client.ErrStorageNotConfigured):
+			return "", ErrImageStorageUnavailable
 		}
 		return "", fmt.Errorf("%w: %v", ErrImageUploadFailed, err)
 	}
