@@ -831,6 +831,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + frontend
 - **Resolució:**
 
+### DP-065 · Traducció asíncrona no bloquejant i pre-escalfament en segon pla (#364)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · branca `fix/traduccio-sincrona-364` (Taiga issue #364)
+- **Context:** `internal/services/translation_service/translation_service.go`, `internal/services/event_service/event_service.go`, `cmd/app/main.go`. Relacionada amb DP-043, DP-047 i DP-049.
+- **Dubte:** la issue #364 demana no bloquejar les respostes de cerca, mapa i test d'interessos durant 12 s: retornar els textos ja caixejats immediatament o amb un timeout molt curt, i omplir la cau en segon pla. Queden per confirmar els llindars operatius: (1) 0 ms d'espera síncrona a llistats/cerca/mapa/test (retornen català/cau parcial al primer miss en fred i omplen en segon pla) vs esperar un pressupost curt (p. ex. 500–1000 ms); (2) timeout síncron de 2 s per a `TranslateEvent` (detall individual, amb fallback a cua de fons si expira) i `TranslateNotifications`; (3) paràmetres del pool de fons (`maxBGWorkers = 3`, `maxHighQueueSize = 512`, `maxLowQueueSize = 8192`, `maxEnqueuePerRequest = 50`, `bgTranslateTimeout = 30 s`) i pre-escalfament en ingerir Gencat i en crear/editar no oficials.
+- **Opcions:** A) 0 ms d'espera síncrona a `TranslateEvents`/`TranslateMapEvents`/`TranslateTestQuestions` + cua prioritzada de fons amb deduplicació `(lang, eventID)` + pre-escalfament a la ingesta i 2 s a `TranslateEvent`/`TranslateNotifications` · B) esperar un timeout curt (p. ex. 500–1000 ms) també als llistats i al test.
+- **Provisionalment:** A (`TODO(DP-065)` a `internal/services/translation_service/translation_service.go`). Una escriptura parcial (pregunta del test o títol d'avís) no substitueix una fila que ja té camps que aquella escriptura deixaria en blanc.
+- **Qui decideix:** backend + equip
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

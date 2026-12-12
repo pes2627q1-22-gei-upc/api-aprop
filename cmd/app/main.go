@@ -332,6 +332,7 @@ func main() {
 	passwordResetService := password_reset_service.NewPasswordResetService(userRepository, passwordResetSender(), time.Now)
 
 	translationService := translation_service.NewTranslationService(translationRepository, translateClient())
+	eventService.WithTranslationWarmer(translationService)
 	pushService := push_service.NewPushService(pushRepository, pushSender)
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)

@@ -1091,3 +1091,76 @@ func TestFormatUnofficialSchedule(t *testing.T) {
 		})
 	}
 }
+
+type fakeGencatClient struct {
+	pages [][]event_model.Event
+}
+
+func (f *fakeGencatClient) FetchEvents(_ context.Context, pageNumber int, _ int) ([]event_model.Event, error) {
+	if pageNumber <= 0 || pageNumber > len(f.pages) {
+		return nil, nil
+	}
+	return f.pages[pageNumber-1], nil
+}
+
+type recordingTranslationWarmer struct {
+	batches [][]event_model.Event
+}
+
+func (r *recordingTranslationWarmer) WarmEvents(_ context.Context, events []event_model.Event) {
+	cp := make([]event_model.Event, len(events))
+	copy(cp, events)
+	r.batches = append(r.batches, cp)
+}
+
+func TestTranslationWarmerCalledOnIngestionAndUnofficialWrites(t *testing.T) {
+	var creator pgtype.UUID
+	if err := creator.Scan(validUserID); err != nil {
+		t.Fatal(err)
+	}
+	gencat := &fakeGencatClient{
+		pages: [][]event_model.Event{
+			{{ID: 101, Code: 1001, Title: "Concert"}, {ID: 102, Code: 1002, Title: "Teatre"}},
+		},
+	}
+	repo := &fakeEventRepository{
+		created:  event_model.Event{ID: 201},
+		getEvent: event_model.Event{ID: 201, Title: "Antic", Creator: creator, DateCreated: time.Now().UTC().Add(-24 * time.Hour)},
+	}
+	warmer := &recordingTranslationWarmer{}
+	svc := NewEventService(repo, nil, gencat, nil, nil).WithTranslationWarmer(warmer)
+
+	if err := svc.LoadOfficialEvents(context.Background(), 10); err != nil {
+		t.Fatalf("LoadOfficialEvents: %v", err)
+	}
+	if len(warmer.batches) != 1 || len(warmer.batches[0]) != 2 || warmer.batches[0][0].ID != 101 {
+		t.Fatalf("expected 1 warmed ingestion batch with 2 events, got %+v", warmer.batches)
+	}
+
+	start := time.Now().UTC().Add(24 * time.Hour)
+	created, err := svc.CreateUnofficialEvent(context.Background(), validUserID, event_model.Event{
+		Title:       "Taller nou",
+		Description: "Descripció",
+		Categories:  []string{"Art"},
+		StartDate:   start,
+	})
+	if err != nil {
+		t.Fatalf("CreateUnofficialEvent: %v", err)
+	}
+	if len(warmer.batches) != 2 || len(warmer.batches[1]) != 1 || warmer.batches[1][0].ID != created.ID {
+		t.Fatalf("expected warmed created event, got %+v", warmer.batches)
+	}
+
+	updated, err := svc.UpdateUnofficialEvent(context.Background(), 201, event_model.Event{
+		Title:       "Taller editat",
+		Description: "Descripció nova",
+		Categories:  []string{"Art"},
+		StartDate:   start,
+	})
+	if err != nil {
+		t.Fatalf("UpdateUnofficialEvent: %v", err)
+	}
+	if len(warmer.batches) != 3 || len(warmer.batches[2]) != 1 || warmer.batches[2][0].ID != updated.ID {
+		t.Fatalf("expected warmed updated event, got %+v", warmer.batches)
+	}
+}

@@ -53,7 +53,48 @@ func (f *fakeRepo) SaveTranslation(_ context.Context, _ string, id int, t transl
 	return nil
 }
 
+func (f *fakeRepo) Saved() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saved
+}
+
 func (f *fakeRepo) GetUserLanguage(context.Context, string) (string, error) { return f.language, nil }
+
+type multiLangRepo struct {
+	mu    sync.Mutex
+	data  map[string]map[int]translation_repository.Translation
+	saved int
+}
+
+func (m *multiLangRepo) GetTranslations(_ context.Context, lang string, ids []int) (map[int]translation_repository.Translation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[int]translation_repository.Translation{}
+	langMap := m.data[lang]
+	for _, id := range ids {
+		if t, ok := langMap[id]; ok {
+			out[id] = t
+		}
+	}
+	return out, nil
+}
+
+func (m *multiLangRepo) SaveTranslation(_ context.Context, lang string, id int, t translation_repository.Translation) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.data == nil {
+		m.data = map[string]map[int]translation_repository.Translation{}
+	}
+	if m.data[lang] == nil {
+		m.data[lang] = map[int]translation_repository.Translation{}
+	}
+	m.data[lang][id] = t
+	m.saved++
+	return nil
+}
+
+func (m *multiLangRepo) GetUserLanguage(context.Context, string) (string, error) { return "", nil }
 
 func event(id int, title, description string) event_model.Event {
 	return event_model.Event{ID: id, Title: title, Description: description}
@@ -165,16 +206,26 @@ func TestDeduplicatesIdenticalTextsInBatch(t *testing.T) {
 		{ID: 1, Title: "Concert", Tickets: "Entrada gratuïta", URLnames: "Més informació"},
 		{ID: 2, Title: "Exposició", Tickets: "Entrada gratuïta", URLnames: "Més informació,Web"},
 	}
-	got := svc.TranslateEvents(context.Background(), "es", in)
+	// First call returns immediately and fills the cache asynchronously.
+	first := svc.TranslateEvents(context.Background(), "es", in)
+	if first[0].Title != "Concert" || first[1].Title != "Exposició" {
+		t.Errorf("cold call should return original immediately, got %+v", first)
+	}
+	svc.waitBackground()
+
 	// Unique texts: Concert, Entrada gratuïta, Més informació, Exposició, Web = 5 (not 7)
 	if client.Calls() != 1 || client.LastBatch() != 5 {
 		t.Errorf("calls = %d, lastBatch = %d, want 1 and 5", client.Calls(), client.LastBatch())
 	}
+	got := svc.TranslateEvents(context.Background(), "es", in)
 	if got[0].Tickets != "[es] Entrada gratuïta" || got[1].Tickets != "[es] Entrada gratuïta" {
 		t.Errorf("tickets = %q / %q", got[0].Tickets, got[1].Tickets)
 	}
 	if got[0].URLnames != "[es] Més informació" || got[1].URLnames != "[es] Més informació,[es] Web" {
 		t.Errorf("url-names = %q / %q", got[0].URLnames, got[1].URLnames)
+	}
+	if client.Calls() != 1 {
+		t.Errorf("second call should hit cache, got calls = %d", client.Calls())
 	}
 }
 
@@ -186,24 +237,45 @@ func TestTranslateEventsMixesHitsAndMisses(t *testing.T) {
 	client := &translate_client.FakeClient{}
 	svc := NewTranslationService(repo, client)
 	in := []event_model.Event{cachedEv, event(2, "C", "")}
+
+	// First call returns cached hit immediately and original text for miss while warming in background.
 	got := svc.TranslateEvents(context.Background(), "en", in)
-	if got[0].Title != "cached" || got[1].Title != "[en] C" || got[1].Description != "" {
-		t.Errorf("got %+v", got)
-	}
-	if client.Calls() != 1 {
-		t.Errorf("calls = %d, want 1", client.Calls())
+	if got[0].Title != "cached" || got[1].Title != "C" || got[1].Description != "" {
+		t.Errorf("first call got %+v", got)
 	}
 	if in[1].Title != "C" {
 		t.Error("the input slice must not be modified")
 	}
+
+	svc.waitBackground()
+	if client.Calls() != 1 || repo.Saved() != 1 {
+		t.Errorf("calls = %d, saved = %d, want 1 and 1", client.Calls(), repo.Saved())
+	}
+
+	// Subsequent call serves both from cache with zero upstream calls.
+	got2 := svc.TranslateEvents(context.Background(), "en", in)
+	if got2[0].Title != "cached" || got2[1].Title != "[en] C" || got2[1].Description != "" || client.Calls() != 1 {
+		t.Errorf("second call got %+v, calls = %d", got2, client.Calls())
+	}
 }
 
 func TestTranslateMapEvents(t *testing.T) {
-	svc := NewTranslationService(&fakeRepo{}, &translate_client.FakeClient{})
+	repo, client := &fakeRepo{}, &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
 	in := []event_model.MapEvent{{Event: fullEvent(1), HasFriends: true}}
+
+	first := svc.TranslateMapEvents(context.Background(), "es", in)
+	if first[0].Title != "Títol" || !first[0].HasFriends {
+		t.Errorf("first call got %+v", first[0])
+	}
+	svc.waitBackground()
+
 	got := svc.TranslateMapEvents(context.Background(), "es", in)
 	if got[0].Title != "[es] Títol" || got[0].Subtitle != "[es] Subtítol" || got[0].Schedule != "[es] De dimarts a diumenge, de 10 a 19 h" || !got[0].HasFriends {
 		t.Errorf("got %+v", got[0])
+	}
+	if client.Calls() != 1 {
+		t.Errorf("calls = %d, want 1", client.Calls())
 	}
 }
 
@@ -245,42 +317,60 @@ func TestUserLanguage(t *testing.T) {
 func TestMissesAreBatchedInOneRequest(t *testing.T) {
 	client := &translate_client.FakeClient{}
 	svc := NewTranslationService(&fakeRepo{}, client)
-	got := svc.TranslateEvents(context.Background(), "es", []event_model.Event{event(1, "A", "B"), event(2, "C", ""), event(3, "D", "E")})
+	in := []event_model.Event{event(1, "A", "B"), event(2, "C", ""), event(3, "D", "E")}
+	svc.TranslateEvents(context.Background(), "es", in)
+	svc.waitBackground()
+
 	if client.Calls() != 1 || client.LastBatch() != 5 {
 		t.Errorf("calls = %d, batch = %d, want 1 and 5", client.Calls(), client.LastBatch())
 	}
+	got := svc.TranslateEvents(context.Background(), "es", in)
 	if got[0].Title != "[es] A" || got[1].Description != "" || got[2].Description != "[es] E" {
 		t.Errorf("got %+v", got)
 	}
 }
 
-func TestTimeoutFallsBackToOriginal(t *testing.T) {
+func TestTimeoutFallsBackToOriginalAndEnqueuesBackgroundFill(t *testing.T) {
 	old := translateTimeout
 	translateTimeout = 20 * time.Millisecond
 	defer func() { translateTimeout = old }()
 	repo := &fakeRepo{}
-	svc := NewTranslationService(repo, &translate_client.FakeClient{Delay: time.Second})
+	svc := NewTranslationService(repo, &translate_client.FakeClient{Delay: 80 * time.Millisecond})
 	got := svc.TranslateEvent(context.Background(), "es", event(1, "Títol", "Descripció"))
-	if got.Title != "Títol" || repo.saved != 0 {
-		t.Errorf("got %+v, saved = %d", got, repo.saved)
+	if got.Title != "Títol" || repo.Saved() != 0 {
+		t.Errorf("got %+v, saved = %d", got, repo.Saved())
+	}
+	// Background worker finishes populating the cache even after the short sync timeout fired.
+	svc.waitBackground()
+	if repo.Saved() != 1 {
+		t.Errorf("after background fill: saved = %d, want 1", repo.Saved())
+	}
+	got2 := svc.TranslateEvent(context.Background(), "es", event(1, "Títol", "Descripció"))
+	if got2.Title != "[es] Títol" || got2.Description != "[es] Descripció" {
+		t.Errorf("second call should hit cache: got %+v", got2)
 	}
 }
 
 func TestMissesAreCapped(t *testing.T) {
 	client, repo := &translate_client.FakeClient{}, &fakeRepo{}
 	svc := NewTranslationService(repo, client)
-	in := make([]event_model.Event, maxMisses+10)
+	in := make([]event_model.Event, maxEnqueuePerRequest+10)
 	for i := range in {
 		in[i] = event(i+1, "T", "")
 	}
+	svc.TranslateEvents(context.Background(), "en", in)
+	svc.waitBackground()
+
+	wantCalls := (maxEnqueuePerRequest + batchSize - 1) / batchSize
+	if client.Calls() != wantCalls || repo.Saved() != maxEnqueuePerRequest {
+		t.Errorf("calls = %d (want %d), saved = %d (want %d)", client.Calls(), wantCalls, repo.Saved(), maxEnqueuePerRequest)
+	}
 	got := svc.TranslateEvents(context.Background(), "en", in)
-	wantCalls := (maxMisses + batchSize - 1) / batchSize
-	if client.Calls() != wantCalls || repo.saved != maxMisses {
-		t.Errorf("calls = %d (want %d), saved = %d (want %d)", client.Calls(), wantCalls, repo.saved, maxMisses)
+	if got[maxEnqueuePerRequest-1].Title != "[en] T" || got[maxEnqueuePerRequest].Title != "T" {
+		t.Errorf("titles = %q / %q", got[maxEnqueuePerRequest-1].Title, got[maxEnqueuePerRequest].Title)
 	}
-	if got[maxMisses-1].Title != "[en] T" || got[maxMisses].Title != "T" {
-		t.Errorf("titles = %q / %q", got[maxMisses-1].Title, got[maxMisses].Title)
-	}
+	// Wait for the remaining 10 enqueued by the second call to finish cleanly before the test exits.
+	svc.waitBackground()
 }
 
 type failingFirstBatchClient struct {
@@ -309,16 +399,19 @@ func TestPartialBatchFailureStillCachesOtherBatches(t *testing.T) {
 		in[i] = event(i+1, title, "")
 	}
 	svc := NewTranslationService(repo, &failingFirstBatchClient{failPrefix: "fail-batch"})
-	got := svc.TranslateEvents(context.Background(), "es", in)
+	svc.TranslateEvents(context.Background(), "es", in)
+	svc.waitBackground()
 
+	if repo.Saved() != batchSize {
+		t.Errorf("saved = %d, want %d", repo.Saved(), batchSize)
+	}
+	got := svc.TranslateEvents(context.Background(), "es", in)
+	svc.waitBackground()
 	if got[0].Title != "fail-batch" {
 		t.Errorf("failed batch event[0] = %q, want original", got[0].Title)
 	}
 	if got[batchSize].Title != "[es] ok" {
 		t.Errorf("succeeded batch event[%d] = %q, want translated", batchSize, got[batchSize].Title)
-	}
-	if repo.saved != batchSize {
-		t.Errorf("saved = %d, want %d", repo.saved, batchSize)
 	}
 }
 
@@ -340,23 +433,23 @@ func TestTranslateTestQuestions_CacheMissTranslatesAndCaches(t *testing.T) {
 		{EventID: 2, Title: "Exposició", Description: "", Categories: []string{"art"}},
 	}
 
+	// First call returns immediately and triggers async cache population.
 	got := svc.TranslateTestQuestions(context.Background(), "en", in)
-	if got[0].Title != "[en] Concert" || got[0].Description != "[en] Música en directe" {
-		t.Errorf("got[0] = %+v", got[0])
-	}
-	if got[1].Title != "[en] Exposició" || got[1].Description != "" {
-		t.Errorf("got[1] = %+v", got[1])
+	if got[0].Title != "Concert" || got[0].Description != "Música en directe" {
+		t.Errorf("cold call got[0] = %+v", got[0])
 	}
 	if in[0].Title != "Concert" {
 		t.Error("input slice must not be modified")
 	}
-	if client.Calls() != 1 || repo.saved != 2 {
-		t.Errorf("calls = %d, saved = %d, want 1 and 2", client.Calls(), repo.saved)
+
+	svc.waitBackground()
+	if client.Calls() != 1 || repo.Saved() != 2 {
+		t.Errorf("calls = %d, saved = %d, want 1 and 2", client.Calls(), repo.Saved())
 	}
 
 	// Second call hits the cache without calling the translator again.
 	got2 := svc.TranslateTestQuestions(context.Background(), "en", in)
-	if got2[0].Title != "[en] Concert" || got2[0].Description != "[en] Música en directe" || client.Calls() != 1 {
+	if got2[0].Title != "[en] Concert" || got2[0].Description != "[en] Música en directe" || got2[1].Title != "[en] Exposició" || got2[1].Description != "" || client.Calls() != 1 {
 		t.Errorf("cache hit: got = %+v, calls = %d", got2, client.Calls())
 	}
 }
@@ -367,16 +460,17 @@ func TestTranslateTestQuestions_ReusesFullEventCacheWithoutOverwriting(t *testin
 	full := fullEvent(42)
 	svc.TranslateEvent(context.Background(), "es", full)
 	callsBefore := client.Calls()
-	savedBefore := repo.saved
+	savedBefore := repo.Saved()
 
 	got := svc.TranslateTestQuestions(context.Background(), "es", []preference_model.TestQuestion{
 		{EventID: 42, Title: full.Title, Description: full.Description},
 	})
+	svc.waitBackground()
 	if got[0].Title != "[es] Títol" || got[0].Description != "[es] Descripció" {
 		t.Errorf("got = %+v", got[0])
 	}
-	if client.Calls() != callsBefore || repo.saved != savedBefore {
-		t.Errorf("expected full cache reuse without overwrite: calls %d->%d, saved %d->%d", callsBefore, client.Calls(), savedBefore, repo.saved)
+	if client.Calls() != callsBefore || repo.Saved() != savedBefore {
+		t.Errorf("expected full cache reuse without overwrite: calls %d->%d, saved %d->%d", callsBefore, client.Calls(), savedBefore, repo.Saved())
 	}
 	if repo.data[42].Schedule != "[es] De dimarts a diumenge, de 10 a 19 h" {
 		t.Errorf("full event cached fields must remain intact, got %+v", repo.data[42])
@@ -390,14 +484,21 @@ func TestTranslateTestQuestions_TranslatesAll25Questions(t *testing.T) {
 	for i := range in {
 		in[i] = preference_model.TestQuestion{EventID: i + 1, Title: "Títol", Description: "Descripció"}
 	}
+	svc.TranslateTestQuestions(context.Background(), "es", in)
+	svc.waitBackground()
+	if repo.Saved() != 25 {
+		t.Errorf("saved = %d, want 25", repo.Saved())
+	}
+	callsAfterWarm := client.Calls()
+
 	got := svc.TranslateTestQuestions(context.Background(), "es", in)
 	for i, q := range got {
 		if q.Title != "[es] Títol" || q.Description != "[es] Descripció" {
 			t.Fatalf("question[%d] = %+v, want translated", i, q)
 		}
 	}
-	if repo.saved != 25 {
-		t.Errorf("saved = %d, want 25", repo.saved)
+	if client.Calls() != callsAfterWarm {
+		t.Errorf("second call should hit cache: calls %d -> %d", callsAfterWarm, client.Calls())
 	}
 }
 
@@ -406,8 +507,9 @@ func TestTranslateTestQuestions_FallbackToOriginalOnError(t *testing.T) {
 	svc := NewTranslationService(repo, &translate_client.FakeClient{Err: errors.New("translator down")})
 	in := []preference_model.TestQuestion{{EventID: 1, Title: "Festa", Description: "Desc"}}
 	got := svc.TranslateTestQuestions(context.Background(), "en", in)
-	if got[0].Title != "Festa" || got[0].Description != "Desc" || repo.saved != 0 {
-		t.Errorf("got = %+v, saved = %d", got[0], repo.saved)
+	svc.waitBackground()
+	if got[0].Title != "Festa" || got[0].Description != "Desc" || repo.Saved() != 0 {
+		t.Errorf("got = %+v, saved = %d", got[0], repo.Saved())
 	}
 }
 
@@ -438,15 +540,16 @@ func TestBlankUpstreamTranslationKeepsOriginalAndDoesNotPoisonCache(t *testing.T
 	if got.Description != "[en] Descripció" {
 		t.Errorf("non-blank sibling fields still translated, got %q", got.Description)
 	}
-	if repo.saved != 0 {
-		t.Errorf("saved = %d, want 0 so incomplete translation is not cached", repo.saved)
+	if repo.Saved() != 0 {
+		t.Errorf("saved = %d, want 0 so incomplete translation is not cached", repo.Saved())
 	}
 
 	qGot := svc.TranslateTestQuestions(context.Background(), "en", []preference_model.TestQuestion{
 		{EventID: 2, Title: "Festa", Description: "Desc"},
 	})
-	if qGot[0].Title != "Festa" || qGot[0].Description != "[en] Desc" || repo.saved != 0 {
-		t.Errorf("test question blank guard: got = %+v, saved = %d", qGot[0], repo.saved)
+	svc.waitBackground()
+	if qGot[0].Title != "Festa" || repo.Saved() != 0 {
+		t.Errorf("test question blank guard: got = %+v, saved = %d", qGot[0], repo.Saved())
 	}
 }
 
@@ -470,22 +573,28 @@ func TestPartialQuestionCachePreservedWhenFullUpgradeFailsOrIsCapped(t *testing.
 		t.Errorf("uncached field should keep original, got %q", got.Schedule)
 	}
 
-	// When the event falls beyond maxMisses, it also preserves the cached title/description.
-	in := make([]event_model.Event, maxMisses+1)
-	for i := 0; i < maxMisses; i++ {
+	// TranslateEvents immediately returns the valid 2-field cached title/description even when beyond maxEnqueuePerRequest.
+	in := make([]event_model.Event, maxEnqueuePerRequest+1)
+	for i := 0; i < maxEnqueuePerRequest; i++ {
 		in[i] = event(100+i, "Altre", "")
 	}
-	in[maxMisses] = ev
+	in[maxEnqueuePerRequest] = ev
 	svcCap := NewTranslationService(repo, &translate_client.FakeClient{})
 	gotList := svcCap.TranslateEvents(context.Background(), "en", in)
-	if gotList[maxMisses].Title != "[en] Títol" || gotList[maxMisses].Description != "[en] Descripció" {
-		t.Errorf("expected cached title/description fallback when capped, got %+v", gotList[maxMisses])
+	if gotList[maxEnqueuePerRequest].Title != "[en] Títol" || gotList[maxEnqueuePerRequest].Description != "[en] Descripció" {
+		t.Errorf("expected cached title/description fallback when capped, got %+v", gotList[maxEnqueuePerRequest])
 	}
+	svcCap.waitBackground()
 
-	// When the translator succeeds, the row upgrades cleanly to all 6 fields.
-	gotFull := svcCap.TranslateEvent(context.Background(), "en", ev)
-	if gotFull.Title != "[en] Títol" || gotFull.Schedule != "[en] De dimarts a diumenge, de 10 a 19 h" {
-		t.Errorf("expected full 6-field upgrade, got %+v", gotFull)
+	// When included within the enqueue cap, TranslateEvents preserves the partial cache on the first call and upgrades to 6 fields in background.
+	gotPartialFirst := svcCap.TranslateEvents(context.Background(), "en", []event_model.Event{ev})
+	if gotPartialFirst[0].Title != "[en] Títol" || gotPartialFirst[0].Description != "[en] Descripció" {
+		t.Errorf("expected cached title/description before background upgrade, got %+v", gotPartialFirst[0])
+	}
+	svcCap.waitBackground()
+	gotFull := svcCap.TranslateEvents(context.Background(), "en", []event_model.Event{ev})
+	if gotFull[0].Title != "[en] Títol" || gotFull[0].Schedule != "[en] De dimarts a diumenge, de 10 a 19 h" {
+		t.Errorf("expected full 6-field upgrade after background fill, got %+v", gotFull[0])
 	}
 }
 
@@ -748,5 +857,211 @@ func TestTranslateNotifications_AdministracioFallbackOnErrorAndBlank(t *testing.
 				t.Error("failed or blank translation must not be cached")
 			}
 		})
+	}
+}
+
+func TestListMapAndTestQuestionsDoNotBlockOnSlowTranslator(t *testing.T) {
+	cachedEv := event(1, "Concert", "Música")
+	repo := &fakeRepo{data: map[int]translation_repository.Translation{
+		1: {Title: "[es] Concert", Description: "[es] Música", SourceHash: sourceHash(&cachedEv)},
+	}}
+	client := &translate_client.FakeClient{Delay: 250 * time.Millisecond}
+	svc := NewTranslationService(repo, client)
+
+	start := time.Now()
+	gotEvents := svc.TranslateEvents(context.Background(), "es", []event_model.Event{
+		cachedEv,
+		event(2, "Teatre", "Obra"),
+	})
+	if elapsed := time.Since(start); elapsed >= 150*time.Millisecond {
+		t.Fatalf("TranslateEvents blocked for %v on slow translator", elapsed)
+	}
+	if gotEvents[0].Title != "[es] Concert" || gotEvents[1].Title != "Teatre" {
+		t.Errorf("TranslateEvents = %+v", gotEvents)
+	}
+
+	start = time.Now()
+	gotMap := svc.TranslateMapEvents(context.Background(), "es", []event_model.MapEvent{
+		{Event: cachedEv},
+		{Event: event(3, "Exposició", "Art")},
+	})
+	if elapsed := time.Since(start); elapsed >= 150*time.Millisecond {
+		t.Fatalf("TranslateMapEvents blocked for %v on slow translator", elapsed)
+	}
+	if gotMap[0].Title != "[es] Concert" || gotMap[1].Title != "Exposició" {
+		t.Errorf("TranslateMapEvents = %+v", gotMap)
+	}
+
+	start = time.Now()
+	gotQuestions := svc.TranslateTestQuestions(context.Background(), "es", []preference_model.TestQuestion{
+		{EventID: 1, Title: "Concert", Description: "Música"},
+		{EventID: 4, Title: "Dansa", Description: "Espectacle"},
+	})
+	if elapsed := time.Since(start); elapsed >= 150*time.Millisecond {
+		t.Fatalf("TranslateTestQuestions blocked for %v on slow translator", elapsed)
+	}
+	if gotQuestions[0].Title != "[es] Concert" || gotQuestions[1].Title != "Dansa" {
+		t.Errorf("TranslateTestQuestions = %+v", gotQuestions)
+	}
+
+	// Background workers populate the cache so subsequent requests get instant cache hits.
+	svc.waitBackground()
+	callsAfterWarm := client.Calls()
+	if repo.Saved() != 3 {
+		t.Errorf("saved = %d, want 3 (events 2, 3, and question 4)", repo.Saved())
+	}
+
+	gotEvents2 := svc.TranslateEvents(context.Background(), "es", []event_model.Event{event(2, "Teatre", "Obra")})
+	gotMap2 := svc.TranslateMapEvents(context.Background(), "es", []event_model.MapEvent{{Event: event(3, "Exposició", "Art")}})
+	gotQuestions2 := svc.TranslateTestQuestions(context.Background(), "es", []preference_model.TestQuestion{{EventID: 4, Title: "Dansa", Description: "Espectacle"}})
+	if gotEvents2[0].Title != "[es] Teatre" || gotMap2[0].Title != "[es] Exposició" || gotQuestions2[0].Title != "[es] Dansa" {
+		t.Errorf("expected cached translations after background fill: events=%+v map=%+v q=%+v", gotEvents2, gotMap2, gotQuestions2)
+	}
+	if client.Calls() != callsAfterWarm {
+		t.Errorf("cached follow-up calls should not invoke translator: %d -> %d", callsAfterWarm, client.Calls())
+	}
+}
+
+func TestBackgroundDeduplicatesConcurrentRequests(t *testing.T) {
+	repo := &fakeRepo{}
+	client := &translate_client.FakeClient{Delay: 50 * time.Millisecond}
+	svc := NewTranslationService(repo, client)
+
+	ev := event(10, "Concert", "Descripció")
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			svc.TranslateEvents(context.Background(), "es", []event_model.Event{ev})
+		}()
+	}
+	wg.Wait()
+	svc.waitBackground()
+
+	if client.Calls() != 1 || repo.Saved() != 1 {
+		t.Errorf("expected deduplicated background translation: calls = %d, saved = %d, want 1 and 1", client.Calls(), repo.Saved())
+	}
+}
+
+func TestWarmEventsSkipsAlreadyCachedAndTranslatesAllTargetLanguages(t *testing.T) {
+	ev1 := fullEvent(1)
+	ev2 := fullEvent(2)
+	repo := &multiLangRepo{
+		data: map[string]map[int]translation_repository.Translation{
+			"es": {
+				1: {
+					Title:       "[es] Títol",
+					Subtitle:    "[es] Subtítol",
+					Description: "[es] Descripció",
+					Schedule:    "[es] De dimarts a diumenge, de 10 a 19 h",
+					Tickets:     "[es] Entrada gratuïta amb reserva prèvia",
+					URLNames:    "[es] Web oficial,[es] Compra d'entrades",
+					SourceHash:  sourceHash(&ev1),
+				},
+			},
+		},
+	}
+	client := &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
+
+	svc.WarmEvents(context.Background(), []event_model.Event{ev1, ev2})
+	svc.waitBackground()
+
+	// es already had ev1 cached (so only ev2 saved); en had neither (so ev1 and ev2 saved) => 3 saves total.
+	repo.mu.Lock()
+	saved := repo.saved
+	es2 := repo.data["es"][2]
+	en1 := repo.data["en"][1]
+	en2 := repo.data["en"][2]
+	repo.mu.Unlock()
+	if saved != 3 {
+		t.Fatalf("saved = %d, want 3", saved)
+	}
+	if es2.Title != "[es] Títol" || en1.Title != "[en] Títol" || en2.Title != "[en] Títol" {
+		t.Errorf("unexpected warmed translations: es2=%+v en1=%+v en2=%+v", es2, en1, en2)
+	}
+
+	// Second WarmEvents with same events is a no-op (zero extra translator calls).
+	callsBefore := client.Calls()
+	svc.WarmEvents(context.Background(), []event_model.Event{ev1, ev2})
+	svc.waitBackground()
+	if client.Calls() != callsBefore {
+		t.Errorf("expected 0 extra calls when already cached, got %d -> %d", callsBefore, client.Calls())
+	}
+}
+
+func TestDisabledTranslatorDrainsBackgroundQueue(t *testing.T) {
+	repo := &fakeRepo{}
+	client := &translate_client.FakeClient{Err: translate_client.ErrDisabled}
+	svc := NewTranslationService(repo, client)
+
+	in := make([]event_model.Event, 20)
+	for i := range in {
+		in[i] = event(i+1, "Títol", "Desc")
+	}
+	svc.TranslateEvents(context.Background(), "es", in)
+	svc.waitBackground()
+
+	if repo.Saved() != 0 {
+		t.Errorf("saved = %d, want 0", repo.Saved())
+	}
+	// Once ErrDisabled is observed, pending batches are cleared instead of calling Translate for every batch.
+	if client.Calls() > maxBGWorkers {
+		t.Errorf("expected background queue drain on ErrDisabled (calls <= %d), got %d", maxBGWorkers, client.Calls())
+	}
+}
+
+func TestBackgroundQuestionDoesNotOverwriteFullEventTranslation(t *testing.T) {
+	ev := fullEvent(42)
+	repo := &fakeRepo{}
+	client := &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
+
+	// Pre-store full 6-field translation before question job runs.
+	svc.TranslateEvent(context.Background(), "es", ev)
+	callsAfterFull := client.Calls()
+	savedAfterFull := repo.Saved()
+
+	// Directly enqueue a question job as if it were queued just before the full translation landed.
+	svc.enqueueQuestions("es", []preference_model.TestQuestion{{EventID: 42, Title: ev.Title, Description: ev.Description}}, true)
+	svc.waitBackground()
+
+	if client.Calls() != callsAfterFull || repo.Saved() != savedAfterFull {
+		t.Errorf("background question worker must skip already-translated event: calls %d->%d, saved %d->%d", callsAfterFull, client.Calls(), savedAfterFull, repo.Saved())
+	}
+	repo.mu.Lock()
+	schedule := repo.data[42].Schedule
+	repo.mu.Unlock()
+	if schedule != "[es] De dimarts a diumenge, de 10 a 19 h" {
+		t.Errorf("full event translation must remain intact, got schedule %q", schedule)
+	}
+}
+
+func TestConcurrentQuestionDoesNotClobberFullEventTranslation(t *testing.T) {
+	ev := fullEvent(7)
+	q := preference_model.TestQuestion{EventID: ev.ID, Title: ev.Title, Description: ev.Description}
+	for range 20 {
+		repo := &fakeRepo{}
+		svc := NewTranslationService(repo, &translate_client.FakeClient{Delay: 8 * time.Millisecond})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			svc.TranslateEvent(context.Background(), "es", ev)
+		}()
+		go func() {
+			defer wg.Done()
+			question := q
+			_ = svc.translateQuestionBatch(context.Background(), context.Background(), "es", []*preference_model.TestQuestion{&question})
+		}()
+		wg.Wait()
+
+		repo.mu.Lock()
+		got := repo.data[ev.ID]
+		repo.mu.Unlock()
+		if got.Schedule != "[es] De dimarts a diumenge, de 10 a 19 h" || got.Tickets == "" || got.SourceHash != sourceHash(&ev) {
+			t.Fatalf("question translation clobbered the full event row: %+v", got)
+		}
 	}
 }
