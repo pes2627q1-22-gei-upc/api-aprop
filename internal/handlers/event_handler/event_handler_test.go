@@ -1362,4 +1362,24 @@ func TestCreateAndUpdateEvent_TimestampsAndLegacyDateOnly(t *testing.T) {
 			t.Fatalf("status = %d, want 400 (body %s)", rec.Code, rec.Body.String())
 		}
 	})
+
+	t.Run("POST /events without end-date returns null end-date instead of Go zero time", func(t *testing.T) {
+		s := &fakeEventService{}
+		body := `{"title":"Concert","description":"Concert obert","categories":["Música"],"start-date":"2027-01-15T18:00:00Z"}`
+		req := httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(requester.UserIDHeader, validUserID)
+
+		rec := serve(s, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201 (body %s)", rec.Code, rec.Body.String())
+		}
+		var resp map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if resp["end-date"] != nil {
+			t.Fatalf("response end-date = %v, want null (body %s)", resp["end-date"], rec.Body.String())
+		}
+	})
 }
