@@ -420,11 +420,12 @@ func parseIDListParam(w http.ResponseWriter, r *http.Request, name string) ([]in
 				response.WriteError(w, http.StatusBadRequest, "invalid "+name)
 				return nil, false
 			}
-			n, err := strconv.Atoi(trimmed)
-			if err != nil || n <= 0 {
+			n64, err := strconv.ParseInt(trimmed, 10, 32) // 32 bits: IDs are cast to int32 downstream
+			if err != nil || n64 <= 0 {
 				response.WriteError(w, http.StatusBadRequest, "invalid "+name)
 				return nil, false
 			}
+			n := int(n64)
 			if _, ok := seen[n]; ok {
 				continue
 			}
@@ -440,7 +441,7 @@ func parseIDListParam(w http.ResponseWriter, r *http.Request, name string) ([]in
 }
 
 // GetPopularEvents handles GET /events/popular?pageSize={m}&pageNum={n}[&excludeIds=1,2]
-// TODO(DP-065): excludeIds lets clients (e.g. Home) exclude events already shown in "Per a tu"
+// TODO(DP-067): excludeIds lets clients (e.g. Home) exclude events already shown in "Per a tu"
 // without hardcoding feed sizes in the backend or altering standalone /events/popular results.
 func (h *EventHandler) GetPopularEvents(w http.ResponseWriter, r *http.Request) {
 	lang, ok := language.Resolve(w, r, h.translator, h.resolver)

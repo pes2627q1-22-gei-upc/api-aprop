@@ -223,7 +223,7 @@ func TestPaginationDeterminismAndCodeDeduplication(t *testing.T) {
 	}
 }
 
-func TestMigration000045_RemovesOnlyUnreferencedExactDuplicates(t *testing.T) {
+func TestMigration000046_RemovesOnlyUnreferencedExactDuplicates(t *testing.T) {
 	pool := newIntegrationDB(t)
 	ctx := context.Background()
 	repo := NewEventRepository(pool)
@@ -281,14 +281,14 @@ func TestMigration000045_RemovesOnlyUnreferencedExactDuplicates(t *testing.T) {
 		t.Fatalf("signup to oldRow: %v", err)
 	}
 
-	migSQL, err := fs.ReadFile(migrations.EmbedFS, "000045_deduplicate_official_events.up.sql")
+	migSQL, err := fs.ReadFile(migrations.EmbedFS, "000046_deduplicate_official_events.up.sql")
 	if err != nil {
-		t.Fatalf("read migration 000045: %v", err)
+		t.Fatalf("read migration 000046: %v", err)
 	}
 	// Run twice to verify idempotency.
 	for run := 1; run <= 2; run++ {
 		if _, err := pool.Exec(ctx, string(migSQL)); err != nil {
-			t.Fatalf("migration 000045 run %d: %v", run, err)
+			t.Fatalf("migration 000046 run %d: %v", run, err)
 		}
 	}
 

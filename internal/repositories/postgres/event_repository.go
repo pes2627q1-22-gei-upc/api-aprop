@@ -230,7 +230,7 @@ func updateEvent(ctx context.Context, q *sqlc.Queries, id int, e event_model.Eve
 
 // CreateOrReplace updates an existing official event matching its Gencat code and location
 // (falling back to full-field matching when code is absent), or creates a new official event.
-// TODO(DP-065): multi-venue Gencat rows share the same code with distinct place/municipality;
+// TODO(DP-067): multi-venue Gencat rows share the same code with distinct place/municipality;
 // they are stored per venue (for the map) and deduplicated by code in list/feed/search queries.
 func (r *EventRepository) CreateOrReplace(e event_model.Event) (event_model.Event, error) {
 	ctx := context.Background()

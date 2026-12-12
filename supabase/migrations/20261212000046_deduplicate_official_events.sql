@@ -1,7 +1,7 @@
 -- #362: index official event codes for upsert/deduplication and remove obsolete
 -- duplicate official events sharing the same (code, place, municipality) that have
 -- no user-facing references.
--- TODO(DP-065): multi-venue Gencat rows (distinct place/municipality with the same code)
+-- TODO(DP-067): multi-venue Gencat rows (distinct place/municipality with the same code)
 -- are kept in the database for the map and deduplicated in list/feed/search queries.
 CREATE INDEX IF NOT EXISTS officialevents_code_idx ON OfficialEvents (Code) WHERE Code IS NOT NULL;
 
@@ -22,6 +22,7 @@ BEGIN
                 OR EXISTS (SELECT 1 FROM EventMessages em WHERE em.Event = e.id)
                 OR EXISTS (SELECT 1 FROM Notifications n WHERE n.Event = e.id)
                 OR EXISTS (SELECT 1 FROM PreferenceTestChoices ptc WHERE ptc.Event = e.id)
+                OR EXISTS (SELECT 1 FROM PreferenceTestProgress p WHERE p.Event = e.id)
                 OR EXISTS (SELECT 1 FROM ChatbotRecommendations cr WHERE cr.Event = e.id)
                 OR EXISTS (SELECT 1 FROM UnofficialEvents ue WHERE ue.ID = e.id)
                 OR EXISTS (SELECT 1 FROM AstronomicalEvents ae WHERE ae.EventID = e.id)

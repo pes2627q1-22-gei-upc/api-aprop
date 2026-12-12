@@ -1417,6 +1417,11 @@ func TestGetPopularEvents_ExcludeIDs(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
+			name:       "excludeIds above int32 returns 400",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=2147483648",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
 			name:       "trailing comma returns 400",
 			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=970,",
 			wantStatus: http.StatusBadRequest,
