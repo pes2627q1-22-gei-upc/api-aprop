@@ -58,7 +58,7 @@ func (r *recordingEventRepo) ListRecommended(context.Context, pgtype.UUID, int, 
 
 func (r *recordingEventRepo) GetPopular(int, int) ([]event_model.Event, error) { return nil, nil }
 
-func (r *recordingEventRepo) Search(context.Context, string, int, int) (event_model.SearchResult, error) {
+func (r *recordingEventRepo) Search(context.Context, string, string, int, int) (event_model.SearchResult, error) {
 	return event_model.SearchResult{}, nil
 }
 
