@@ -62,6 +62,9 @@ type fakeEventService struct {
 	uploadImageErr       error
 	listErr              error
 	popularErr           error
+	gotPopularSize       int
+	gotPopularNum        int
+	gotPopularExcludeIDs []int
 	categoryErr          error
 	gotListParams        map[string]any
 	recommendedEvents    []event_model.Event
@@ -115,7 +118,10 @@ func (f *fakeEventService) GetRecommendedEvents(_ context.Context, userID string
 	return f.recommendedEvents, f.recommendedErr
 }
 
-func (f *fakeEventService) GetPopularEvents(_ int, _ int) ([]event_model.Event, error) {
+func (f *fakeEventService) GetPopularEvents(pageSize int, pageNum int, excludeIDs ...int) ([]event_model.Event, error) {
+	f.gotPopularSize = pageSize
+	f.gotPopularNum = pageNum
+	f.gotPopularExcludeIDs = append([]int(nil), excludeIDs...)
 	return nil, f.popularErr
 }
 
@@ -1362,4 +1368,89 @@ func TestCreateAndUpdateEvent_TimestampsAndLegacyDateOnly(t *testing.T) {
 			t.Fatalf("status = %d, want 400 (body %s)", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+func TestGetPopularEvents_ExcludeIDs(t *testing.T) {
+	tooManyParts := make([]string, maxExcludeIDs+1)
+	for i := range tooManyParts {
+		tooManyParts[i] = fmt.Sprintf("%d", i+1)
+	}
+
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+		wantIDs    []int
+	}{
+		{
+			name:       "without excludeIds",
+			path:       "/events/popular?pageSize=5&pageNum=0",
+			wantStatus: http.StatusOK,
+			wantIDs:    nil,
+		},
+		{
+			name:       "comma-separated excludeIds deduplicated",
+			path:       "/events/popular?pageSize=5&pageNum=1&excludeIds=970,971,970",
+			wantStatus: http.StatusOK,
+			wantIDs:    []int{970, 971},
+		},
+		{
+			name:       "repeated excludeIds params",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=12&excludeIds=34,56",
+			wantStatus: http.StatusOK,
+			wantIDs:    []int{12, 34, 56},
+		},
+		{
+			name:       "empty excludeIds ignored",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=",
+			wantStatus: http.StatusOK,
+			wantIDs:    nil,
+		},
+		{
+			name:       "non-numeric excludeIds returns 400",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=970,abc",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "zero or negative excludeIds returns 400",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=0",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "excludeIds above int32 returns 400",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=2147483648",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "trailing comma returns 400",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=970,",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "more than maxExcludeIDs returns 400",
+			path:       "/events/popular?pageSize=5&pageNum=0&excludeIds=" + strings.Join(tooManyParts, ","),
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &fakeEventService{}
+			rec := serve(s, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if tt.wantStatus != http.StatusOK {
+				return
+			}
+			if len(s.gotPopularExcludeIDs) != len(tt.wantIDs) {
+				t.Fatalf("got excludeIDs = %v, want %v", s.gotPopularExcludeIDs, tt.wantIDs)
+			}
+			for i := range tt.wantIDs {
+				if s.gotPopularExcludeIDs[i] != tt.wantIDs[i] {
+					t.Errorf("excludeIDs[%d] = %d, want %d", i, s.gotPopularExcludeIDs[i], tt.wantIDs[i])
+				}
+			}
+		})
+	}
 }

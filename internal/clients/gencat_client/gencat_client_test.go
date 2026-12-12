@@ -1,6 +1,11 @@
 package gencat_client
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,5 +42,25 @@ func TestMapEvent_LegacyDateOnly(t *testing.T) {
 	}
 	if !e.EndDate.Equal(wantEnd) {
 		t.Errorf("EndDate = %v, want %v", e.EndDate, wantEnd)
+	}
+}
+
+func TestFetchEvents_UsesDeterministicOrderByCodi(t *testing.T) {
+	var got queryRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+
+	client := NewGencatClient(srv.Client(), srv.URL, "token")
+	if _, err := client.FetchEvents(context.Background(), 1, 10); err != nil {
+		t.Fatalf("FetchEvents: %v", err)
+	}
+	if !strings.Contains(got.Query, "ORDER BY data_fi ASC NULLS LAST, codi ASC") {
+		t.Errorf("query = %q, want deterministic tiebreaker codi ASC", got.Query)
 	}
 }

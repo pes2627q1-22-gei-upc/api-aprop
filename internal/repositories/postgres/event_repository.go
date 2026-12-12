@@ -228,41 +228,57 @@ func updateEvent(ctx context.Context, q *sqlc.Queries, id int, e event_model.Eve
 	return row, nil
 }
 
-// CreateOrReplace updates the event if its ID already exists, otherwise creates it.
+// CreateOrReplace updates an existing official event matching its Gencat code and location
+// (falling back to full-field matching when code is absent), or creates a new official event.
+// TODO(DP-067): multi-venue Gencat rows share the same code with distinct place/municipality;
+// they are stored per venue (for the map) and deduplicated by code in list/feed/search queries.
 func (r *EventRepository) CreateOrReplace(e event_model.Event) (event_model.Event, error) {
-	id, err := r.queries.EqualEventExists(context.Background(), sqlc.EqualEventExistsParams{
-		Title:        e.Title,
-		Subtitle:     toText(e.Subtitle),
-		Description:  toText(e.Description),
-		Schedule:     toText(e.Schedule),
-		Url:          toText(e.URL),
-		Tickets:      toText(e.Tickets),
-		Ticketsurl:   toText(e.TicketsURL),
-		Free:         e.Free,
-		Permanent:    e.Permanent,
-		Modality:     toText(e.Modality),
-		Relatedurls:  toText(e.RelatedURLs),
-		Urlnames:     toText(e.URLnames),
-		Images:       toText(e.Images),
-		Videos:       toText(e.Videos),
-		Email:        toText(e.Email),
-		Place:        toText(e.Place),
-		Latitude:     toPGXFloat(e.Latitude),
-		Longitude:    toPGXFloat(e.Longitude),
-		PostalCode:   toText(e.PostalCode),
-		Municipality: toText(e.Municipality),
-		Region:       toText(e.Region),
-		Address:      toText(e.Address),
-		Phone:        toText(e.Phone),
-		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toNullableTimestamptz(e.StartDate),
-		Enddate:      toNullableTimestamptz(e.EndDate),
-	})
+	ctx := context.Background()
+	var (
+		id  int32
+		err error
+	)
+	if e.Code > 0 {
+		id, err = r.queries.FindOfficialEventByCodeAndLocation(ctx, sqlc.FindOfficialEventByCodeAndLocationParams{
+			Code:         e.Code,
+			Place:        toText(e.Place),
+			Municipality: toText(e.Municipality),
+		})
+	} else {
+		id, err = r.queries.EqualEventExists(ctx, sqlc.EqualEventExistsParams{
+			Title:        e.Title,
+			Subtitle:     toText(e.Subtitle),
+			Description:  toText(e.Description),
+			Schedule:     toText(e.Schedule),
+			Url:          toText(e.URL),
+			Tickets:      toText(e.Tickets),
+			Ticketsurl:   toText(e.TicketsURL),
+			Free:         e.Free,
+			Permanent:    e.Permanent,
+			Modality:     toText(e.Modality),
+			Relatedurls:  toText(e.RelatedURLs),
+			Urlnames:     toText(e.URLnames),
+			Images:       toText(e.Images),
+			Videos:       toText(e.Videos),
+			Email:        toText(e.Email),
+			Place:        toText(e.Place),
+			Latitude:     toPGXFloat(e.Latitude),
+			Longitude:    toPGXFloat(e.Longitude),
+			PostalCode:   toText(e.PostalCode),
+			Municipality: toText(e.Municipality),
+			Region:       toText(e.Region),
+			Address:      toText(e.Address),
+			Phone:        toText(e.Phone),
+			Activityurl:  toText(e.ActivityURL),
+			Startdate:    toNullableTimestamptz(e.StartDate),
+			Enddate:      toNullableTimestamptz(e.EndDate),
+		})
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r.Create(e, true, nil)
 	}
 	if err != nil {
-		return event_model.Event{}, fmt.Errorf("check event %d: %w", e.ID, err)
+		return event_model.Event{}, fmt.Errorf("check event code %d: %w", e.Code, err)
 	}
 	return r.Update(int(id), e, true)
 }
@@ -842,11 +858,22 @@ func getPopularToGetEventRow(row sqlc.GetPopularEventsRow) sqlc.GetEventRow {
 	}
 }
 
-func (r *EventRepository) GetPopular(pageSize int, pageNum int) ([]event_model.Event, error) {
+func (r *EventRepository) GetPopular(pageSize int, pageNum int, excludeIDs ...int) ([]event_model.Event, error) {
 	if pageSize < 0 || pageNum < 0 {
 		return nil, fmt.Errorf("popular events: %w: pageSize and pageNum must not be negative", event_repository.ErrInvalidFilter)
 	}
-	rows, err := r.queries.GetPopularEvents(context.Background(), sqlc.GetPopularEventsParams{Limit: int32(pageSize), Offset: int32(pageSize * pageNum)})
+	ids32 := make([]int32, 0, len(excludeIDs))
+	for _, id := range excludeIDs {
+		if id <= 0 {
+			return nil, fmt.Errorf("popular events: %w: excludeIds must contain positive integers", event_repository.ErrInvalidFilter)
+		}
+		ids32 = append(ids32, int32(id))
+	}
+	rows, err := r.queries.GetPopularEvents(context.Background(), sqlc.GetPopularEventsParams{
+		Limit:      int32(pageSize),
+		Offset:     int32(pageSize * pageNum),
+		ExcludeIds: ids32,
+	})
 	if err != nil {
 		return []event_model.Event{}, err
 	}

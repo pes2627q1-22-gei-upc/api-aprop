@@ -273,7 +273,7 @@ paths:
       tags: [events]
       operationId: getPopularEvents
       summary: Llista d'esdeveniments populars
-      description: Esdeveniments ordenats per popularitat, paginats. Admet `lang` com la resta de llistes d'esdeveniments.
+      description: Esdeveniments ordenats per popularitat (`num-signups` es calcula per la seu triada, no sumant totes les seus del mateix `code`), paginats. Admet `lang` com la resta de llistes d'esdeveniments.
       parameters:
         - $ref: '#/components/parameters/Lang'
         - name: pageSize
@@ -292,6 +292,13 @@ paths:
             type: integer
             minimum: 0
           example: 0
+        - name: excludeIds
+          in: query
+          required: false
+          description: Llista opcional d'IDs d'esdeveniments (enters positius de 32 bits) separats per comes, o bé repetint el paràmetre (`excludeIds=1&excludeIds=2`), (màx. 100 en total) a excloure abans de paginar (p. ex. els ja mostrats a «Per a tu»); també exclou altres seus oficials amb el mateix `code`.
+          schema:
+            type: string
+          example: "970,971"
       responses:
         '200':
           description: Llista paginada d'esdeveniments populars (pot ser buida)
@@ -302,7 +309,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/Event'
         '400':
-          description: "`pageSize`, `pageNum` o `lang` invàlids"
+          description: "`pageSize`, `pageNum`, `excludeIds` o `lang` invàlids"
           content:
             application/json:
               schema:

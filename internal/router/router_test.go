@@ -35,7 +35,7 @@ func (s *stubEventService) GetRecommendedEvents(_ context.Context, _ string, _ i
 	return []event_model.Event{}, nil
 }
 
-func (s *stubEventService) GetPopularEvents(_ int, _ int) ([]event_model.Event, error) {
+func (s *stubEventService) GetPopularEvents(_ int, _ int, _ ...int) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
 }
 

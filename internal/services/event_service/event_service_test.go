@@ -47,6 +47,7 @@ type fakeEventRepository struct {
 	gotRecPageSize    int
 	gotRecPageOffset  int
 	popularErr        error
+	gotPopExcludeIDs  []int
 	categoryErr       error
 	// state is the state of the unofficial event; empty means Active
 	state      string
@@ -123,7 +124,8 @@ func (f *fakeEventRepository) ListRecommended(_ context.Context, userID pgtype.U
 	return f.recommendedEvents, f.recommendedErr
 }
 
-func (f *fakeEventRepository) GetPopular(_ int, _ int) ([]event_model.Event, error) {
+func (f *fakeEventRepository) GetPopular(_ int, _ int, excludeIDs ...int) ([]event_model.Event, error) {
+	f.gotPopExcludeIDs = append([]int(nil), excludeIDs...)
 	return nil, f.popularErr
 }
 
@@ -1089,5 +1091,16 @@ func TestFormatUnofficialSchedule(t *testing.T) {
 				t.Errorf("formatUnofficialSchedule(%v, %v) = %q, want %q", tt.start, tt.end, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGetPopularEvents_ForwardsExcludeIDs(t *testing.T) {
+	repo := &fakeEventRepository{}
+	svc := NewEventService(repo, nil, nil, nil, nil)
+	if _, err := svc.GetPopularEvents(5, 0, 970, 971); err != nil {
+		t.Fatalf("GetPopularEvents: %v", err)
+	}
+	if len(repo.gotPopExcludeIDs) != 2 || repo.gotPopExcludeIDs[0] != 970 || repo.gotPopExcludeIDs[1] != 971 {
+		t.Errorf("repo received excludeIDs = %v, want [970 971]", repo.gotPopExcludeIDs)
 	}
 }
