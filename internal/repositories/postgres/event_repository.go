@@ -296,11 +296,9 @@ func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) (in
 	}
 	eventid, _ := eid.(int32)
 
-	if eventid != 0 {
-		err = setCategories(ctx, qtx, int(eventid), e.Categories, true, true)
-		if err != nil {
-			return 0, err
-		}
+	err = setCategories(ctx, qtx, int(eventid), e.Categories, true, true)
+	if err != nil {
+		return 0, err
 	}
 
 	return int(eventid), tx.Commit(ctx)
