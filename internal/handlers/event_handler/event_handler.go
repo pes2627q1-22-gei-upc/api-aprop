@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"api-aprop/internal/handlers/language"
 	"api-aprop/internal/handlers/requester"
@@ -397,6 +398,50 @@ func (h *EventHandler) ListMapEvents(w http.ResponseWriter, r *http.Request) {
 	response.WriteJSON(w, http.StatusOK, events)
 }
 
+// maxExcludeIDs bounds the number of IDs accepted in the optional excludeIds query parameter.
+const maxExcludeIDs = 100
+
+// parseIDListParam parses an optional comma-separated and/or repeated query parameter of positive
+// event IDs (e.g. ?excludeIds=1,2 or ?excludeIds=1&excludeIds=2), deduplicating while preserving order.
+func parseIDListParam(w http.ResponseWriter, r *http.Request, name string) ([]int, bool) {
+	rawValues := r.URL.Query()[name]
+	if len(rawValues) == 0 {
+		return nil, true
+	}
+	seen := make(map[int]struct{})
+	ids := make([]int, 0, len(rawValues))
+	for _, raw := range rawValues {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		for _, part := range strings.Split(raw, ",") {
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" {
+				response.WriteError(w, http.StatusBadRequest, "invalid "+name)
+				return nil, false
+			}
+			n, err := strconv.Atoi(trimmed)
+			if err != nil || n <= 0 {
+				response.WriteError(w, http.StatusBadRequest, "invalid "+name)
+				return nil, false
+			}
+			if _, ok := seen[n]; ok {
+				continue
+			}
+			seen[n] = struct{}{}
+			ids = append(ids, n)
+			if len(ids) > maxExcludeIDs {
+				response.WriteError(w, http.StatusBadRequest, "too many "+name)
+				return nil, false
+			}
+		}
+	}
+	return ids, true
+}
+
+// GetPopularEvents handles GET /events/popular?pageSize={m}&pageNum={n}[&excludeIds=1,2]
+// TODO(DP-065): excludeIds lets clients (e.g. Home) exclude events already shown in "Per a tu"
+// without hardcoding feed sizes in the backend or altering standalone /events/popular results.
 func (h *EventHandler) GetPopularEvents(w http.ResponseWriter, r *http.Request) {
 	lang, ok := language.Resolve(w, r, h.translator, h.resolver)
 	if !ok {
@@ -412,7 +457,11 @@ func (h *EventHandler) GetPopularEvents(w http.ResponseWriter, r *http.Request) 
 		response.WriteError(w, http.StatusBadRequest, "invalid page num")
 		return
 	}
-	ev, err := h.eventService.GetPopularEvents(pageSize, pageNum)
+	excludeIDs, ok := parseIDListParam(w, r, "excludeIds")
+	if !ok {
+		return
+	}
+	ev, err := h.eventService.GetPopularEvents(pageSize, pageNum, excludeIDs...)
 	if err != nil {
 		writeServiceError(w, err)
 		return

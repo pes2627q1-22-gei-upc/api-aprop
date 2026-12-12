@@ -218,8 +218,8 @@ func (s *EventService) ListMapEvents(ctx context.Context, filter event_model.Map
 	return events, nil
 }
 
-func (s *EventService) GetPopularEvents(pageSize int, pageNum int) ([]event_model.Event, error) {
-	events, err := s.eventRepository.GetPopular(pageSize, pageNum)
+func (s *EventService) GetPopularEvents(pageSize int, pageNum int, excludeIDs ...int) ([]event_model.Event, error) {
+	events, err := s.eventRepository.GetPopular(pageSize, pageNum, excludeIDs...)
 	if errors.Is(err, event_repository.ErrInvalidFilter) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidFilter, err)
 	}

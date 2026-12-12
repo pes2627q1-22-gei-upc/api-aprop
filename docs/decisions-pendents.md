@@ -831,6 +831,20 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + frontend
 - **Resolució:**
 
+### DP-065 · Deduplicació d'esdeveniments oficials multi-seu de Gencat i `excludeIds` a `GET /events/popular` (#362)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · branca `fix/activitats-duplicades-362` (Taiga issue #362)
+- **Context:** `migrations/000045_deduplicate_official_events`, `queries/events.sql`, `queries/recommendations.sql`, `queries/search.sql`, `event_repository.go` (`CreateOrReplace`, `GetPopular`), `event_handler.go` (`GetPopularEvents`), `gencat_client.go`.
+- **Dubte / supòsits:**
+  1. **Esdeveniments oficials multi-seu a Gencat:** el dataset `rhpv-yr4f` retorna diverses files amb el mateix `codi` i títol però diferent `espai`/`municipi` (p. ex. «9è Festival Reteena» en 5 cinemes, «Vesprades teatrals» en 4 municipis). A més, `EqualEventExists` comparava totes les 26 columnes i qualsevol actualització de Gencat inseria una fila nova.
+  2. **Estratègia triada (relacionada amb DP-005):** `CreateOrReplace` fa upsert per `(code, place, municipality)` (amb fallback a `EqualEventExists` només si `code <= 0`), conservant una fila per seu perquè el mapa (`GET /events/map`) mostri totes les ubicacions, i els llistats/feeds (`GET /events`, `GET /events/popular`, `GET /events/recommended`, `GET /events/search` + `CountSearchEvents`) dedupliquen per `oe.code` (sense tocar no oficials ni astronòmics amb `code IS NULL`). La migració `000045` només elimina duplicats exactes de `(code, place, municipality)` sense referències d'usuari (conserva qualsevol fila amb inscripcions, valoracions, missatges o notificacions). Entre les còpies sense referències es conserva la de `id` més baix, que és la que torna a actualitzar `FindOfficialEventByCodeAndLocation`.
+  3. **Solapament entre «Per a tu» i «Destacades»:** `GET /events/popular` no exclou automàticament les recomanacions de l'usuari perquè el backend no sap si el client mostra «Per a tu» ni quants elements hi mostra (i `GET /events/popular` també s'usa de manera independent). S'hi ha afegit el paràmetre opcional `excludeIds` (llista d'IDs positius separats per comes o repetits, màx. 100; exclou també altres seus oficials amb el mateix `code`) perquè el frontend pugui excloure les activitats de «Per a tu» sense trencar la paginació.
+  4. **No provat contra PostgreSQL/Supabase localment:** els tests unitaris i de sincronització/idempotència de migracions passen; els tests d'integració (`event_dedup_integration_test.go`) s'executen a la CI contra PostgreSQL 17 i Supabase local.
+- **Opcions:** A) upsert per `(code, place, municipality)` + deduplicació per `code` als llistats + `excludeIds` opcional a `/events/popular` · B) col·lapsar tots els multi-seu a una única fila per `code` a la BD (es perden les altres seus al mapa) · C) excloure automàticament al backend els primers N recomanats dins `/events/popular`.
+- **Provisionalment:** A (`TODO(DP-065)` a `000045_deduplicate_official_events.up.sql`, `event_repository.go` i `event_handler.go`).
+- **Qui decideix:** backend + frontend
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

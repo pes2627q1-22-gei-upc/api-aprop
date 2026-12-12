@@ -124,6 +124,12 @@ func TestGetPopular_NegativePage(t *testing.T) {
 	if _, err := r.GetPopular(-1, 0); !errors.Is(err, event_repository.ErrInvalidFilter) {
 		t.Fatalf("error = %v, want %v", err, event_repository.ErrInvalidFilter)
 	}
+	if _, err := r.GetPopular(10, 0, 0); !errors.Is(err, event_repository.ErrInvalidFilter) {
+		t.Fatalf("zero excludeID error = %v, want %v", err, event_repository.ErrInvalidFilter)
+	}
+	if _, err := r.GetPopular(10, 0, -5); !errors.Is(err, event_repository.ErrInvalidFilter) {
+		t.Fatalf("negative excludeID error = %v, want %v", err, event_repository.ErrInvalidFilter)
+	}
 }
 
 func TestAppendCategory_SkipsNull(t *testing.T) {
