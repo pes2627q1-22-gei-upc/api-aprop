@@ -69,6 +69,26 @@ func TestMapEventRowToModel(t *testing.T) {
 	}
 }
 
+func TestToModel_NormalizesLegacyGencatMunicipality(t *testing.T) {
+	got := toModel(sqlc.Event{
+		ID:           1,
+		Title:        "Fira",
+		Municipality: toText("agenda:ubicacions/lleida/urgell/tarrega"),
+	}, 123)
+	if got.Municipality != "Tàrrega" {
+		t.Errorf("toModel Municipality = %q, want %q", got.Municipality, "Tàrrega")
+	}
+
+	gotExt := toModelExtended(sqlc.GetEventRow{
+		ID:           2,
+		Title:        "Festival",
+		Municipality: toText("agenda:ubicacions/girona/alt-emporda/cadaques"),
+	}, nil)
+	if gotExt.Municipality != "Cadaqués" {
+		t.Errorf("toModelExtended Municipality = %q, want %q", gotExt.Municipality, "Cadaqués")
+	}
+}
+
 func TestListMapEvents_InvalidUUID(t *testing.T) {
 	r := &EventRepository{queries: sqlc.New(nil)}
 	_, err := r.ListMapEvents(context.Background(), event_model.MapFilter{

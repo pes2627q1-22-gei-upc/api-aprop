@@ -86,7 +86,7 @@ and place IS NOT DISTINCT FROM $16
 and latitude IS NOT DISTINCT FROM $17
 and longitude IS NOT DISTINCT FROM $18
 and postalcode IS NOT DISTINCT FROM $19
-and municipality IS NOT DISTINCT FROM $20
+and (municipality IS NOT DISTINCT FROM $20 OR municipality IS NULL OR municipality LIKE 'agenda:%')
 and region IS NOT DISTINCT FROM $21
 and address IS NOT DISTINCT FROM $22
 and phone IS NOT DISTINCT FROM $23

@@ -30,3 +30,31 @@ func TestMapEvent_PreservesTimestamps(t *testing.T) {
 		t.Errorf("Schedule = %q", e.Schedule)
 	}
 }
+
+func TestMapEvent_AccentedCategoriesAndMunicipality(t *testing.T) {
+	_, e := mapEvent(map[string]any{
+		"id":    "astro-2",
+		"nom":   "Conjunció de Venus i Júpiter",
+		"tipus": "conjuncio",
+		"ubicacio": map[string]any{
+			"nom":      "Centre d'Observació de l'Univers",
+			"municipi": "Ager",
+		},
+	})
+
+	if len(e.Categories) != 2 {
+		t.Fatalf("Categories = %v, want 2 items", e.Categories)
+	}
+	if e.Categories[0] != "talaia:ambits/astronòmic" {
+		t.Errorf("Categories[0] = %q, want %q", e.Categories[0], "talaia:ambits/astronòmic")
+	}
+	if e.Categories[1] != "talaia:categories/conjunció" {
+		t.Errorf("Categories[1] = %q, want %q", e.Categories[1], "talaia:categories/conjunció")
+	}
+	if e.Place != "Centre d'Observació de l'Univers" {
+		t.Errorf("Place = %q, want venue name preserved", e.Place)
+	}
+	if e.Municipality != "Àger" {
+		t.Errorf("Municipality = %q, want %q", e.Municipality, "Àger")
+	}
+}
