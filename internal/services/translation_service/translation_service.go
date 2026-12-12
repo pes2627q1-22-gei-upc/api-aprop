@@ -52,10 +52,22 @@ const (
 
 	// maxLowQueueSize bounds pending ingestion pre-warming jobs.
 	maxLowQueueSize = 8192
+
+	// bgBackoffBase and bgBackoffMax bound the pause a worker takes after a failed (non-disabled) upstream call;
+	// it doubles on each consecutive failure and resets on success.
+	bgBackoffBase = time.Second
+	bgBackoffMax  = 30 * time.Second
+
+	// maxBGFailuresBeforeDrop drops the pending low-priority queue after this many consecutive failed batches
+	// on one worker, so a down translator does not churn through thousands of pre-warming jobs.
+	maxBGFailuresBeforeDrop = 5
 )
 
+// bgSleep pauses a worker during backoff (a variable so tests can avoid wall-clock waits).
+var bgSleep = time.Sleep
+
 // translateTimeout bounds synchronous single-event and notification translation round trips (a variable so tests can shorten it).
-// TODO(DP-065): 2s sync budget for TranslateEvent/TranslateNotifications; list, map and interest-test endpoints
+// TODO(DP-068): 2s sync budget for TranslateEvent/TranslateNotifications; list, map and interest-test endpoints
 // return cached translations immediately without blocking on the upstream translator and fill misses asynchronously.
 var translateTimeout = 2 * time.Second
 
@@ -425,10 +437,17 @@ func (s *TranslationService) translateNotificationEventTitles(saveCtx, tctx cont
 		runTranslationBatches(tctx, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
 			s.translateNotificationTitleBatch(batchCtx, saveCtx, lang, misses[start:end])
 		})
+		var pending []event_model.Event
 		for _, m := range misses {
 			if strings.TrimSpace(m.translated) != "" {
 				resolved[m.eventID] = m.translated
+			} else if timedOut(tctx) {
+				pending = append(pending, event_model.Event{ID: m.eventID, Title: m.title})
 			}
+		}
+		// Timed out: fill the cache in the background so the next request is a hit.
+		if saveCtx.Err() == nil {
+			s.enqueueEvents(lang, pending, true)
 		}
 	}
 
@@ -576,6 +595,12 @@ func (s *TranslationService) translateNotificationTitleBatch(tctx, saveCtx conte
 			slog.Warn("could not cache the translation of the notification event title", "event", m.eventID, "lang", lang, "error", err)
 		}
 	}
+}
+
+// timedOut reports whether ctx's deadline has passed; a child timer can fire before ctx.Err() flips on the parent.
+func timedOut(ctx context.Context) bool {
+	dl, ok := ctx.Deadline()
+	return ctx.Err() != nil || (ok && !time.Now().Before(dl))
 }
 
 func needsTranslation(lang string) bool {
@@ -878,13 +903,26 @@ func (s *TranslationService) ensureWorkersLocked() {
 
 func (s *TranslationService) runBGWorker() {
 	defer s.bgWG.Done()
+	var fails int
+	backoff := bgBackoffBase
 	for {
 		batch := s.popBGBatch()
 		if len(batch) == 0 {
 			return
 		}
-		disabled := s.processBGBatch(batch)
-		s.finishBGBatch(batch, disabled)
+		err := s.processBGBatch(batch)
+		disabled := errors.Is(err, translate_client.ErrDisabled)
+		failed := err != nil && !disabled
+		if failed {
+			fails++
+		} else {
+			fails, backoff = 0, bgBackoffBase
+		}
+		s.finishBGBatch(batch, disabled, fails >= maxBGFailuresBeforeDrop)
+		if failed {
+			bgSleep(backoff)
+			backoff = min(backoff*2, bgBackoffMax)
+		}
 	}
 }
 
@@ -945,7 +983,7 @@ func (s *TranslationService) popBatchLocked(queue *[]bgJob, wantState bgState) [
 	return batch
 }
 
-func (s *TranslationService) processBGBatch(batch []bgJob) bool {
+func (s *TranslationService) processBGBatch(batch []bgJob) error {
 	bgCtx, cancel := context.WithTimeout(context.Background(), bgTranslateTimeout)
 	defer cancel()
 
@@ -956,11 +994,11 @@ func (s *TranslationService) processBGBatch(batch []bgJob) bool {
 	case bgKindQuestion:
 		return s.processBGQuestionBatch(bgCtx, lang, batch)
 	default:
-		return false
+		return nil
 	}
 }
 
-func (s *TranslationService) processBGEventBatch(bgCtx context.Context, lang string, jobs []bgJob) bool {
+func (s *TranslationService) processBGEventBatch(bgCtx context.Context, lang string, jobs []bgJob) error {
 	ids := make([]int, len(jobs))
 	for i := range jobs {
 		ids[i] = jobs[i].event.ID
@@ -977,15 +1015,14 @@ func (s *TranslationService) processBGEventBatch(bgCtx context.Context, lang str
 		batch = append(batch, &events[i])
 	}
 	if len(batch) == 0 {
-		return false
+		return nil
 	}
 
 	upgraded := make([]bool, len(batch))
-	err := s.translateBatch(bgCtx, bgCtx, lang, batch, upgraded)
-	return errors.Is(err, translate_client.ErrDisabled)
+	return s.translateBatch(bgCtx, bgCtx, lang, batch, upgraded)
 }
 
-func (s *TranslationService) processBGQuestionBatch(bgCtx context.Context, lang string, jobs []bgJob) bool {
+func (s *TranslationService) processBGQuestionBatch(bgCtx context.Context, lang string, jobs []bgJob) error {
 	ids := make([]int, len(jobs))
 	for i := range jobs {
 		ids[i] = jobs[i].question.EventID
@@ -993,7 +1030,7 @@ func (s *TranslationService) processBGQuestionBatch(bgCtx context.Context, lang 
 	cached, err := s.repository.GetTranslations(bgCtx, lang, ids)
 	if err != nil {
 		slog.Warn("could not read cached translations for background test questions", "lang", lang, "error", err)
-		return false
+		return nil
 	}
 
 	questions := make([]preference_model.TestQuestion, len(jobs))
@@ -1006,14 +1043,13 @@ func (s *TranslationService) processBGQuestionBatch(bgCtx context.Context, lang 
 		batch = append(batch, &questions[i])
 	}
 	if len(batch) == 0 {
-		return false
+		return nil
 	}
 
-	err = s.translateQuestionBatch(bgCtx, bgCtx, lang, batch)
-	return errors.Is(err, translate_client.ErrDisabled)
+	return s.translateQuestionBatch(bgCtx, bgCtx, lang, batch)
 }
 
-func (s *TranslationService) finishBGBatch(batch []bgJob, disabled bool) {
+func (s *TranslationService) finishBGBatch(batch []bgJob, disabled, dropLow bool) {
 	s.bgMu.Lock()
 	defer s.bgMu.Unlock()
 	for _, job := range batch {
@@ -1023,9 +1059,11 @@ func (s *TranslationService) finishBGBatch(batch []bgJob, disabled bool) {
 	}
 	if disabled {
 		s.bgHighQueue = nil
+	}
+	if disabled || dropLow {
 		s.bgLowQueue = nil
 		for k, entry := range s.bgInFlight {
-			if entry.state != bgStateRunning {
+			if entry.state == bgStateLow || (disabled && entry.state == bgStateHigh) {
 				delete(s.bgInFlight, k)
 			}
 		}

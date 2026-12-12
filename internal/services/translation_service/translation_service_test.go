@@ -1065,3 +1065,58 @@ func TestConcurrentQuestionDoesNotClobberFullEventTranslation(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundBackoffAndLowQueueDropOnTranslatorErrors(t *testing.T) {
+	sleeps := make(chan time.Duration, 64)
+	old := bgSleep
+	bgSleep = func(d time.Duration) { sleeps <- d }
+	defer func() { bgSleep = old }()
+
+	client := &translate_client.FakeClient{Err: errors.New("upstream down")}
+	svc := NewTranslationService(&fakeRepo{}, client)
+	in := make([]event_model.Event, 60)
+	for i := range in {
+		in[i] = event(i+1, "Títol", "Desc")
+	}
+	svc.enqueueEvents("es", in, false)
+	svc.waitBackground()
+	close(sleeps)
+
+	var got []time.Duration
+	for d := range sleeps {
+		got = append(got, d)
+	}
+	if len(got) == 0 || got[0] != bgBackoffBase {
+		t.Fatalf("expected first backoff %v, got %v", bgBackoffBase, got)
+	}
+	for _, d := range got {
+		if d < bgBackoffBase || d > bgBackoffMax {
+			t.Errorf("backoff %v out of range", d)
+		}
+	}
+	// 60 queued events = 20 batches; the drop after consecutive failures must stop the churn well before that.
+	if client.Calls() >= 20 {
+		t.Errorf("low queue was not dropped: %d translator calls", client.Calls())
+	}
+}
+
+func TestTranslateNotificationsTimeoutEnqueuesTitleFill(t *testing.T) {
+	old := translateTimeout
+	translateTimeout = 20 * time.Millisecond
+	defer func() { translateTimeout = old }()
+	repo := &fakeRepo{}
+	svc := NewTranslationService(repo, &translate_client.FakeClient{Delay: 80 * time.Millisecond})
+	in := []notification_model.Notification{{Event: pgtype.Int4{Int32: 7, Valid: true}, EventTitle: "Concert"}}
+
+	got := svc.TranslateNotifications(context.Background(), "es", in)
+	if got[0].EventTitle != "Concert" {
+		t.Fatalf("timed-out title should stay Catalan, got %q", got[0].EventTitle)
+	}
+	svc.waitBackground()
+	if repo.Saved() != 1 {
+		t.Fatalf("background fill saved = %d, want 1", repo.Saved())
+	}
+	if got := svc.TranslateNotifications(context.Background(), "es", in); got[0].EventTitle != "[es] Concert" {
+		t.Errorf("second call should hit cache, got %q", got[0].EventTitle)
+	}
+}
