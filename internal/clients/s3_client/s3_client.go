@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"runtime"
 )
 
 var generic_images = map[string]string{
@@ -114,7 +115,15 @@ func (c *S3Client) GetGenericImageURL(ctx context.Context, category string) (str
 	}
 
 	if !exists {
-		filePath := filepath.Join("internal", "clients", "s3_client", "talaia_images", generic_images[category])
+		_, currentFile, _, ok := runtime.Caller(0)
+		if !ok {
+			return "", fmt.Errorf("getting current source file path")
+		}
+		filePath := filepath.Join(
+			filepath.Dir(currentFile),
+			"talaia_images",
+			generic_images[category],
+		)
 		file, err := os.Open(filePath)
 		if err != nil {
 			return "", fmt.Errorf("opening generic image: %w", err)

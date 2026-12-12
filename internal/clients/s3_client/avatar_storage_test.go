@@ -21,9 +21,11 @@ const (
 
 // fakeStorage records the requests to the Supabase Storage API.
 type fakeStorage struct {
-	mu       sync.Mutex
-	requests []recordedRequest
-	status   int
+	mu           sync.Mutex
+	requests     []recordedRequest
+	status       int
+	objectExists bool
+	objectName   string
 	// signResponse builds the body of POST /object/sign/{bucket} from the requested paths
 	signResponse func(paths []string) any
 }
@@ -56,6 +58,18 @@ func (f *fakeStorage) serve(w http.ResponseWriter, r *http.Request) {
 	if status != http.StatusOK {
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(`{"error":"boom"}`))
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/storage/v1/object/list/") {
+		var resp []map[string]string
+
+		if f.objectExists {
+			resp = append(resp, map[string]string{
+				"name": f.objectName,
+			})
+		}
+
+		_ = json.NewEncoder(w).Encode(resp)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/storage/v1/object/sign/") {
