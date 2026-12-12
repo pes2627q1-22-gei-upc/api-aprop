@@ -77,6 +77,8 @@ type fakeEventService struct {
 	deleteCalls     int
 	uploadCalls     int
 	gotFilter       event_model.MapFilter
+	gotSearchQuery  string
+	gotSearchLang   string
 }
 
 func (f *fakeEventService) GetEvent(_ int) (event_model.Event, error) {
@@ -153,7 +155,9 @@ func (f *fakeEventService) GetCategory(_ int) (event_model.Category, error) {
 	return event_model.Category{}, f.categoryErr
 }
 
-func (f *fakeEventService) SearchEvents(_ context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (f *fakeEventService) SearchEvents(_ context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
+	f.gotSearchQuery = query
+	f.gotSearchLang = lang
 	return event_model.SearchResult{
 		Query:    query,
 		Total:    1,

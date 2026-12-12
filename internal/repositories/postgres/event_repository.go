@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/language_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
@@ -682,21 +683,29 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 	}
 }
 
-func (r *EventRepository) Search(ctx context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (r *EventRepository) Search(ctx context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	if pageSize <= 0 {
 		pageSize = 20
 	}
 	if pageNum < 0 {
 		pageNum = 0
 	}
+	if !language_model.Valid(lang) {
+		lang = language_model.Default
+	}
+	pattern := likeEscaper.Replace(query)
 
-	total, err := r.queries.CountSearchEvents(ctx, query)
+	total, err := r.queries.CountSearchEvents(ctx, sqlc.CountSearchEventsParams{
+		Lang:  lang,
+		Query: pattern,
+	})
 	if err != nil {
 		return event_model.SearchResult{}, fmt.Errorf("count search events %q: %w", query, err)
 	}
 
 	rows, err := r.queries.SearchEventsWithRelevance(ctx, sqlc.SearchEventsWithRelevanceParams{
-		Query:  query,
+		Query:  pattern,
+		Lang:   lang,
 		Limit:  int32(pageSize),
 		Offset: int32(pageNum * pageSize),
 	})
