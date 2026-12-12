@@ -32,6 +32,7 @@ type EventService struct {
 	s3Client             s3_client.EventImageUploader
 	userRepository       user_repository.Repository
 	textModerator        TextModerator
+	translationWarmer    TranslationWarmer
 }
 
 // textModerationTimeout bounds the automatic check of the text of an event, so it never delays the response much.
@@ -41,6 +42,11 @@ const textModerationTimeout = 5 * time.Second
 // alert for the moderators (US #306).
 type TextModerator interface {
 	Moderate(ctx context.Context, id int, title, description string) error
+}
+
+// TranslationWarmer enqueues ingested or edited events for asynchronous background translation.
+type TranslationWarmer interface {
+	WarmEvents(ctx context.Context, events []event_model.Event)
 }
 
 func NewEventService(eventRepository event_repository.Repository, preferenceRepository preference_repository.Repository, gencatClient gencat_client.Client, s3Client s3_client.EventImageUploader, talaiaClient talaia_client.Client) *EventService {
@@ -63,6 +69,20 @@ func (s *EventService) WithUserRepository(r user_repository.Repository) *EventSe
 func (s *EventService) WithTextModerator(m TextModerator) *EventService {
 	s.textModerator = m
 	return s
+}
+
+// WithTranslationWarmer pre-warms event translations asynchronously on ingestion and unofficial event writes.
+func (s *EventService) WithTranslationWarmer(w TranslationWarmer) *EventService {
+	s.translationWarmer = w
+	return s
+}
+
+// warmTranslations enqueues events for asynchronous background translation; it never fails the caller.
+func (s *EventService) warmTranslations(ctx context.Context, events []event_model.Event) {
+	if s.translationWarmer == nil || len(events) == 0 {
+		return
+	}
+	s.translationWarmer.WarmEvents(ctx, events)
 }
 
 // moderateText checks the text of an unofficial event that was just stored. The check only alerts the moderators: a
@@ -257,6 +277,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 		return ret, err
 	}
 	s.moderateText(ctx, ret)
+	s.warmTranslations(ctx, []event_model.Event{ret})
 	return ret, nil
 }
 
@@ -311,6 +332,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 		return event_model.Event{}, err
 	}
 	s.moderateText(ctx, updated)
+	s.warmTranslations(ctx, []event_model.Event{updated})
 	return updated, nil
 }
 
@@ -432,11 +454,16 @@ func (s *EventService) LoadOfficialEvents(ctx context.Context, pageSize int) err
 		if len(events) < pageSize {
 			end = true
 		}
+		stored := make([]event_model.Event, 0, len(events))
 		for _, e := range events {
-			if _, err := s.eventRepository.CreateOrReplace(e); err != nil {
+			saved, err := s.eventRepository.CreateOrReplace(e)
+			if err != nil {
 				log.Printf("store official event %d: %v", e.Code, err)
+				continue
 			}
+			stored = append(stored, saved)
 		}
+		s.warmTranslations(ctx, stored)
 
 		total += len(events)
 		log.Printf("events loaded: %d", total)

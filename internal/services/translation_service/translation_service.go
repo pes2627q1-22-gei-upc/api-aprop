@@ -20,12 +20,9 @@ import (
 )
 
 const (
-	// maxMisses bounds how many events are translated per request; the rest keep the original text and are cached
-	// by later requests.
-	maxMisses = 20
-
-	// maxQuestionMisses covers a full interest test (25 questions, only title and description per event).
-	maxQuestionMisses = 25
+	// maxEnqueuePerRequest bounds how many uncached events or questions a single HTTP request enqueues
+	// for background translation so one large map response cannot starve other users' requests.
+	maxEnqueuePerRequest = 50
 
 	// maxNotificationMisses bounds how many distinct notification event titles or moderation texts are translated per request.
 	maxNotificationMisses = 25
@@ -34,7 +31,7 @@ const (
 	maxTextCacheEntries = 512
 
 	// batchSize splits uncached events into small translation calls so each batch finishes quickly and caches
-	// independently even if another batch fails or times out (kept at 3 now that up to 6 fields per event are translated).
+	// independently even if another batch fails or times out (up to 6 fields per event).
 	batchSize = 3
 
 	// questionBatchSize batches uncached interest-test questions (at most 2 texts per question).
@@ -43,18 +40,77 @@ const (
 	// notificationBatchSize batches uncached notification event titles (1 text per event).
 	notificationBatchSize = 10
 
-	// maxConcurrentBatches limits how many batches run in parallel for a single request.
+	// maxConcurrentBatches limits how many batches run in parallel for a single synchronous call.
 	maxConcurrentBatches = 4
+
+	// maxBGWorkers bounds total concurrent upstream translation calls across all background warming
+	// and on-demand async cache-fill jobs.
+	maxBGWorkers = 3
+
+	// maxHighQueueSize bounds pending user-triggered async translation jobs.
+	maxHighQueueSize = 512
+
+	// maxLowQueueSize bounds pending ingestion pre-warming jobs.
+	maxLowQueueSize = 8192
+
+	// bgBackoffBase and bgBackoffMax bound the pause a worker takes after a failed (non-disabled) upstream call;
+	// it doubles on each consecutive failure and resets on success.
+	bgBackoffBase = time.Second
+	bgBackoffMax  = 30 * time.Second
+
+	// maxBGFailuresBeforeDrop drops the pending low-priority queue after this many consecutive failed batches
+	// on one worker, so a down translator does not churn through thousands of pre-warming jobs.
+	maxBGFailuresBeforeDrop = 5
 )
 
-// translateTimeout bounds the total translation round trip of a request (a variable so tests can shorten it).
-// Kept below the HTTP server WriteTimeout (15s) so responses are never aborted mid-flight.
-var translateTimeout = 12 * time.Second
+// bgSleep pauses a worker during backoff (a variable so tests can avoid wall-clock waits).
+var bgSleep = time.Sleep
+
+// translateTimeout bounds synchronous single-event and notification translation round trips (a variable so tests can shorten it).
+// TODO(DP-068): 2s sync budget for TranslateEvent/TranslateNotifications; list, map and interest-test endpoints
+// return cached translations immediately without blocking on the upstream translator and fill misses asynchronously.
+var translateTimeout = 2 * time.Second
+
+// bgTranslateTimeout bounds each asynchronous background batch translation and cache write.
+var bgTranslateTimeout = 30 * time.Second
 
 // TODO(DP-061): in-memory cache of the translated Administracio notification texts (lost on restart, emptied at 512 entries).
 type textCacheKey struct {
 	lang string
 	hash string
+}
+
+type bgJobKind uint8
+
+const (
+	bgKindEvent bgJobKind = iota + 1
+	bgKindQuestion
+)
+
+type bgKey struct {
+	lang    string
+	eventID int
+	kind    bgJobKind
+}
+
+type bgState uint8
+
+const (
+	bgStateLow bgState = iota + 1
+	bgStateHigh
+	bgStateRunning
+)
+
+type bgEntry struct {
+	state bgState
+	gen   uint64
+}
+
+type bgJob struct {
+	key      bgKey
+	gen      uint64
+	event    event_model.Event
+	question preference_model.TestQuestion
 }
 
 // TODO(DP-043): translates title, subtitle, description, schedule, tickets and url-names with no cache expiry; see the DP for the assumptions.
@@ -63,6 +119,18 @@ type TranslationService struct {
 	client      translate_client.Client
 	textCacheMu sync.RWMutex
 	textCache   map[textCacheKey]string
+
+	bgMu        sync.Mutex
+	bgHighQueue []bgJob
+	bgLowQueue  []bgJob
+	bgInFlight  map[bgKey]bgEntry
+	bgGen       uint64
+	bgWorkers   int
+	bgWG        sync.WaitGroup
+
+	// saveMu serializes cache writes so a 2-field question or title-only notification
+	// cannot replace a fuller event translation that landed in the same window.
+	saveMu sync.Mutex
 }
 
 var _ Service = (*TranslationService)(nil)
@@ -72,6 +140,7 @@ func NewTranslationService(repository translation_repository.Repository, client 
 		repository: repository,
 		client:     client,
 		textCache:  make(map[textCacheKey]string),
+		bgInFlight: make(map[bgKey]bgEntry),
 	}
 }
 
@@ -79,8 +148,43 @@ func (s *TranslationService) UserLanguage(ctx context.Context, userID string) (s
 	return s.repository.GetUserLanguage(ctx, userID)
 }
 
+// TranslateEvent translates a single event into lang: cached rows return immediately; cache misses attempt a short
+// synchronous translation (translateTimeout) and, on timeout, fall back to partial cache or Catalan while enqueueing
+// a background job to populate the cache.
 func (s *TranslationService) TranslateEvent(ctx context.Context, lang string, e event_model.Event) event_model.Event {
-	s.translate(ctx, lang, []*event_model.Event{&e})
+	if !needsTranslation(lang) || !hasTranslatableEventText(&e) {
+		return e
+	}
+
+	cached := s.loadCachedTranslations(ctx, lang, []int{e.ID}, "could not read the cached translations")
+	hash := sourceHash(&e)
+	var partial *translation_repository.Translation
+	if t, ok := cached[e.ID]; ok {
+		if t.SourceHash == hash {
+			applyFullTranslation(&e, t)
+			return e
+		}
+		if t.SourceHash == questionSourceHash(e.Title, e.Description) || t.SourceHash == titleSourceHash(e.Title) {
+			tCopy := t
+			partial = &tCopy
+		}
+	}
+
+	orig := copyTranslatableEvent(&e)
+	tctx, cancel := context.WithTimeout(ctx, translateTimeout)
+	defer cancel()
+
+	upgraded := make([]bool, 1)
+	err := s.translateBatch(tctx, ctx, lang, []*event_model.Event{&e}, upgraded)
+	if upgraded[0] {
+		return e
+	}
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		s.enqueueEvents(lang, []event_model.Event{orig}, true)
+	}
+	if partial != nil {
+		applyPartialTranslation(&e, *partial)
+	}
 	return e
 }
 
@@ -94,7 +198,7 @@ func (s *TranslationService) TranslateEvents(ctx context.Context, lang string, e
 	for i := range out {
 		ptrs[i] = &out[i]
 	}
-	s.translate(ctx, lang, ptrs)
+	s.translateCachedAndEnqueue(ctx, lang, ptrs)
 	return out
 }
 
@@ -108,12 +212,62 @@ func (s *TranslationService) TranslateMapEvents(ctx context.Context, lang string
 	for i := range out {
 		ptrs[i] = &out[i].Event
 	}
-	s.translate(ctx, lang, ptrs)
+	s.translateCachedAndEnqueue(ctx, lang, ptrs)
 	return out
 }
 
-// TranslateTestQuestions translates the title and description of interest-test questions into lang,
-// reusing cached EventTranslations rows without overwriting fuller 6-field event translations.
+// WarmEvents enqueues uncached or stale events for asynchronous background translation into all
+// non-default supported languages. It never blocks waiting for the upstream translator.
+func (s *TranslationService) WarmEvents(ctx context.Context, events []event_model.Event) {
+	if s.client == nil || len(events) == 0 {
+		return
+	}
+	translatable := make([]event_model.Event, 0, len(events))
+	for i := range events {
+		if events[i].ID <= 0 || !hasTranslatableEventText(&events[i]) {
+			continue
+		}
+		translatable = append(translatable, copyTranslatableEvent(&events[i]))
+	}
+	if len(translatable) == 0 {
+		return
+	}
+
+	langs := language_model.TargetLanguages()
+	if len(translatable) == 1 {
+		for _, lang := range langs {
+			s.enqueueEvents(lang, translatable, false)
+		}
+		return
+	}
+
+	ids := make([]int, len(translatable))
+	for i, e := range translatable {
+		ids[i] = e.ID
+	}
+	for _, lang := range langs {
+		cached := s.loadCachedTranslations(ctx, lang, ids, "could not read cached translations before warming")
+		var misses []event_model.Event
+		for i := range translatable {
+			e := &translatable[i]
+			if t, ok := cached[e.ID]; ok && t.SourceHash == sourceHash(e) {
+				continue
+			}
+			misses = append(misses, *e)
+		}
+		if len(misses) > 0 {
+			s.enqueueEvents(lang, misses, false)
+		}
+	}
+}
+
+// waitBackground blocks until all currently running background translation workers have drained and exited.
+func (s *TranslationService) waitBackground() {
+	s.bgWG.Wait()
+}
+
+// TranslateTestQuestions returns cached translations of interest-test questions immediately and enqueues
+// misses for asynchronous background translation without blocking the HTTP response.
 // TODO(DP-047): cached rows are reused whenever translated title/description are present without verifying
 // the full 6-field SourceHash (TestQuestion only carries title and description); misses cache a 2-field hash
 // that GET /events/{id} later upgrades if the event has additional fields.
@@ -130,7 +284,7 @@ func (s *TranslationService) TranslateTestQuestions(ctx context.Context, lang st
 	}
 	cached := s.loadCachedTranslations(ctx, lang, ids, "could not read the cached translations for test questions")
 
-	var misses []*preference_model.TestQuestion
+	var misses []preference_model.TestQuestion
 	for i := range out {
 		q := &out[i]
 		if strings.TrimSpace(q.Title) == "" && strings.TrimSpace(q.Description) == "" {
@@ -145,16 +299,17 @@ func (s *TranslationService) TranslateTestQuestions(ctx context.Context, lang st
 			}
 			continue
 		}
-		misses = append(misses, q)
+		if len(misses) < maxEnqueuePerRequest {
+			misses = append(misses, preference_model.TestQuestion{
+				EventID:     q.EventID,
+				Title:       q.Title,
+				Description: q.Description,
+			})
+		}
 	}
 
-	if len(misses) > maxQuestionMisses {
-		misses = misses[:maxQuestionMisses]
-	}
 	if len(misses) > 0 {
-		runTranslationBatches(ctx, len(misses), questionBatchSize, func(tctx context.Context, start, end int) {
-			s.translateQuestionBatch(tctx, ctx, lang, misses[start:end])
-		})
+		s.enqueueQuestions(lang, misses, true)
 	}
 	return out
 }
@@ -169,15 +324,15 @@ func hasQuestionTranslation(q *preference_model.TestQuestion, t translation_repo
 	return true
 }
 
-func (s *TranslationService) translateQuestionBatch(tctx, saveCtx context.Context, lang string, batch []*preference_model.TestQuestion) {
+func (s *TranslationService) translateQuestionBatch(tctx, saveCtx context.Context, lang string, batch []*preference_model.TestQuestion) error {
 	texts := newTextBatch()
 	for _, q := range batch {
 		texts.add(q.Title)
 		texts.add(q.Description)
 	}
-	lookup := s.translateTexts(tctx, lang, texts, "test questions", "questions", len(batch))
+	lookup, err := s.translateTexts(tctx, lang, texts, "test questions", "questions", len(batch))
 	if lookup == nil {
-		return
+		return err
 	}
 
 	for _, q := range batch {
@@ -190,14 +345,15 @@ func (s *TranslationService) translateQuestionBatch(tctx, saveCtx context.Contex
 			slog.Warn("upstream translator returned blank text for test question; skipping cache", "event", q.EventID, "lang", lang)
 			continue
 		}
-		if err := s.repository.SaveTranslation(saveCtx, lang, q.EventID, translation_repository.Translation{
+		if err := s.saveTranslation(saveCtx, lang, q.EventID, translation_repository.Translation{
 			Title:       q.Title,
 			Description: q.Description,
 			SourceHash:  hash,
-		}); err != nil {
+		}, true); err != nil {
 			slog.Warn("could not cache the translation of the test question", "event", q.EventID, "lang", lang, "error", err)
 		}
 	}
+	return nil
 }
 
 type notificationTitleMiss struct {
@@ -281,10 +437,17 @@ func (s *TranslationService) translateNotificationEventTitles(saveCtx, tctx cont
 		runTranslationBatches(tctx, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
 			s.translateNotificationTitleBatch(batchCtx, saveCtx, lang, misses[start:end])
 		})
+		var pending []event_model.Event
 		for _, m := range misses {
 			if strings.TrimSpace(m.translated) != "" {
 				resolved[m.eventID] = m.translated
+			} else if timedOut(tctx) {
+				pending = append(pending, event_model.Event{ID: m.eventID, Title: m.title})
 			}
+		}
+		// Timed out: fill the cache in the background so the next request is a hit.
+		if saveCtx.Err() == nil {
+			s.enqueueEvents(lang, pending, true)
 		}
 	}
 
@@ -358,7 +521,7 @@ func (s *TranslationService) translateNotificationTextBatch(tctx context.Context
 	for _, m := range batch {
 		texts.add(m.text)
 	}
-	lookup := s.translateTexts(tctx, lang, texts, "moderation notification texts", "notifications", len(batch))
+	lookup, _ := s.translateTexts(tctx, lang, texts, "moderation notification texts", "notifications", len(batch))
 	if lookup == nil {
 		return
 	}
@@ -408,7 +571,7 @@ func (s *TranslationService) translateNotificationTitleBatch(tctx, saveCtx conte
 	for _, m := range batch {
 		texts.add(m.title)
 	}
-	lookup := s.translateTexts(tctx, lang, texts, "notification event titles", "events", len(batch))
+	lookup, _ := s.translateTexts(tctx, lang, texts, "notification event titles", "events", len(batch))
 	if lookup == nil {
 		return
 	}
@@ -425,13 +588,19 @@ func (s *TranslationService) translateNotificationTitleBatch(tctx, saveCtx conte
 		if m.hasRow {
 			continue
 		}
-		if err := s.repository.SaveTranslation(saveCtx, lang, m.eventID, translation_repository.Translation{
+		if err := s.saveTranslation(saveCtx, lang, m.eventID, translation_repository.Translation{
 			Title:      translated,
 			SourceHash: titleSourceHash(m.title),
-		}); err != nil {
+		}, true); err != nil {
 			slog.Warn("could not cache the translation of the notification event title", "event", m.eventID, "lang", lang, "error", err)
 		}
 	}
+}
+
+// timedOut reports whether ctx's deadline has passed; a child timer can fire before ctx.Err() flips on the parent.
+func timedOut(ctx context.Context) bool {
+	dl, ok := ctx.Deadline()
+	return ctx.Err() != nil || (ok && !time.Now().Before(dl))
 }
 
 func needsTranslation(lang string) bool {
@@ -508,9 +677,12 @@ func (s *TranslationService) translateTexts(
 	label string,
 	countKey string,
 	count int,
-) func(string) (string, bool) {
+) (func(string) (string, bool), error) {
 	if len(b.texts) == 0 {
-		return nil
+		return nil, nil
+	}
+	if s.client == nil {
+		return nil, translate_client.ErrDisabled
 	}
 	out, err := s.client.Translate(tctx, b.texts, language_model.Default, lang)
 	if err == nil && len(out) != len(b.texts) {
@@ -520,7 +692,7 @@ func (s *TranslationService) translateTexts(
 		if !errors.Is(err, translate_client.ErrDisabled) {
 			slog.Warn("could not translate "+label+"; using the original text", countKey, count, "lang", lang, "error", err)
 		}
-		return nil
+		return nil, err
 	}
 	return func(raw string) (string, bool) {
 		trimmed := strings.TrimSpace(raw)
@@ -532,15 +704,16 @@ func (s *TranslationService) translateTexts(
 			return raw, false
 		}
 		return translated, true
-	}
+	}, nil
 }
 
-// translate replaces the free-text fields of the events with their translation into lang: from the cache when
-// the Catalan texts have not changed, otherwise asking the translation server and caching the result.
-// TODO(DP-049): preserves valid 2-field cached translations (from TranslateTestQuestions) as fallback if the
-// 6-field upgrade is capped by maxMisses or fails/times out, and rejects blank upstream translations so cache
-// rows are never poisoned; per-request caps, timeouts and upstream NMT differences remain design limitations.
-func (s *TranslationService) translate(ctx context.Context, lang string, events []*event_model.Event) {
+// translateCachedAndEnqueue applies all full and partial cached translations immediately and enqueues
+// misses for asynchronous background translation so list, search and map endpoints never block on the
+// upstream translator.
+// TODO(DP-049): preserves valid 2-field/title-only cached translations as fallback while the full
+// 6-field translation is queued in the background, and rejects blank upstream translations so cache
+// rows are never poisoned.
+func (s *TranslationService) translateCachedAndEnqueue(ctx context.Context, lang string, events []*event_model.Event) {
 	if !needsTranslation(lang) || len(events) == 0 {
 		return
 	}
@@ -551,58 +724,356 @@ func (s *TranslationService) translate(ctx context.Context, lang string, events 
 	}
 	cached := s.loadCachedTranslations(ctx, lang, ids, "could not read the cached translations")
 
-	var misses []*event_model.Event
-	partialCached := make(map[int]translation_repository.Translation)
+	var misses []event_model.Event
 	for _, e := range events {
 		hash := sourceHash(e)
 		if t, ok := cached[e.ID]; ok {
 			if t.SourceHash == hash {
-				e.Title = t.Title
-				e.Subtitle = t.Subtitle
-				e.Description = t.Description
-				e.Schedule = t.Schedule
-				e.Tickets = t.Tickets
-				e.URLnames = t.URLNames
+				applyFullTranslation(e, t)
 				continue
+			}
+			// Snapshot original Catalan fields before applying partial fallback so background upgrade hashes/translates Catalan texts.
+			if len(misses) < maxEnqueuePerRequest && hasTranslatableEventText(e) {
+				misses = append(misses, copyTranslatableEvent(e))
 			}
 			if t.SourceHash == questionSourceHash(e.Title, e.Description) || t.SourceHash == titleSourceHash(e.Title) {
-				partialCached[e.ID] = t
+				applyPartialTranslation(e, t)
 			}
+			continue
 		}
-		misses = append(misses, e)
+		if len(misses) < maxEnqueuePerRequest && hasTranslatableEventText(e) {
+			misses = append(misses, copyTranslatableEvent(e))
+		}
 	}
 
-	toTranslate := misses
-	if len(toTranslate) > maxMisses {
-		toTranslate = toTranslate[:maxMisses]
+	if len(misses) > 0 {
+		s.enqueueEvents(lang, misses, true)
 	}
-	upgraded := make([]bool, len(toTranslate))
-	if len(toTranslate) > 0 {
-		runTranslationBatches(ctx, len(toTranslate), batchSize, func(tctx context.Context, start, end int) {
-			s.translateBatch(tctx, ctx, lang, toTranslate[start:end], upgraded[start:end])
-		})
+}
+
+func applyFullTranslation(e *event_model.Event, t translation_repository.Translation) {
+	e.Title = t.Title
+	e.Subtitle = t.Subtitle
+	e.Description = t.Description
+	e.Schedule = t.Schedule
+	e.Tickets = t.Tickets
+	e.URLnames = t.URLNames
+}
+
+func applyPartialTranslation(e *event_model.Event, t translation_repository.Translation) {
+	if strings.TrimSpace(e.Title) != "" && strings.TrimSpace(t.Title) != "" {
+		e.Title = t.Title
 	}
-	if len(partialCached) > 0 {
-		for i, e := range misses {
-			if i < len(upgraded) && upgraded[i] {
-				continue
+	if strings.TrimSpace(e.Description) != "" && strings.TrimSpace(t.Description) != "" {
+		e.Description = t.Description
+	}
+}
+
+func copyTranslatableEvent(e *event_model.Event) event_model.Event {
+	return event_model.Event{
+		ID:          e.ID,
+		Title:       e.Title,
+		Subtitle:    e.Subtitle,
+		Description: e.Description,
+		Schedule:    e.Schedule,
+		Tickets:     e.Tickets,
+		URLnames:    e.URLnames,
+	}
+}
+
+func hasTranslatableEventText(e *event_model.Event) bool {
+	return strings.TrimSpace(e.Title) != "" ||
+		strings.TrimSpace(e.Subtitle) != "" ||
+		strings.TrimSpace(e.Description) != "" ||
+		strings.TrimSpace(e.Schedule) != "" ||
+		strings.TrimSpace(e.Tickets) != "" ||
+		strings.TrimSpace(e.URLnames) != ""
+}
+
+func (s *TranslationService) enqueueEvents(lang string, events []event_model.Event, high bool) {
+	if s.client == nil || !needsTranslation(lang) || len(events) == 0 {
+		return
+	}
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	if s.bgInFlight == nil {
+		s.bgInFlight = make(map[bgKey]bgEntry)
+	}
+	added := false
+	for _, e := range events {
+		if e.ID <= 0 || !hasTranslatableEventText(&e) {
+			continue
+		}
+		if s.enqueueJobLocked(bgJob{
+			key:   bgKey{lang: lang, eventID: e.ID, kind: bgKindEvent},
+			event: copyTranslatableEvent(&e),
+		}, high) {
+			added = true
+		}
+	}
+	if added {
+		s.ensureWorkersLocked()
+	}
+}
+
+func (s *TranslationService) enqueueQuestions(lang string, questions []preference_model.TestQuestion, high bool) {
+	if s.client == nil || !needsTranslation(lang) || len(questions) == 0 {
+		return
+	}
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	if s.bgInFlight == nil {
+		s.bgInFlight = make(map[bgKey]bgEntry)
+	}
+	added := false
+	for _, q := range questions {
+		if q.EventID <= 0 || (strings.TrimSpace(q.Title) == "" && strings.TrimSpace(q.Description) == "") {
+			continue
+		}
+		if s.enqueueJobLocked(bgJob{
+			key:      bgKey{lang: lang, eventID: q.EventID, kind: bgKindQuestion},
+			question: q,
+		}, high) {
+			added = true
+		}
+	}
+	if added {
+		s.ensureWorkersLocked()
+	}
+}
+
+func (s *TranslationService) enqueueJobLocked(job bgJob, high bool) bool {
+	if high {
+		if entry, exists := s.bgInFlight[job.key]; exists {
+			if entry.state == bgStateHigh || entry.state == bgStateRunning {
+				return false
 			}
-			if t, ok := partialCached[e.ID]; ok {
-				if strings.TrimSpace(e.Title) != "" && strings.TrimSpace(t.Title) != "" {
-					e.Title = t.Title
-				}
-				if strings.TrimSpace(e.Description) != "" && strings.TrimSpace(t.Description) != "" {
-					e.Description = t.Description
-				}
+			// Promote a pending low-priority warming job to high priority when space allows.
+		}
+		if job.key.kind == bgKindQuestion {
+			fullKey := bgKey{lang: job.key.lang, eventID: job.key.eventID, kind: bgKindEvent}
+			if entry, exists := s.bgInFlight[fullKey]; exists && (entry.state == bgStateHigh || entry.state == bgStateRunning) {
+				return false
+			}
+		}
+		if len(s.bgHighQueue) >= maxHighQueueSize {
+			return false
+		}
+		s.bgGen++
+		job.gen = s.bgGen
+		s.bgInFlight[job.key] = bgEntry{state: bgStateHigh, gen: job.gen}
+		s.bgHighQueue = append(s.bgHighQueue, job)
+		return true
+	}
+
+	if _, exists := s.bgInFlight[job.key]; exists {
+		return false
+	}
+	if job.key.kind == bgKindQuestion {
+		fullKey := bgKey{lang: job.key.lang, eventID: job.key.eventID, kind: bgKindEvent}
+		if _, exists := s.bgInFlight[fullKey]; exists {
+			return false
+		}
+	}
+	if len(s.bgLowQueue) >= maxLowQueueSize {
+		return false
+	}
+	s.bgGen++
+	job.gen = s.bgGen
+	s.bgInFlight[job.key] = bgEntry{state: bgStateLow, gen: job.gen}
+	s.bgLowQueue = append(s.bgLowQueue, job)
+	return true
+}
+
+func (s *TranslationService) ensureWorkersLocked() {
+	pending := len(s.bgHighQueue) + len(s.bgLowQueue)
+	if pending == 0 {
+		return
+	}
+	wantWorkers := min(maxBGWorkers, (pending+batchSize-1)/batchSize)
+	if wantWorkers < 1 {
+		wantWorkers = 1
+	}
+	for s.bgWorkers < wantWorkers {
+		s.bgWorkers++
+		s.bgWG.Add(1)
+		go s.runBGWorker()
+	}
+}
+
+func (s *TranslationService) runBGWorker() {
+	defer s.bgWG.Done()
+	var fails int
+	backoff := bgBackoffBase
+	for {
+		batch := s.popBGBatch()
+		if len(batch) == 0 {
+			return
+		}
+		err := s.processBGBatch(batch)
+		disabled := errors.Is(err, translate_client.ErrDisabled)
+		failed := err != nil && !disabled
+		if failed {
+			fails++
+		} else {
+			fails, backoff = 0, bgBackoffBase
+		}
+		s.finishBGBatch(batch, disabled, fails >= maxBGFailuresBeforeDrop)
+		if failed {
+			bgSleep(backoff)
+			backoff = min(backoff*2, bgBackoffMax)
+		}
+	}
+}
+
+func (s *TranslationService) popBGBatch() []bgJob {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+
+	if batch := s.popBatchLocked(&s.bgHighQueue, bgStateHigh); len(batch) > 0 {
+		return batch
+	}
+	if batch := s.popBatchLocked(&s.bgLowQueue, bgStateLow); len(batch) > 0 {
+		return batch
+	}
+	s.bgWorkers--
+	return nil
+}
+
+func (s *TranslationService) popBatchLocked(queue *[]bgJob, wantState bgState) []bgJob {
+	q := *queue
+	if len(q) == 0 {
+		return nil
+	}
+
+	var (
+		batch      []bgJob
+		targetKind bgJobKind
+		targetLang string
+		limit      int
+	)
+
+	kept := q[:0]
+	for _, job := range q {
+		entry, ok := s.bgInFlight[job.key]
+		if !ok || entry.gen != job.gen || entry.state != wantState {
+			continue
+		}
+		if len(batch) == 0 {
+			targetKind = job.key.kind
+			targetLang = job.key.lang
+			limit = batchSize
+			if targetKind == bgKindQuestion {
+				limit = questionBatchSize
+			}
+		}
+		if len(batch) < limit && job.key.kind == targetKind && job.key.lang == targetLang {
+			s.bgInFlight[job.key] = bgEntry{state: bgStateRunning, gen: job.gen}
+			batch = append(batch, job)
+			continue
+		}
+		kept = append(kept, job)
+	}
+	if len(kept) == 0 {
+		*queue = nil
+	} else {
+		clear(kept[len(kept):len(q)])
+		*queue = kept
+	}
+	return batch
+}
+
+func (s *TranslationService) processBGBatch(batch []bgJob) error {
+	bgCtx, cancel := context.WithTimeout(context.Background(), bgTranslateTimeout)
+	defer cancel()
+
+	lang := batch[0].key.lang
+	switch batch[0].key.kind {
+	case bgKindEvent:
+		return s.processBGEventBatch(bgCtx, lang, batch)
+	case bgKindQuestion:
+		return s.processBGQuestionBatch(bgCtx, lang, batch)
+	default:
+		return nil
+	}
+}
+
+func (s *TranslationService) processBGEventBatch(bgCtx context.Context, lang string, jobs []bgJob) error {
+	ids := make([]int, len(jobs))
+	for i := range jobs {
+		ids[i] = jobs[i].event.ID
+	}
+	cached := s.loadCachedTranslations(bgCtx, lang, ids, "could not read cached translations in background worker")
+
+	events := make([]event_model.Event, len(jobs))
+	batch := make([]*event_model.Event, 0, len(jobs))
+	for i := range jobs {
+		events[i] = jobs[i].event
+		if t, ok := cached[events[i].ID]; ok && t.SourceHash == sourceHash(&events[i]) {
+			continue
+		}
+		batch = append(batch, &events[i])
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+
+	upgraded := make([]bool, len(batch))
+	return s.translateBatch(bgCtx, bgCtx, lang, batch, upgraded)
+}
+
+func (s *TranslationService) processBGQuestionBatch(bgCtx context.Context, lang string, jobs []bgJob) error {
+	ids := make([]int, len(jobs))
+	for i := range jobs {
+		ids[i] = jobs[i].question.EventID
+	}
+	cached, err := s.repository.GetTranslations(bgCtx, lang, ids)
+	if err != nil {
+		slog.Warn("could not read cached translations for background test questions", "lang", lang, "error", err)
+		return nil
+	}
+
+	questions := make([]preference_model.TestQuestion, len(jobs))
+	batch := make([]*preference_model.TestQuestion, 0, len(jobs))
+	for i := range jobs {
+		questions[i] = jobs[i].question
+		if t, ok := cached[questions[i].EventID]; ok && hasQuestionTranslation(&questions[i], t) {
+			continue
+		}
+		batch = append(batch, &questions[i])
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+
+	return s.translateQuestionBatch(bgCtx, bgCtx, lang, batch)
+}
+
+func (s *TranslationService) finishBGBatch(batch []bgJob, disabled, dropLow bool) {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	for _, job := range batch {
+		if entry, ok := s.bgInFlight[job.key]; ok && entry.gen == job.gen {
+			delete(s.bgInFlight, job.key)
+		}
+	}
+	if disabled {
+		s.bgHighQueue = nil
+	}
+	if disabled || dropLow {
+		s.bgLowQueue = nil
+		for k, entry := range s.bgInFlight {
+			if entry.state == bgStateLow || (disabled && entry.state == bgStateHigh) {
+				delete(s.bgInFlight, k)
 			}
 		}
 	}
 }
 
-func (s *TranslationService) translateBatch(tctx, saveCtx context.Context, lang string, batch []*event_model.Event, upgraded []bool) {
-	lookup := s.translateTexts(tctx, lang, collectTexts(batch), "the events", "events", len(batch))
+func (s *TranslationService) translateBatch(tctx, saveCtx context.Context, lang string, batch []*event_model.Event, upgraded []bool) error {
+	lookup, err := s.translateTexts(tctx, lang, collectTexts(batch), "the events", "events", len(batch))
 	if lookup == nil {
-		return
+		return err
 	}
 	for i, e := range batch {
 		hash := sourceHash(e)
@@ -627,7 +1098,7 @@ func (s *TranslationService) translateBatch(tctx, saveCtx context.Context, lang 
 			continue
 		}
 		upgraded[i] = true
-		if err := s.repository.SaveTranslation(saveCtx, lang, e.ID, translation_repository.Translation{
+		if err := s.saveTranslation(saveCtx, lang, e.ID, translation_repository.Translation{
 			Title:       e.Title,
 			Subtitle:    e.Subtitle,
 			Description: e.Description,
@@ -635,10 +1106,47 @@ func (s *TranslationService) translateBatch(tctx, saveCtx context.Context, lang 
 			Tickets:     e.Tickets,
 			URLNames:    e.URLnames,
 			SourceHash:  hash,
-		}); err != nil {
+		}, false); err != nil {
 			slog.Warn("could not cache the translation of the event", "event", e.ID, "lang", lang, "error", err)
 		}
 	}
+	return nil
+}
+
+// saveTranslation upserts a cached translation. When preserveFuller is set, a partial writer
+// (interest-test question or notification title) leaves an existing row untouched if that row
+// already has text in a field this write would blank out.
+func (s *TranslationService) saveTranslation(ctx context.Context, lang string, eventID int, t translation_repository.Translation, preserveFuller bool) error {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	if preserveFuller {
+		fresh, err := s.repository.GetTranslations(ctx, lang, []int{eventID})
+		if err != nil {
+			return err
+		}
+		if existing, ok := fresh[eventID]; ok && rowIsFuller(existing, t) {
+			return nil
+		}
+	}
+	return s.repository.SaveTranslation(ctx, lang, eventID, t)
+}
+
+// rowIsFuller reports whether existing contains text in a field that incoming would store blank.
+func rowIsFuller(existing, incoming translation_repository.Translation) bool {
+	pairs := [][2]string{
+		{incoming.Title, existing.Title},
+		{incoming.Subtitle, existing.Subtitle},
+		{incoming.Description, existing.Description},
+		{incoming.Schedule, existing.Schedule},
+		{incoming.Tickets, existing.Tickets},
+		{incoming.URLNames, existing.URLNames},
+	}
+	for _, pair := range pairs {
+		if strings.TrimSpace(pair[0]) == "" && strings.TrimSpace(pair[1]) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // collectTexts gathers the unique non-empty trimmed texts to translate in a batch.
