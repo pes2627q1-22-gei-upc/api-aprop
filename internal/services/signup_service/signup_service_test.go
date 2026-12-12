@@ -107,7 +107,9 @@ func (f *fakeEventRepository) ListMapEvents(ctx context.Context, filter event_mo
 func (f *fakeEventRepository) GetReceivedRatings(id int) ([]event_model.ReceivedRating, error) {
 	return []event_model.ReceivedRating{}, nil
 }
-func (r *fakeEventRepository) CreateAstronomical(id string, e event_model.Event) error { return nil }
+func (r *fakeEventRepository) CreateAstronomical(string, event_model.Event) (int, error) {
+	return 0, nil
+}
 
 type fakeNotificationRepository struct {
 	created_on_signup   int

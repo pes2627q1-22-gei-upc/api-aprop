@@ -384,6 +384,9 @@ func (m *mockS3Client) UploadAvatar(_ context.Context, userID, filename, content
 	}
 	return userID + "/avatar-1.png", nil
 }
+func (m *mockS3Client) GetGenericImageURL(_ context.Context, category string) (string, error) {
+	return "", nil
+}
 
 func (m *mockS3Client) UploadEventImage(_ context.Context, _ int, _, _ string, _ io.Reader) (string, error) {
 	return "", nil

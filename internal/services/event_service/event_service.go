@@ -456,14 +456,14 @@ func (s *EventService) LoadAstronomicalEvents(ctx context.Context) error {
 		if err != nil {
 			log.Printf("store official event %s: %v", id, err)
 		}
-		if eventid>0 && len(event.Categories) == 2{
+		if eventid > 0 && len(event.Categories) == 2 {
 			img, err := s.s3Client.GetGenericImageURL(ctx, event.Categories[1])
-			if err != nil{
-				log.Printf("get talaia image for event %s: %v", eventid, err)
+			if err != nil {
+				log.Printf("get talaia image for event %d: %v", eventid, err)
 			} else {
 				err := s.eventRepository.UpdateImage(ctx, eventid, img)
-				if err!=nil{
-					log.Printf("store talaia image for event %s: %v", eventid, err)
+				if err != nil {
+					log.Printf("store talaia image for event %d: %v", eventid, err)
 				}
 			}
 		}
