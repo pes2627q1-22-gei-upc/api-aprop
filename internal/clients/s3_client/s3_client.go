@@ -8,7 +8,23 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"os"
+    "path/filepath"
+	"bytes"
+	"encoding/json"
+	"path"
 )
+
+var generic_images = map[string]string{
+	"talaia:categories/pluja_estels": "pluja_estels.jpg",
+	"talaia:categories/fase_llunar": "fase_llunar.jpg",
+	"talaia:categories/eclipsi_solar": "eclipsi_sol.jpg",
+	"talaia:categories/eclipsi_llunar": "eclipsi_lluna.jpg",
+	"talaia:categories/conjuncio": "conjunció2.jpg",
+	"talaia:categories/superlluna": "superlluna.jpg",
+}
+
+const s3_generic_image_prefix = "talaia-images/"
 
 // S3Config configures the Supabase Storage buckets. Without SupabaseURL or SecretKey nothing can be uploaded:
 // avatar and event image uploads fail with ErrStorageNotConfigured.
@@ -87,4 +103,87 @@ func imageExtension(contentType string) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+func (c *S3Client) GetGenericImageURL(ctx context.Context, category string) (string, error) {
+    key := fmt.Sprintf("%s%s", s3_generic_image_prefix, generic_images[category])
+
+    exists, err := c.ObjectExists(ctx, c.config.EventImageBucket, key)
+    if err != nil {
+        return "", err
+    }
+
+    if !exists {
+		filePath := filepath.Join("internal", "clients", "s3_client", "talaia_images", generic_images[category])
+		file, err := os.Open(filePath)
+        if err != nil {
+            return "", fmt.Errorf("opening generic image: %w", err)
+        }
+        defer file.Close()
+        err = c.uploadObject(ctx, c.config.EventImageBucket, key, "image/jpeg", file)
+		if err!=nil{
+			return "", fmt.Errorf("uploading generic image: %w", err)
+		}
+    }
+
+    return c.publicURL(c.config.EventImageBucket, key), nil
+}
+
+func (c *S3Client) ObjectExists(
+    ctx context.Context,
+    bucket string,
+    key string,
+) (bool, error) {
+    prefix := path.Dir(key)
+    filename := path.Base(key)
+
+    body, err := json.Marshal(map[string]interface{}{
+        "prefix": prefix + "/",
+        "limit":  100,
+    })
+    if err != nil {
+        return false, err
+    }
+
+    req, err := c.storageRequest(
+        ctx,
+        http.MethodPost,
+        "/object/list/"+bucket,
+        bytes.NewReader(body),
+    )
+    if err != nil {
+        return false, err
+    }
+
+    req.Header.Set("Content-Type", "application/json")
+
+    resp, err := c.httpClient.Do(req)
+    if err != nil {
+        return false, err
+    }
+    defer resp.Body.Close()
+
+    if resp.StatusCode != http.StatusOK {
+        return false, fmt.Errorf(
+            "list objects: status %d: %s",
+            resp.StatusCode,
+            readSnippet(resp.Body),
+        )
+    }
+
+    var objects []struct {
+        Name string `json:"name"`
+    }
+
+    if err := json.NewDecoder(resp.Body).Decode(&objects); err != nil {
+        return false, err
+    }
+
+    for _, object := range objects {
+        if object.Name == filename {
+            return true, nil
+        }
+    }
+
+    return false, nil
 }

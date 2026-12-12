@@ -267,12 +267,12 @@ func (r *EventRepository) CreateOrReplace(e event_model.Event) (event_model.Even
 	return r.Update(int(id), e, true)
 }
 
-func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) error {
+func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) (int, error) {
 	ctx := context.Background()
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() {
 		_ = tx.Rollback(ctx)
@@ -292,18 +292,18 @@ func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) err
 		Longitude:      toPGXFloat(e.Longitude),
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	eventid, _ := eid.(int32)
 
 	if eventid != 0 {
 		err = setCategories(ctx, qtx, int(eventid), e.Categories, true, true)
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
 
-	return tx.Commit(ctx)
+	return int(eventid), tx.Commit(ctx)
 }
 
 // Delete removes the event together with its sign-ups, ratings, messages, notifications, categories,

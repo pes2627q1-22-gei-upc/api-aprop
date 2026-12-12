@@ -17,6 +17,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 
 WORKDIR /app
 COPY --from=build /out/api /app/api
+COPY --from=build /src/internal/clients/s3_client/talaia_images ./internal/clients/s3_client/talaia_images
 
 EXPOSE 8080
 
