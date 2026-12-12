@@ -514,7 +514,7 @@ func (h *EventHandler) SearchEvents(w http.ResponseWriter, r *http.Request) {
 		pageSize = 20
 	}
 
-	result, err := h.eventService.SearchEvents(r.Context(), q, pageNum, pageSize)
+	result, err := h.eventService.SearchEvents(r.Context(), q, lang, pageNum, pageSize)
 	if err != nil {
 		writeServiceError(w, err)
 		return

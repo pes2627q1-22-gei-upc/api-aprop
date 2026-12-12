@@ -92,7 +92,7 @@ func (f *fakeEventRepository) ListRecommended(ctx context.Context, userID pgtype
 func (f *fakeEventRepository) GetPopular(pageSize int, pageNum int) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
 }
-func (f *fakeEventRepository) Search(ctx context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (f *fakeEventRepository) Search(ctx context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	return event_model.SearchResult{}, nil
 }
 func (f *fakeEventRepository) GetCategories() ([]event_model.Category, error) {

@@ -17,6 +17,7 @@ import (
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/clients/talaia_client"
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/language_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
@@ -161,21 +162,6 @@ func (s *EventService) GetRecommendedEvents(ctx context.Context, userid string, 
 }
 
 func (s *EventService) ListEvents(params map[string]any) ([]event_model.Event, error) {
-	if q, ok := params["search"].(string); ok && strings.TrimSpace(q) != "" {
-		pageNum := 0
-		if pn, ok := params["pageNum"].(int); ok {
-			pageNum = pn
-		}
-		pageSize := 20
-		if ps, ok := params["pageSize"].(int); ok && ps > 0 {
-			pageSize = ps
-		}
-		res, err := s.eventRepository.Search(context.Background(), strings.TrimSpace(q), pageNum, pageSize)
-		if err != nil {
-			return nil, err
-		}
-		return res.Events, nil
-	}
 	events, err := s.eventRepository.List(params)
 	if errors.Is(err, event_repository.ErrInvalidFilter) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidFilter, err)
@@ -183,7 +169,7 @@ func (s *EventService) ListEvents(params map[string]any) ([]event_model.Event, e
 	return events, err
 }
 
-func (s *EventService) SearchEvents(ctx context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (s *EventService) SearchEvents(ctx context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
 		return event_model.SearchResult{
@@ -194,7 +180,10 @@ func (s *EventService) SearchEvents(ctx context.Context, query string, pageNum, 
 			Events:   []event_model.Event{},
 		}, nil
 	}
-	return s.eventRepository.Search(ctx, trimmed, pageNum, pageSize)
+	if !language_model.Valid(lang) {
+		lang = language_model.Default
+	}
+	return s.eventRepository.Search(ctx, trimmed, lang, pageNum, pageSize)
 }
 
 func (s *EventService) ListMapEvents(ctx context.Context, filter event_model.MapFilter) ([]event_model.MapEvent, error) {

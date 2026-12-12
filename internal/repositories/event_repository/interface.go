@@ -21,7 +21,7 @@ type Repository interface {
 	List(params map[string]any) ([]event_model.Event, error)
 	ListRecommended(ctx context.Context, userID pgtype.UUID, pageSize, pageOffset int) ([]event_model.Event, error)
 	GetPopular(pageSize int, pageNum int) ([]event_model.Event, error)
-	Search(ctx context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error)
+	Search(ctx context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error)
 	GetCategories() ([]event_model.Category, error)
 	GetCategory(id int) (event_model.Category, error)
 	ListMapEvents(ctx context.Context, filter event_model.MapFilter) ([]event_model.MapEvent, error)

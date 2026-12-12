@@ -15,18 +15,26 @@ const countSearchEvents = `-- name: CountSearchEvents :one
 SELECT COUNT(*)::bigint
 FROM events e
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN eventtranslations et ON et.event = e.id AND $1::text <> 'ca' AND et.lang = $1::text
 WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
 AND (e.enddate IS NULL OR e.enddate > now())
 AND (
-    e.title ILIKE '%' || $1::text || '%'
-    OR e.place ILIKE '%' || $1::text || '%'
-    OR e.municipality ILIKE '%' || $1::text || '%'
-    OR e.description ILIKE '%' || $1::text || '%'
+    unaccent(e.title) ILIKE '%' || unaccent($2::text) || '%' ESCAPE '\'
+    OR unaccent(et.title) ILIKE '%' || unaccent($2::text) || '%' ESCAPE '\'
+    OR unaccent(e.place) ILIKE '%' || unaccent($2::text) || '%' ESCAPE '\'
+    OR unaccent(e.municipality) ILIKE '%' || unaccent($2::text) || '%' ESCAPE '\'
+    OR unaccent(e.description) ILIKE '%' || unaccent($2::text) || '%' ESCAPE '\'
+    OR unaccent(et.description) ILIKE '%' || unaccent($2::text) || '%' ESCAPE '\'
 )
 `
 
-func (q *Queries) CountSearchEvents(ctx context.Context, query string) (int64, error) {
-	row := q.db.QueryRow(ctx, countSearchEvents, query)
+type CountSearchEventsParams struct {
+	Lang  string
+	Query string
+}
+
+func (q *Queries) CountSearchEvents(ctx context.Context, arg CountSearchEventsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSearchEvents, arg.Lang, arg.Query)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -38,33 +46,36 @@ SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule,
     e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
     e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
     e.region, e.address, e.rating, oe.code, ue.creator, ue.state, ue.datecreated,
-    (
-        CASE WHEN e.title ILIKE '%' || $3::text || '%' THEN 10 ELSE 0 END +
-        CASE WHEN e.place ILIKE '%' || $3::text || '%' THEN 6 ELSE 0 END +
-        CASE WHEN e.municipality ILIKE '%' || $3::text || '%' THEN 5 ELSE 0 END +
-        CASE WHEN e.description ILIKE '%' || $3::text || '%' THEN 2 ELSE 0 END
-    )::integer AS relevance
+    scored.relevance
     FROM events e
     LEFT JOIN officialevents oe ON e.id = oe.id
     LEFT JOIN unofficialevents ue ON e.id = ue.id
+    LEFT JOIN eventtranslations et ON et.event = e.id AND $3::text <> 'ca' AND et.lang = $3::text
+    JOIN LATERAL (
+        SELECT (
+            CASE WHEN unaccent(e.title) ILIKE '%' || unaccent($4::text) || '%' ESCAPE '\'
+                   OR unaccent(et.title) ILIKE '%' || unaccent($4::text) || '%' ESCAPE '\' THEN 10 ELSE 0 END +
+            CASE WHEN unaccent(e.place) ILIKE '%' || unaccent($4::text) || '%' ESCAPE '\' THEN 6 ELSE 0 END +
+            CASE WHEN unaccent(e.municipality) ILIKE '%' || unaccent($4::text) || '%' ESCAPE '\' THEN 5 ELSE 0 END +
+            CASE WHEN unaccent(e.description) ILIKE '%' || unaccent($4::text) || '%' ESCAPE '\'
+                   OR unaccent(et.description) ILIKE '%' || unaccent($4::text) || '%' ESCAPE '\' THEN 2 ELSE 0 END
+        )::integer AS relevance
+    ) scored ON true
     WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
     AND (e.enddate IS NULL OR e.enddate > now())
-    AND (
-        e.title ILIKE '%' || $3::text || '%'
-        OR e.place ILIKE '%' || $3::text || '%'
-        OR e.municipality ILIKE '%' || $3::text || '%'
-        OR e.description ILIKE '%' || $3::text || '%'
-    )
-    ORDER BY relevance DESC, e.startdate ASC NULLS LAST, e.id ASC
+    AND scored.relevance > 0
+    ORDER BY scored.relevance DESC, e.startdate ASC NULLS LAST, e.id ASC
     LIMIT $1 OFFSET $2
 ) evlst
 LEFT JOIN eventcategories ec ON evlst.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
+ORDER BY evlst.relevance DESC, evlst.startdate ASC NULLS LAST, evlst.id ASC
 `
 
 type SearchEventsWithRelevanceParams struct {
 	Limit  int32
 	Offset int32
+	Lang   string
 	Query  string
 }
 
@@ -105,8 +116,15 @@ type SearchEventsWithRelevanceRow struct {
 	Category     pgtype.Text
 }
 
+// TODO(DP-066): es/en only matches translated title/description when an EventTranslations
+// row already exists (rows are created lazily). SourceHash is ignored, so a stale translation still matches.
 func (q *Queries) SearchEventsWithRelevance(ctx context.Context, arg SearchEventsWithRelevanceParams) ([]SearchEventsWithRelevanceRow, error) {
-	rows, err := q.db.Query(ctx, searchEventsWithRelevance, arg.Limit, arg.Offset, arg.Query)
+	rows, err := q.db.Query(ctx, searchEventsWithRelevance,
+		arg.Limit,
+		arg.Offset,
+		arg.Lang,
+		arg.Query,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -171,3 +171,60 @@ func TestWithoutTranslatorLangParameterIsIgnored(t *testing.T) {
 		t.Errorf("status = %d, want 200", rec.Code)
 	}
 }
+
+func TestSearchEventsPassesResolvedLanguage(t *testing.T) {
+	signedIn := func(target string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		return req.WithContext(auth_middleware.ContextWithUser(req.Context(), firebase_client.User{UID: firebaseUID}))
+	}
+
+	tests := []struct {
+		name       string
+		req        *http.Request
+		translator *fakeTranslator
+		wantQuery  string
+		wantLang   string
+	}{
+		{
+			name:       "explicit lang query parameter es",
+			req:        httptest.NewRequest(http.MethodGet, "/events/search?q=concierto&lang=es", nil),
+			translator: &fakeTranslator{},
+			wantQuery:  "concierto",
+			wantLang:   "es",
+		},
+		{
+			name:       "explicit lang query parameter en",
+			req:        httptest.NewRequest(http.MethodGet, "/events/search?q=exhibition&lang=en", nil),
+			translator: &fakeTranslator{userLang: "es"},
+			wantQuery:  "exhibition",
+			wantLang:   "en",
+		},
+		{
+			name:       "user settings language when lang query parameter is absent",
+			req:        signedIn("/events/search?q=exposicion"),
+			translator: &fakeTranslator{userLang: "es"},
+			wantQuery:  "exposicion",
+			wantLang:   "es",
+		},
+		{
+			name:       "anonymous request defaults to ca",
+			req:        httptest.NewRequest(http.MethodGet, "/events/search?q=exposicio", nil),
+			translator: &fakeTranslator{userLang: "es"},
+			wantQuery:  "exposicio",
+			wantLang:   "ca",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeEventService{}
+			rec := serveWithTranslator(svc, tt.translator, tt.req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+			}
+			if svc.gotSearchQuery != tt.wantQuery || svc.gotSearchLang != tt.wantLang {
+				t.Errorf("SearchEvents called with (query=%q, lang=%q), want (%q, %q)", svc.gotSearchQuery, svc.gotSearchLang, tt.wantQuery, tt.wantLang)
+			}
+		})
+	}
+}

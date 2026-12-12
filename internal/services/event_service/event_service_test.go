@@ -53,9 +53,11 @@ type fakeEventRepository struct {
 	stateErr   error
 	stateCalls int
 	// Cancel
-	notified    int64
-	cancelErr   error
-	cancelCalls int
+	notified       int64
+	cancelErr      error
+	cancelCalls    int
+	gotSearchQuery string
+	gotSearchLang  string
 }
 
 func (f *fakeEventRepository) EventExists(id int) (bool, error) { return false, nil }
@@ -141,7 +143,9 @@ func (f *fakeEventRepository) ListMapEvents(_ context.Context, filter event_mode
 	return f.mapEvents, f.mapErr
 }
 
-func (f *fakeEventRepository) Search(_ context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (f *fakeEventRepository) Search(_ context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
+	f.gotSearchQuery = query
+	f.gotSearchLang = lang
 	return event_model.SearchResult{
 		Query:    query,
 		Total:    1,
@@ -448,7 +452,7 @@ func TestSearchEvents(t *testing.T) {
 	svc := NewEventService(repo, nil, nil, nil, nil)
 
 	// Empty query returns 0 total
-	res, err := svc.SearchEvents(context.Background(), "", 0, 20)
+	res, err := svc.SearchEvents(context.Background(), "", "ca", 0, 20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -456,13 +460,25 @@ func TestSearchEvents(t *testing.T) {
 		t.Errorf("expected empty search result, got %+v", res)
 	}
 
-	// Non-empty query searches repo
-	res, err = svc.SearchEvents(context.Background(), "jazz", 0, 20)
+	// Non-empty query forwards trimmed query and language
+	res, err = svc.SearchEvents(context.Background(), "  concierto  ", "es", 0, 20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if res.Total != 1 || len(res.Events) != 1 {
 		t.Errorf("unexpected search result: %+v", res)
+	}
+	if repo.gotSearchQuery != "concierto" || repo.gotSearchLang != "es" {
+		t.Errorf("repo.Search called with (%q, %q), want (%q, %q)", repo.gotSearchQuery, repo.gotSearchLang, "concierto", "es")
+	}
+
+	// Empty or unknown language defaults to ca
+	_, err = svc.SearchEvents(context.Background(), "exposicio", "", 0, 20)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.gotSearchLang != "ca" {
+		t.Errorf("empty lang normalized to %q, want %q", repo.gotSearchLang, "ca")
 	}
 }
 

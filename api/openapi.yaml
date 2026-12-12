@@ -228,7 +228,7 @@ paths:
       tags: [events]
       operationId: searchEvents
       summary: Cerca ponderada per paraules clau
-      description: Cerca al títol, l'espai, el municipi i la descripció. Amb una cerca buida es retorna un resultat buit.
+      description: Cerca al títol, l'espai, el municipi i la descripció (sense distingir accents ni majúscules, incloent-hi el títol i la descripció traduïts per a `lang` quan no és `ca`). Amb una cerca buida es retorna un resultat buit.
       parameters:
         - $ref: '#/components/parameters/Lang'
         - name: q
