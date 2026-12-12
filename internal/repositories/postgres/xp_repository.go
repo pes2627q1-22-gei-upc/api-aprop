@@ -30,73 +30,73 @@ func NewXPRepository(pool *pgxpool.Pool) *XPRepository {
 }
 
 func createLevelNotification(
-    ctx context.Context,
-    tx pgx.Tx,
-    uid pgtype.UUID,
-    levelID int32,
+	ctx context.Context,
+	tx pgx.Tx,
+	uid pgtype.UUID,
+	levelID int32,
 ) error {
-    sp, err := tx.Begin(ctx)
-    if err != nil {
-        return fmt.Errorf("create notification savepoint: %w", err)
-    }
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("create notification savepoint: %w", err)
+	}
 
-    committed := false
-    defer func() {
-        if !committed {
-            _ = sp.Rollback(ctx)
-        }
-    }()
+	committed := false
+	defer func() {
+		if !committed {
+			_ = sp.Rollback(ctx)
+		}
+	}()
 
-    q := sqlc.New(sp)
+	q := sqlc.New(sp)
 
-    levels, err := q.ListLevelsByXP(ctx)
-    if err != nil {
-        return err
-    }
+	levels, err := q.ListLevelsByXP(ctx)
+	if err != nil {
+		return err
+	}
 
-    idx := slices.IndexFunc(levels, func(r sqlc.Level) bool {
-        return r.ID == levelID
-    })
-    if idx == -1 {
-        return fmt.Errorf("level %d not found", levelID)
-    }
+	idx := slices.IndexFunc(levels, func(r sqlc.Level) bool {
+		return r.ID == levelID
+	})
+	if idx == -1 {
+		return fmt.Errorf("level %d not found", levelID)
+	}
 
-    nottype, err := q.GetNotificationTypeByName(ctx, "Nivell")
-    if err != nil {
-        return err
-    }
+	nottype, err := q.GetNotificationTypeByName(ctx, "Nivell")
+	if err != nil {
+		return err
+	}
 
-    user, err := q.GetUserByUUID(ctx, uid)
-    if err != nil {
-        return err
-    }
+	user, err := q.GetUserByUUID(ctx, uid)
+	if err != nil {
+		return err
+	}
 
-    settingsrow, err := q.GetSettings(ctx, user.Settings)
-    if err != nil {
-        return err
-    }
+	settingsrow, err := q.GetSettings(ctx, user.Settings)
+	if err != nil {
+		return err
+	}
 
-    enabled := slices.IndexFunc(settingsrow, func(s sqlc.GetSettingsRow) bool {
-        return s.Notificationtype == nottype
-    }) != -1
+	enabled := slices.IndexFunc(settingsrow, func(s sqlc.GetSettingsRow) bool {
+		return s.Notificationtype == nottype
+	}) != -1
 
-    if enabled {
-        _, err = q.CreateNotification(ctx, sqlc.CreateNotificationParams{
-            Userid: uid,
-            Type:   int32(nottype),
-            Text:   fmt.Sprintf(`Has assolit el nivell "%s". Enhorabona!`, levels[idx].Name),
-        })
-        if err != nil {
-            return err
-        }
-    }
+	if enabled {
+		_, err = q.CreateNotification(ctx, sqlc.CreateNotificationParams{
+			Userid: uid,
+			Type:   int32(nottype),
+			Text:   fmt.Sprintf(`Has assolit el nivell "%s". Enhorabona!`, levels[idx].Name),
+		})
+		if err != nil {
+			return err
+		}
+	}
 
-    if err := sp.Commit(ctx); err != nil {
-        return fmt.Errorf("commit notification savepoint: %w", err)
-    }
+	if err := sp.Commit(ctx); err != nil {
+		return fmt.Errorf("commit notification savepoint: %w", err)
+	}
 
-    committed = true
-    return nil
+	committed = true
+	return nil
 }
 
 // awardXPTx writes a gain and updates the denormalized XP/level values within the caller's transaction.
