@@ -30,11 +30,13 @@ left join eventcategories ec on e.id = ec.event left join categories c on ec.cat
 WHERE e.id = $1;
 
 -- name: ListEvents :many
-SELECT evlst.*, c.name as category FROM (
-    SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
-    e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
-    e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+WITH filtered AS (
+    SELECT e.id, e.enddate,
+    ROW_NUMBER() OVER (
+        PARTITION BY oe.code, CASE WHEN oe.code IS NOT NULL AND oe.code > 0 THEN 0 ELSE e.id END
+        ORDER BY e.enddate ASC NULLS LAST, e.id ASC
+    ) AS rn
+    FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
     WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate)
     and (@category::int = 0 or exists (select 1 from eventcategories ec where ec.event=e.id and ec.category = @category::int))   -- category filter
     and (@region::text = '' or e.region = @region::text)    -- region filter
@@ -46,25 +48,89 @@ SELECT evlst.*, c.name as category FROM (
     and (sqlc.narg('free')::boolean is null or e.free = sqlc.narg('free')::boolean) -- free filter
     and (sqlc.narg('official')::boolean is null or sqlc.narg('official')::boolean = true and oe.id is not null or sqlc.narg('official')::boolean = false and oe.id is null)   -- official filter
     and (sqlc.narg('modality')::modalitytype is null or e.modality = sqlc.narg('modality')::modalitytype)
-    ORDER BY e.enddate ASC NULLS LAST, e.id ASC
+),
+paged AS (
+    SELECT id, enddate
+    FROM filtered
+    WHERE rn = 1
+    ORDER BY enddate ASC NULLS LAST, id ASC
     LIMIT $1 OFFSET $2
-) evlst left join eventcategories ec on evlst.id = ec.event left join categories c on ec.category = c.id
-ORDER BY evlst.enddate ASC NULLS LAST, evlst.id ASC;
+)
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
+e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
+e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category
+FROM paged p
+JOIN events e ON e.id = p.id
+LEFT JOIN officialevents oe ON e.id = oe.id
+LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN eventcategories ec ON e.id = ec.event
+LEFT JOIN categories c ON ec.category = c.id
+ORDER BY p.enddate ASC NULLS LAST, p.id ASC;
 
 -- name: GetPopularEvents :many
-SELECT evlst.*, c.name as category FROM (
-    SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
-    e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
-    e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, count(s.userid) as num_signups FROM events e left join officialevents oe on e.id=oe.id
-    left join unofficialevents ue on e.id=ue.id left join signup s on s.event=e.id
-    WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate) and (e.enddate is null or e.enddate > now())
-    GROUP BY e.id, oe.id, ue.id ORDER BY num_signups DESC, e.enddate ASC NULLS LAST
+WITH popular_base AS (
+    SELECT e.id, e.enddate, oe.code, COUNT(DISTINCT s.userid)::bigint AS num_signups
+    FROM events e
+    LEFT JOIN officialevents oe ON e.id = oe.id
+    LEFT JOIN unofficialevents ue ON e.id = ue.id
+    LEFT JOIN signup s ON s.event = e.id
+    WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
+      AND (e.enddate IS NULL OR e.enddate > now())
+      AND (
+          cardinality(sqlc.arg(exclude_ids)::int[]) = 0
+          OR (
+              NOT (e.id = ANY(sqlc.arg(exclude_ids)::int[]))
+              AND (
+                  oe.code IS NULL OR oe.code <= 0
+                  OR NOT EXISTS (
+                      SELECT 1 FROM officialevents oe_ex
+                      WHERE oe_ex.code = oe.code AND oe_ex.id = ANY(sqlc.arg(exclude_ids)::int[])
+                  )
+              )
+          )
+      )
+    GROUP BY e.id, e.enddate, oe.code
+),
+deduped AS (
+    SELECT id, enddate, num_signups,
+    ROW_NUMBER() OVER (
+        PARTITION BY code, CASE WHEN code IS NOT NULL AND code > 0 THEN 0 ELSE id END
+        ORDER BY num_signups DESC, enddate ASC NULLS LAST, id ASC
+    ) AS rn
+    FROM popular_base
+),
+paged AS (
+    SELECT id, enddate, num_signups
+    FROM deduped
+    WHERE rn = 1
+    ORDER BY num_signups DESC, enddate ASC NULLS LAST, id ASC
     LIMIT $1 OFFSET $2
-) evlst left join eventcategories ec on evlst.id = ec.event left join categories c on ec.category = c.id ORDER BY evlst.num_signups DESC, evlst.enddate ASC NULLS LAST, evlst.id ASC;
+)
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
+e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
+e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, p.num_signups, c.name as category
+FROM paged p
+JOIN events e ON e.id = p.id
+LEFT JOIN officialevents oe ON e.id = oe.id
+LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN eventcategories ec ON e.id = ec.event
+LEFT JOIN categories c ON ec.category = c.id
+ORDER BY p.num_signups DESC, p.enddate ASC NULLS LAST, p.id ASC;
 
 -- name: CreateOfficialEvent :one
 INSERT INTO OfficialEvents(id, code) VALUES ($1, $2) RETURNING ID;
+
+-- name: FindOfficialEventByCodeAndLocation :one
+SELECT e.id
+FROM events e
+JOIN officialevents oe ON oe.id = e.id
+WHERE oe.code = sqlc.arg(code)::bigint
+  AND COALESCE(e.place, '') = COALESCE(sqlc.narg(place)::text, '')
+  AND COALESCE(e.municipality, '') = COALESCE(sqlc.narg(municipality)::text, '')
+ORDER BY e.id ASC
+LIMIT 1;
 
 -- name: EqualEventExists :one
 SELECT id FROM events WHERE title IS NOT DISTINCT FROM $1 

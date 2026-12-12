@@ -378,6 +378,30 @@ func (q *Queries) EventExists(ctx context.Context, id int32) (bool, error) {
 	return exists, err
 }
 
+const findOfficialEventByCodeAndLocation = `-- name: FindOfficialEventByCodeAndLocation :one
+SELECT e.id
+FROM events e
+JOIN officialevents oe ON oe.id = e.id
+WHERE oe.code = $1::bigint
+  AND COALESCE(e.place, '') = COALESCE($2::text, '')
+  AND COALESCE(e.municipality, '') = COALESCE($3::text, '')
+ORDER BY e.id ASC
+LIMIT 1
+`
+
+type FindOfficialEventByCodeAndLocationParams struct {
+	Code         int64
+	Place        pgtype.Text
+	Municipality pgtype.Text
+}
+
+func (q *Queries) FindOfficialEventByCodeAndLocation(ctx context.Context, arg FindOfficialEventByCodeAndLocationParams) (int32, error) {
+	row := q.db.QueryRow(ctx, findOfficialEventByCodeAndLocation, arg.Code, arg.Place, arg.Municipality)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getCategories = `-- name: GetCategories :many
 SELECT id, name from categories
 `
@@ -553,21 +577,61 @@ func (q *Queries) GetEventRatings(ctx context.Context, event int32) ([]GetEventR
 }
 
 const getPopularEvents = `-- name: GetPopularEvents :many
-SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule, evlst.tickets, evlst.url, evlst.ticketsurl, evlst.free, evlst.permanent, evlst.modality, evlst.relatedurls, evlst.urlnames, evlst.images, evlst.videos, evlst.email, evlst.phone, evlst.activityurl, evlst.startdate, evlst.enddate, evlst.place, evlst.latitude, evlst.longitude, evlst.postalcode, evlst.municipality, evlst.region, evlst.address, evlst.code, evlst.creator, evlst.state, evlst.datecreated, evlst.rating, evlst.num_signups, c.name as category FROM (
-    SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
-    e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
-    e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, count(s.userid) as num_signups FROM events e left join officialevents oe on e.id=oe.id
-    left join unofficialevents ue on e.id=ue.id left join signup s on s.event=e.id
-    WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate) and (e.enddate is null or e.enddate > now())
-    GROUP BY e.id, oe.id, ue.id ORDER BY num_signups DESC, e.enddate ASC NULLS LAST
+WITH popular_base AS (
+    SELECT e.id, e.enddate, oe.code, COUNT(DISTINCT s.userid)::bigint AS num_signups
+    FROM events e
+    LEFT JOIN officialevents oe ON e.id = oe.id
+    LEFT JOIN unofficialevents ue ON e.id = ue.id
+    LEFT JOIN signup s ON s.event = e.id
+    WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
+      AND (e.enddate IS NULL OR e.enddate > now())
+      AND (
+          cardinality($3::int[]) = 0
+          OR (
+              NOT (e.id = ANY($3::int[]))
+              AND (
+                  oe.code IS NULL OR oe.code <= 0
+                  OR NOT EXISTS (
+                      SELECT 1 FROM officialevents oe_ex
+                      WHERE oe_ex.code = oe.code AND oe_ex.id = ANY($3::int[])
+                  )
+              )
+          )
+      )
+    GROUP BY e.id, e.enddate, oe.code
+),
+deduped AS (
+    SELECT id, enddate, num_signups,
+    ROW_NUMBER() OVER (
+        PARTITION BY code, CASE WHEN code IS NOT NULL AND code > 0 THEN 0 ELSE id END
+        ORDER BY num_signups DESC, enddate ASC NULLS LAST, id ASC
+    ) AS rn
+    FROM popular_base
+),
+paged AS (
+    SELECT id, enddate, num_signups
+    FROM deduped
+    WHERE rn = 1
+    ORDER BY num_signups DESC, enddate ASC NULLS LAST, id ASC
     LIMIT $1 OFFSET $2
-) evlst left join eventcategories ec on evlst.id = ec.event left join categories c on ec.category = c.id ORDER BY evlst.num_signups DESC, evlst.enddate ASC NULLS LAST, evlst.id ASC
+)
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
+e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
+e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, p.num_signups, c.name as category
+FROM paged p
+JOIN events e ON e.id = p.id
+LEFT JOIN officialevents oe ON e.id = oe.id
+LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN eventcategories ec ON e.id = ec.event
+LEFT JOIN categories c ON ec.category = c.id
+ORDER BY p.num_signups DESC, p.enddate ASC NULLS LAST, p.id ASC
 `
 
 type GetPopularEventsParams struct {
-	Limit  int32
-	Offset int32
+	Limit      int32
+	Offset     int32
+	ExcludeIds []int32
 }
 
 type GetPopularEventsRow struct {
@@ -608,7 +672,7 @@ type GetPopularEventsRow struct {
 }
 
 func (q *Queries) GetPopularEvents(ctx context.Context, arg GetPopularEventsParams) ([]GetPopularEventsRow, error) {
-	rows, err := q.db.Query(ctx, getPopularEvents, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, getPopularEvents, arg.Limit, arg.Offset, arg.ExcludeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -675,11 +739,13 @@ func (q *Queries) GetUnofficialEventState(ctx context.Context, id int32) (string
 }
 
 const listEvents = `-- name: ListEvents :many
-SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule, evlst.tickets, evlst.url, evlst.ticketsurl, evlst.free, evlst.permanent, evlst.modality, evlst.relatedurls, evlst.urlnames, evlst.images, evlst.videos, evlst.email, evlst.phone, evlst.activityurl, evlst.startdate, evlst.enddate, evlst.place, evlst.latitude, evlst.longitude, evlst.postalcode, evlst.municipality, evlst.region, evlst.address, evlst.code, evlst.creator, evlst.state, evlst.datecreated, evlst.rating, c.name as category FROM (
-    SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
-    e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
-    e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+WITH filtered AS (
+    SELECT e.id, e.enddate,
+    ROW_NUMBER() OVER (
+        PARTITION BY oe.code, CASE WHEN oe.code IS NOT NULL AND oe.code > 0 THEN 0 ELSE e.id END
+        ORDER BY e.enddate ASC NULLS LAST, e.id ASC
+    ) AS rn
+    FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
     WHERE (ue.id is null or ue.state = 'Active'::unofficialeventstate)
     and ($3::int = 0 or exists (select 1 from eventcategories ec where ec.event=e.id and ec.category = $3::int))   -- category filter
     and ($4::text = '' or e.region = $4::text)    -- region filter
@@ -691,10 +757,25 @@ SELECT evlst.id, evlst.title, evlst.subtitle, evlst.description, evlst.schedule,
     and ($10::boolean is null or e.free = $10::boolean) -- free filter
     and ($11::boolean is null or $11::boolean = true and oe.id is not null or $11::boolean = false and oe.id is null)   -- official filter
     and ($12::modalitytype is null or e.modality = $12::modalitytype)
-    ORDER BY e.enddate ASC NULLS LAST, e.id ASC
+),
+paged AS (
+    SELECT id, enddate
+    FROM filtered
+    WHERE rn = 1
+    ORDER BY enddate ASC NULLS LAST, id ASC
     LIMIT $1 OFFSET $2
-) evlst left join eventcategories ec on evlst.id = ec.event left join categories c on ec.category = c.id
-ORDER BY evlst.enddate ASC NULLS LAST, evlst.id ASC
+)
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
+e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
+e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category
+FROM paged p
+JOIN events e ON e.id = p.id
+LEFT JOIN officialevents oe ON e.id = oe.id
+LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN eventcategories ec ON e.id = ec.event
+LEFT JOIN categories c ON ec.category = c.id
+ORDER BY p.enddate ASC NULLS LAST, p.id ASC
 `
 
 type ListEventsParams struct {

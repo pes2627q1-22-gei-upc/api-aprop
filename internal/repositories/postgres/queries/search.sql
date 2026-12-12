@@ -1,12 +1,8 @@
 -- name: SearchEventsWithRelevance :many
 -- TODO(DP-066): es/en only matches translated title/description when an EventTranslations
 -- row already exists (rows are created lazily). SourceHash is ignored, so a stale translation still matches.
-SELECT evlst.*, c.name as category FROM (
-    SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
-    e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
-    e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-    e.region, e.address, e.rating, oe.code, ue.creator, ue.state, ue.datecreated,
-    scored.relevance
+WITH matched AS (
+    SELECT e.id, e.startdate, oe.code, scored.relevance
     FROM events e
     LEFT JOIN officialevents oe ON e.id = oe.id
     LEFT JOIN unofficialevents ue ON e.id = ue.id
@@ -24,16 +20,41 @@ SELECT evlst.*, c.name as category FROM (
     WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
     AND (e.enddate IS NULL OR e.enddate > now())
     AND scored.relevance > 0
-    ORDER BY scored.relevance DESC, e.startdate ASC NULLS LAST, e.id ASC
+),
+deduped AS (
+    SELECT id, startdate, relevance,
+    ROW_NUMBER() OVER (
+        PARTITION BY code, CASE WHEN code IS NOT NULL AND code > 0 THEN 0 ELSE id END
+        ORDER BY relevance DESC, startdate ASC NULLS LAST, id ASC
+    ) AS rn
+    FROM matched
+),
+paged AS (
+    SELECT id, startdate, relevance
+    FROM deduped
+    WHERE rn = 1
+    ORDER BY relevance DESC, startdate ASC NULLS LAST, id ASC
     LIMIT $1 OFFSET $2
-) evlst
-LEFT JOIN eventcategories ec ON evlst.id = ec.event
+)
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
+e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
+e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
+e.region, e.address, e.rating, oe.code, ue.creator, ue.state, ue.datecreated,
+p.relevance, c.name AS category
+FROM paged p
+JOIN events e ON e.id = p.id
+LEFT JOIN officialevents oe ON e.id = oe.id
+LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
-ORDER BY evlst.relevance DESC, evlst.startdate ASC NULLS LAST, evlst.id ASC;
+ORDER BY p.relevance DESC, p.startdate ASC NULLS LAST, p.id ASC;
 
 -- name: CountSearchEvents :one
-SELECT COUNT(*)::bigint
+SELECT COUNT(DISTINCT
+    CASE WHEN oe.code IS NOT NULL AND oe.code > 0 THEN 'code:' || oe.code::text ELSE 'id:' || e.id::text END
+)::bigint
 FROM events e
+LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
 LEFT JOIN eventtranslations et ON et.event = e.id AND sqlc.arg(lang)::text <> 'ca' AND et.lang = sqlc.arg(lang)::text
 WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)

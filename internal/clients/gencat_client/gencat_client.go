@@ -45,7 +45,7 @@ type queryRequest struct {
 
 func (c *GencatClient) FetchEvents(ctx context.Context, pageNumber int, pageSize int) ([]event_model.Event, error) {
 	today := time.Now()
-	query := fmt.Sprintf("SELECT * WHERE data_fi IS NULL OR data_fi >= '%s' ORDER BY data_fi ASC NULLS LAST", today.Format("2006-01-02"))
+	query := fmt.Sprintf("SELECT * WHERE data_fi IS NULL OR data_fi >= '%s' ORDER BY data_fi ASC NULLS LAST, codi ASC", today.Format("2006-01-02"))
 	jsonBody, err := json.Marshal(queryRequest{
 		Query: query,
 		Page: queryPage{
