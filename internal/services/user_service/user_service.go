@@ -214,7 +214,6 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 
 	profile := user_model.UserProfile{
 		ID:                  target.ID,
-		FirebaseUID:         target.FirebaseUID,
 		Username:            target.Username,
 		Name:                displayName,
 		ProfilePicture:      profilePic,
@@ -234,6 +233,7 @@ func (s *userService) GetUserProfile(ctx context.Context, targetIdentifier strin
 	profile.ActiveBadge = target.ActiveBadge
 
 	if isSelf {
+		profile.FirebaseUID = target.FirebaseUID
 		profile.Email = target.Email
 		profile.Language = settings.Language
 		pushEnabled := settings.PushEnabled
