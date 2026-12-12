@@ -1,5 +1,5 @@
 -- name: SearchEventsWithRelevance :many
--- TODO(DP-065): es/en only matches translated title/description when an EventTranslations
+-- TODO(DP-066): es/en only matches translated title/description when an EventTranslations
 -- row already exists (rows are created lazily). SourceHash is ignored, so a stale translation still matches.
 SELECT evlst.*, c.name as category FROM (
     SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,

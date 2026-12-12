@@ -831,13 +831,13 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + frontend
 - **Resolució:**
 
-### DP-065 · La cerca en castellà i anglès depèn de traduccions ja desades (#363)
+### DP-066 · La cerca en castellà i anglès depèn de traduccions ja desades (#363)
 - **Estat:** oberta
 - **Obert per:** 2026-12-12 · Cursor (Grok 4.7) · Taiga #363
 - **Context:** `internal/repositories/postgres/queries/search.sql` (`SearchEventsWithRelevance`, `CountSearchEvents`) i la taula `EventTranslations`.
 - **Dubte:** amb `lang=es` o `lang=en`, el títol i la descripció traduïts només encaixen si ja existeix la fila de `EventTranslations` d'aquell idioma. Aquestes files es creen de manera mandrosa, quan algú demana la traducció de l'esdeveniment, així que un esdeveniment que encara no s'ha traduït no es troba pel text traduït (el títol, la descripció, el lloc i el municipi en català sí que es comparen sempre). La cerca tampoc mira `SourceHash`: una traducció obsoleta, amb el text en català ja canviat, continua encaixant.
 - **Opcions:** A) deixar la cerca sobre la cau tal com està i documentar-ho · B) traduir sota demanda els candidats abans de cercar · C) ignorar les files amb `SourceHash` desfasat, o indexar el text traduït en crear o modificar l'esdeveniment.
-- **Provisionalment:** A. `TODO(DP-065)` a `search.sql`.
+- **Provisionalment:** A. `TODO(DP-066)` a `search.sql`.
 - **Qui decideix:** backend
 - **Resolució:**
 

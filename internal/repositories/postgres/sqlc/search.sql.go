@@ -116,7 +116,7 @@ type SearchEventsWithRelevanceRow struct {
 	Category     pgtype.Text
 }
 
-// TODO(DP-065): es/en only matches translated title/description when an EventTranslations
+// TODO(DP-066): es/en only matches translated title/description when an EventTranslations
 // row already exists (rows are created lazily). SourceHash is ignored, so a stale translation still matches.
 func (q *Queries) SearchEventsWithRelevance(ctx context.Context, arg SearchEventsWithRelevanceParams) ([]SearchEventsWithRelevanceRow, error) {
 	rows, err := q.db.Query(ctx, searchEventsWithRelevance,
