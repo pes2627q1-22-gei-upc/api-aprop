@@ -217,6 +217,6 @@ new_official_event AS (
 )
 
 SELECT COALESCE(
-    (SELECT id FROM new_event),
+    (SELECT id FROM new_event), (SELECT id FROM updated_event),
     0
 );

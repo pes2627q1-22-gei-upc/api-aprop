@@ -8,6 +8,7 @@ import (
 // EventImageUploader uploads event posters.
 type EventImageUploader interface {
 	UploadEventImage(ctx context.Context, eventID int, filename string, contentType string, reader io.Reader) (string, error)
+	GetGenericImageURL(ctx context.Context, category string) (string, error)
 }
 
 // AvatarRef is a profile picture as stored in Users.ProfilePicture and the user it belongs to.

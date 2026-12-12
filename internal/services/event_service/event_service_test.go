@@ -60,7 +60,9 @@ type fakeEventRepository struct {
 
 func (f *fakeEventRepository) EventExists(id int) (bool, error) { return false, nil }
 
-func (r *fakeEventRepository) CreateAstronomical(id string, e event_model.Event) error { return nil }
+func (r *fakeEventRepository) CreateAstronomical(string, event_model.Event) (int, error) {
+	return 0, nil
+}
 
 func (f *fakeEventRepository) Cancel(_ context.Context, _ int) (int64, error) {
 	f.cancelCalls++
@@ -168,6 +170,10 @@ func (m *mockS3Client) UploadAvatar(_ context.Context, _ string, _ string, _ str
 
 func (m *mockS3Client) UploadEventImage(_ context.Context, _ int, _ string, _ string, _ io.Reader) (string, error) {
 	return m.imageURL, m.imageErr
+}
+
+func (m *mockS3Client) GetGenericImageURL(_ context.Context, category string) (string, error) {
+	return "", nil
 }
 
 func (m *mockS3Client) DeleteAvatar(_ context.Context, _ string, _ string) error {
