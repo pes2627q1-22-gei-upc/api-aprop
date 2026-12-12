@@ -480,15 +480,6 @@ func TestSearchEvents(t *testing.T) {
 	if repo.gotSearchLang != "ca" {
 		t.Errorf("empty lang normalized to %q, want %q", repo.gotSearchLang, "ca")
 	}
-
-	// ListEvents with search param forwards lang (defaulting to ca)
-	_, err = svc.ListEvents(map[string]any{"search": "exhibition", "lang": "en"})
-	if err != nil {
-		t.Fatalf("ListEvents search error: %v", err)
-	}
-	if repo.gotSearchQuery != "exhibition" || repo.gotSearchLang != "en" {
-		t.Errorf("ListEvents repo.Search called with (%q, %q), want (%q, %q)", repo.gotSearchQuery, repo.gotSearchLang, "exhibition", "en")
-	}
 }
 
 var errStateRead = errors.New("db down")

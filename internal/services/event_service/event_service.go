@@ -162,25 +162,6 @@ func (s *EventService) GetRecommendedEvents(ctx context.Context, userid string, 
 }
 
 func (s *EventService) ListEvents(params map[string]any) ([]event_model.Event, error) {
-	if q, ok := params["search"].(string); ok && strings.TrimSpace(q) != "" {
-		pageNum := 0
-		if pn, ok := params["pageNum"].(int); ok {
-			pageNum = pn
-		}
-		pageSize := 20
-		if ps, ok := params["pageSize"].(int); ok && ps > 0 {
-			pageSize = ps
-		}
-		lang, _ := params["lang"].(string)
-		if !language_model.Valid(lang) {
-			lang = language_model.Default
-		}
-		res, err := s.eventRepository.Search(context.Background(), strings.TrimSpace(q), lang, pageNum, pageSize)
-		if err != nil {
-			return nil, err
-		}
-		return res.Events, nil
-	}
 	events, err := s.eventRepository.List(params)
 	if errors.Is(err, event_repository.ErrInvalidFilter) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidFilter, err)
