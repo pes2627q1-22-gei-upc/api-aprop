@@ -119,6 +119,24 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// MarshalJSON encodes an unset (zero) EndDate as null instead of Go's zero
+// timestamp ("0001-01-01T00:00:00Z").
+func (e Event) MarshalJSON() ([]byte, error) {
+	type alias Event
+	var endDate *time.Time
+	if !e.EndDate.IsZero() {
+		t := e.EndDate
+		endDate = &t
+	}
+	return json.Marshal(struct {
+		alias
+		EndDate *time.Time `json:"end-date"`
+	}{
+		alias:   alias(e),
+		EndDate: endDate,
+	})
+}
+
 type Category struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
@@ -160,6 +178,28 @@ func (m *MapEvent) UnmarshalJSON(data []byte) error {
 		m.HasFriends = *extra.HasFriends
 	}
 	return nil
+}
+
+// MarshalJSON encodes embedded Event fields (with nullable end-date) together
+// with MapEvent's own flags, preventing Event.MarshalJSON from shadowing them.
+func (m MapEvent) MarshalJSON() ([]byte, error) {
+	type eventAlias Event
+	var endDate *time.Time
+	if !m.EndDate.IsZero() {
+		t := m.EndDate
+		endDate = &t
+	}
+	return json.Marshal(struct {
+		eventAlias
+		EndDate    *time.Time `json:"end-date"`
+		IsOfficial bool       `json:"is-official"`
+		HasFriends bool       `json:"has-friends"`
+	}{
+		eventAlias: eventAlias(m.Event),
+		EndDate:    endDate,
+		IsOfficial: m.IsOfficial,
+		HasFriends: m.HasFriends,
+	})
 }
 
 // SearchResult represents the result of an event search query with total count.

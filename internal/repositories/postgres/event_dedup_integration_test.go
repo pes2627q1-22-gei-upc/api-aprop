@@ -213,7 +213,7 @@ func TestPaginationDeterminismAndCodeDeduplication(t *testing.T) {
 	}
 
 	// 5. Search must deduplicate multi-venue official codes and report matching Total.
-	searchRes, err := repo.Search(ctx, "festival", 0, 20)
+	searchRes, err := repo.Search(ctx, "festival", "ca", 0, 20)
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}

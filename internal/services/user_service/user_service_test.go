@@ -2,6 +2,7 @@ package user_service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -421,6 +422,9 @@ func TestGetUserProfile_OwnProfile(t *testing.T) {
 	if profile.Email != "alice@example.com" {
 		t.Errorf("expected own email exposed, got %q", profile.Email)
 	}
+	if profile.FirebaseUID != "fb-user-1" {
+		t.Errorf("expected own firebase-uid exposed, got %q", profile.FirebaseUID)
+	}
 	if !profile.PlansVisible {
 		t.Errorf("expected plans to be visible for self")
 	}
@@ -466,6 +470,9 @@ func TestGetUserProfile_OtherUser_FriendAndShowPlans(t *testing.T) {
 	}
 	if profile.Email != "" {
 		t.Errorf("expected email to be hidden for other user, got %q", profile.Email)
+	}
+	if profile.FirebaseUID != "" {
+		t.Errorf("expected firebase-uid to be hidden for other user, got %q", profile.FirebaseUID)
 	}
 }
 
@@ -533,6 +540,9 @@ func TestGetUserProfile_OtherUser_NotFriend(t *testing.T) {
 	if profile.PlansVisible {
 		t.Errorf("expected plans to NOT be visible for non-friend")
 	}
+	if profile.FirebaseUID != "" {
+		t.Errorf("expected firebase-uid to be hidden for non-friend, got %q", profile.FirebaseUID)
+	}
 }
 
 func TestGetUserProfile_Unauthenticated_NotVisible(t *testing.T) {
@@ -557,6 +567,9 @@ func TestGetUserProfile_Unauthenticated_NotVisible(t *testing.T) {
 	}
 	if profile.PlansVisible {
 		t.Errorf("expected plans to NOT be visible for unauthenticated")
+	}
+	if profile.FirebaseUID != "" {
+		t.Errorf("expected firebase-uid to be hidden for unauthenticated, got %q", profile.FirebaseUID)
 	}
 }
 
@@ -1230,4 +1243,50 @@ func TestFriendActions_NotificationFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetUserProfile_FirebaseUIDOnlyExposedToSelf(t *testing.T) {
+	repo := newMockUserRepo()
+	alice := user_model.User{ID: testID(1), FirebaseUID: "fb-alice", Username: "alice", Email: "alice@example.com", Settings: 1}
+	bob := user_model.User{ID: testID(2), FirebaseUID: "fb-bob", Username: "bob", Email: "bob@example.com", Settings: 2}
+	repo.addUser(alice, true)
+	repo.addUser(bob, true)
+
+	svc := user_service.NewUserService(repo, &mockNotificationRepo{}, &mockS3Client{}, nil)
+
+	t.Run("other user by UUID omits firebase-uid from JSON", func(t *testing.T) {
+		profile, err := svc.GetUserProfile(context.Background(), bob.ID.String(), alice.ID.String())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		raw, err := json.Marshal(profile)
+		if err != nil {
+			t.Fatalf("marshal profile: %v", err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatalf("unmarshal profile: %v", err)
+		}
+		if _, exists := body["firebase-uid"]; exists {
+			t.Fatalf("expected firebase-uid omitted from JSON for other user, got %s", string(raw))
+		}
+	})
+
+	t.Run("own profile by UUID includes firebase-uid in JSON", func(t *testing.T) {
+		profile, err := svc.GetUserProfile(context.Background(), alice.ID.String(), alice.ID.String())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		raw, err := json.Marshal(profile)
+		if err != nil {
+			t.Fatalf("marshal profile: %v", err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatalf("unmarshal profile: %v", err)
+		}
+		if got, _ := body["firebase-uid"].(string); got != "fb-alice" {
+			t.Fatalf("expected firebase-uid %q in own profile JSON, got %q", "fb-alice", got)
+		}
+	})
 }

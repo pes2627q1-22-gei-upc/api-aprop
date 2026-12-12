@@ -1,23 +1,25 @@
 -- name: SearchEventsWithRelevance :many
+-- TODO(DP-066): es/en only matches translated title/description when an EventTranslations
+-- row already exists (rows are created lazily). SourceHash is ignored, so a stale translation still matches.
 WITH matched AS (
-    SELECT e.id, e.startdate, oe.code,
-    (
-        CASE WHEN e.title ILIKE '%' || sqlc.arg(query)::text || '%' THEN 10 ELSE 0 END +
-        CASE WHEN e.place ILIKE '%' || sqlc.arg(query)::text || '%' THEN 6 ELSE 0 END +
-        CASE WHEN e.municipality ILIKE '%' || sqlc.arg(query)::text || '%' THEN 5 ELSE 0 END +
-        CASE WHEN e.description ILIKE '%' || sqlc.arg(query)::text || '%' THEN 2 ELSE 0 END
-    )::integer AS relevance
+    SELECT e.id, e.startdate, oe.code, scored.relevance
     FROM events e
     LEFT JOIN officialevents oe ON e.id = oe.id
     LEFT JOIN unofficialevents ue ON e.id = ue.id
+    LEFT JOIN eventtranslations et ON et.event = e.id AND sqlc.arg(lang)::text <> 'ca' AND et.lang = sqlc.arg(lang)::text
+    JOIN LATERAL (
+        SELECT (
+            CASE WHEN unaccent(e.title) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
+                   OR unaccent(et.title) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\' THEN 10 ELSE 0 END +
+            CASE WHEN unaccent(e.place) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\' THEN 6 ELSE 0 END +
+            CASE WHEN unaccent(e.municipality) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\' THEN 5 ELSE 0 END +
+            CASE WHEN unaccent(e.description) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
+                   OR unaccent(et.description) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\' THEN 2 ELSE 0 END
+        )::integer AS relevance
+    ) scored ON true
     WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
     AND (e.enddate IS NULL OR e.enddate > now())
-    AND (
-        e.title ILIKE '%' || sqlc.arg(query)::text || '%'
-        OR e.place ILIKE '%' || sqlc.arg(query)::text || '%'
-        OR e.municipality ILIKE '%' || sqlc.arg(query)::text || '%'
-        OR e.description ILIKE '%' || sqlc.arg(query)::text || '%'
-    )
+    AND scored.relevance > 0
 ),
 deduped AS (
     SELECT id, startdate, relevance,
@@ -54,11 +56,14 @@ SELECT COUNT(DISTINCT
 FROM events e
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN eventtranslations et ON et.event = e.id AND sqlc.arg(lang)::text <> 'ca' AND et.lang = sqlc.arg(lang)::text
 WHERE (ue.id IS NULL OR ue.state = 'Active'::unofficialeventstate)
 AND (e.enddate IS NULL OR e.enddate > now())
 AND (
-    e.title ILIKE '%' || sqlc.arg(query)::text || '%'
-    OR e.place ILIKE '%' || sqlc.arg(query)::text || '%'
-    OR e.municipality ILIKE '%' || sqlc.arg(query)::text || '%'
-    OR e.description ILIKE '%' || sqlc.arg(query)::text || '%'
+    unaccent(e.title) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
+    OR unaccent(et.title) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
+    OR unaccent(e.place) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
+    OR unaccent(e.municipality) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
+    OR unaccent(e.description) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
+    OR unaccent(et.description) ILIKE '%' || unaccent(sqlc.arg(query)::text) || '%' ESCAPE '\'
 );

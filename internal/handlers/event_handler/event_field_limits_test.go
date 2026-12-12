@@ -60,7 +60,7 @@ func (r *recordingEventRepo) GetPopular(int, int, ...int) ([]event_model.Event, 
 	return nil, nil
 }
 
-func (r *recordingEventRepo) Search(context.Context, string, int, int) (event_model.SearchResult, error) {
+func (r *recordingEventRepo) Search(context.Context, string, string, int, int) (event_model.SearchResult, error) {
 	return event_model.SearchResult{}, nil
 }
 
