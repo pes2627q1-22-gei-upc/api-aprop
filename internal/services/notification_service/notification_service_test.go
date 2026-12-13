@@ -20,6 +20,7 @@ type fakeNotificationRepository struct {
 	getNotificationTypeByNameFunc func(string) (int, error)
 	createRemindersFunc           func() ([]int32, error)
 	createRatingRemindersFunc     func() ([]int32, error)
+	createRecommendationsFunc     func() ([]int32, error)
 	createFriendSignupFunc        func(pgtype.UUID, int, string) ([]int32, error)
 }
 
@@ -84,7 +85,12 @@ func (f *fakeNotificationRepository) CreateRatingReminders() ([]int32, error) {
 	}
 	return []int32{}, nil
 }
-func (f *fakeNotificationRepository) CreateRecommendations() ([]int32, error) { return []int32{}, nil }
+func (f *fakeNotificationRepository) CreateRecommendations() ([]int32, error) {
+	if f.createRecommendationsFunc != nil {
+		return f.createRecommendationsFunc()
+	}
+	return []int32{}, nil
+}
 
 func (f *fakeNotificationRepository) CreateFriendSignupNotifications(id pgtype.UUID, event int, text string) ([]int32, error) {
 	if f.createFriendSignupFunc != nil {
@@ -732,5 +738,63 @@ func TestDerivesActionWhenMissingFromRepository(t *testing.T) {
 	}
 	if gotList[3].Action != notification_model.ActionModeration {
 		t.Errorf("gotList[3].Action = %q, want %q", gotList[3].Action, notification_model.ActionModeration)
+	}
+}
+
+// --------------------------------------------------
+// CreateRecommendations
+// --------------------------------------------------
+
+func TestCreateRecommendations(t *testing.T) {
+	validIDs := []int32{1, 2, 3}
+
+	tests := []struct {
+		name    string
+		repo    *fakeNotificationRepository
+		want    []int32
+		wantErr error
+	}{
+		{
+			name: "valid recommendations created",
+			repo: &fakeNotificationRepository{
+				createRecommendationsFunc: func() ([]int32, error) {
+					return validIDs, nil
+				},
+			},
+			want: validIDs,
+		},
+		{
+			name: "no recommendations created",
+			repo: &fakeNotificationRepository{
+				createRecommendationsFunc: func() ([]int32, error) {
+					return []int32{}, nil
+				},
+			},
+			want: []int32{},
+		},
+		{
+			name: "repository error",
+			repo: &fakeNotificationRepository{
+				createRecommendationsFunc: func() ([]int32, error) {
+					return nil, errRepository
+				},
+			},
+			want:    []int32{},
+			wantErr: errRepository,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewNotificationService(tt.repo).CreateRecommendations()
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("recommendation IDs = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

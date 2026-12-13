@@ -10,10 +10,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
-	"runtime"
 )
 
 var generic_images = map[string]string{

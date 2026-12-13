@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ type mockUserRepo struct {
 	languages               map[int]string
 	pushEnabled             map[int]bool
 	allowedNotifTypes       map[int][]int
+	notificationBefore      map[int]string
 	getSettingsErr          error
 	friends                 map[pgtype.UUID]map[pgtype.UUID]bool
 	plansCount              map[pgtype.UUID]int
@@ -70,22 +72,24 @@ type mockUserRepo struct {
 	searchLimit     int
 	searchOffset    int
 
+	updateSettingsErr       error
 	updateProfileBadgeCalls int
 }
 
 func newMockUserRepo() *mockUserRepo {
 	return &mockUserRepo{
-		usersByID:         make(map[pgtype.UUID]*user_model.User),
-		showPlans:         make(map[int]bool),
-		languages:         make(map[int]string),
-		pushEnabled:       make(map[int]bool),
-		allowedNotifTypes: make(map[int][]int),
-		friends:           make(map[pgtype.UUID]map[pgtype.UUID]bool),
-		plansCount:        make(map[pgtype.UUID]int),
-		completedPlans:    make(map[pgtype.UUID]int),
-		reliability:       make(map[pgtype.UUID]*float32),
-		receivedRatings:   make(map[pgtype.UUID][]user_model.ReceivedRating),
-		createdEvents:     make(map[pgtype.UUID][]event_model.Event),
+		usersByID:          make(map[pgtype.UUID]*user_model.User),
+		showPlans:          make(map[int]bool),
+		languages:          make(map[int]string),
+		pushEnabled:        make(map[int]bool),
+		allowedNotifTypes:  make(map[int][]int),
+		notificationBefore: make(map[int]string),
+		friends:            make(map[pgtype.UUID]map[pgtype.UUID]bool),
+		plansCount:         make(map[pgtype.UUID]int),
+		completedPlans:     make(map[pgtype.UUID]int),
+		reliability:        make(map[pgtype.UUID]*float32),
+		receivedRatings:    make(map[pgtype.UUID][]user_model.ReceivedRating),
+		createdEvents:      make(map[pgtype.UUID][]event_model.Event),
 	}
 }
 
@@ -108,11 +112,12 @@ func (m *mockUserRepo) GetSettings(_ context.Context, settings int) (user_model.
 		return user_model.Settings{}, m.getSettingsErr
 	}
 	return user_model.Settings{
-		ID:                settings,
-		ShowPlans:         m.showPlans[settings],
-		Language:          m.languages[settings],
-		PushEnabled:       m.pushEnabled[settings],
-		AllowedNotifTypes: m.allowedNotifTypes[settings],
+		ID:                 settings,
+		ShowPlans:          m.showPlans[settings],
+		Language:           m.languages[settings],
+		PushEnabled:        m.pushEnabled[settings],
+		AllowedNotifTypes:  m.allowedNotifTypes[settings],
+		NotificationBefore: m.notificationBefore[settings],
 	}, nil
 }
 
@@ -207,9 +212,15 @@ func (m *mockUserRepo) UpdateProfile(_ context.Context, id pgtype.UUID, name, us
 }
 
 func (m *mockUserRepo) UpdateSettings(_ context.Context, settings user_model.Settings) error {
+	if m.updateSettingsErr != nil {
+		return m.updateSettingsErr
+	}
+
 	m.showPlans[settings.ID] = settings.ShowPlans
 	m.languages[settings.ID] = settings.Language
 	m.pushEnabled[settings.ID] = settings.PushEnabled
+	m.notificationBefore[settings.ID] = settings.NotificationBefore
+	m.allowedNotifTypes[settings.ID] = settings.AllowedNotifTypes
 	return nil
 }
 
@@ -676,6 +687,213 @@ func TestUpdateProfile_PushEnabled(t *testing.T) {
 	}
 	if other.PushEnabled != nil {
 		t.Error("push-enabled must only be in the own profile")
+	}
+}
+
+func TestUpdateProfile_AllowedNotifications(t *testing.T) {
+	repo := newMockUserRepo()
+	repo.addUser(user_model.User{
+		ID:          testID(1),
+		FirebaseUID: "fb-alice",
+		Username:    "alice",
+		Settings:    1,
+	}, true)
+
+	repo.allowedNotifTypes[1] = []int{1, 2}
+	repo.notificationBefore[1] = "3 days"
+	repo.languages[1] = "es"
+	repo.pushEnabled[1] = true
+
+	svc := user_service.NewUserService(
+		repo,
+		&mockNotificationRepo{},
+		&mockS3Client{},
+		nil,
+	)
+
+	newAllowedTypes := []int{2, 3, 4}
+
+	profile, err := svc.UpdateProfile(
+		context.Background(),
+		"fb-alice",
+		user_service.UpdateProfileInput{
+			AllowedNotifTypes: &newAllowedTypes,
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !reflect.DeepEqual(repo.allowedNotifTypes[1], newAllowedTypes) {
+		t.Errorf(
+			"stored allowed notification types = %v, want %v",
+			repo.allowedNotifTypes[1],
+			newAllowedTypes,
+		)
+	}
+
+	settings, err := svc.GetSettings(context.Background(), "fb-alice")
+	if err != nil {
+		t.Fatalf("unexpected error retrieving settings: %v", err)
+	}
+
+	if !reflect.DeepEqual(settings.AllowedNotifTypes, newAllowedTypes) {
+		t.Errorf(
+			"allowed notification types = %v, want %v",
+			settings.AllowedNotifTypes,
+			newAllowedTypes,
+		)
+	}
+
+	if settings.NotificationBefore != "3 days" ||
+		settings.Language != "es" ||
+		!settings.PushEnabled ||
+		!settings.ShowPlans {
+		t.Error("changing allowed notification types must preserve other settings")
+	}
+
+	if profile.PushEnabled == nil || !*profile.PushEnabled {
+		t.Error("push-enabled should remain true in own profile")
+	}
+}
+
+func TestUpdateProfile_NotificationBefore(t *testing.T) {
+	repo := newMockUserRepo()
+	repo.addUser(user_model.User{
+		ID:          testID(1),
+		FirebaseUID: "fb-alice",
+		Username:    "alice",
+		Settings:    1,
+	}, true)
+
+	repo.notificationBefore[1] = "3 days"
+	repo.allowedNotifTypes[1] = []int{1, 2, 3}
+	repo.languages[1] = "es"
+	repo.pushEnabled[1] = true
+
+	svc := user_service.NewUserService(
+		repo,
+		&mockNotificationRepo{},
+		&mockS3Client{},
+		nil,
+	)
+
+	newNotificationBefore := "2 days"
+
+	profile, err := svc.UpdateProfile(
+		context.Background(),
+		"fb-alice",
+		user_service.UpdateProfileInput{
+			NotificationBefore: &newNotificationBefore,
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if repo.notificationBefore[1] != newNotificationBefore {
+		t.Errorf(
+			"stored notification-before = %q, want %q",
+			repo.notificationBefore[1],
+			newNotificationBefore,
+		)
+	}
+
+	settings, err := svc.GetSettings(context.Background(), "fb-alice")
+	if err != nil {
+		t.Fatalf("unexpected error retrieving settings: %v", err)
+	}
+
+	if settings.NotificationBefore != newNotificationBefore {
+		t.Errorf(
+			"notification-before = %q, want %q",
+			settings.NotificationBefore,
+			newNotificationBefore,
+		)
+	}
+
+	if !reflect.DeepEqual(settings.AllowedNotifTypes, []int{1, 2, 3}) ||
+		settings.Language != "es" ||
+		!settings.PushEnabled ||
+		!settings.ShowPlans {
+		t.Error("changing notification-before must preserve other settings")
+	}
+
+	if profile.PushEnabled == nil || !*profile.PushEnabled {
+		t.Error("push-enabled should remain true in own profile")
+	}
+}
+
+func TestUpdateProfile_InvalidSettings(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   user_service.UpdateProfileInput
+		repoErr error
+		wantErr error
+	}{
+		{
+			name: "invalid notification interval",
+			input: func() user_service.UpdateProfileInput {
+				interval := "invalid"
+				return user_service.UpdateProfileInput{
+					NotificationBefore: &interval,
+				}
+			}(),
+			repoErr: user_repository.ErrInvalidInterval,
+			wantErr: user_service.ErrInvalidInterval,
+		},
+		{
+			name: "invalid notification type",
+			input: func() user_service.UpdateProfileInput {
+				types := []int{999}
+				return user_service.UpdateProfileInput{
+					AllowedNotifTypes: &types,
+				}
+			}(),
+			repoErr: user_repository.ErrInvalidNotificationType,
+			wantErr: user_service.ErrInvalidNotificationType,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockUserRepo()
+
+			repo.addUser(user_model.User{
+				ID:          testID(1),
+				FirebaseUID: "fb-alice",
+				Username:    "alice",
+				Settings:    1,
+			}, true)
+
+			repo.notificationBefore[1] = "01:00:00"
+			repo.allowedNotifTypes[1] = []int{1, 2}
+			repo.languages[1] = "es"
+			repo.pushEnabled[1] = true
+
+			repo.updateSettingsErr = tt.repoErr
+
+			svc := user_service.NewUserService(
+				repo,
+				&mockNotificationRepo{},
+				&mockS3Client{},
+				nil,
+			)
+
+			_, err := svc.UpdateProfile(
+				context.Background(),
+				"fb-alice",
+				tt.input,
+			)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf(
+					"UpdateProfile() error = %v, want %v",
+					err,
+					tt.wantErr,
+				)
+			}
+		})
 	}
 }
 
@@ -1292,4 +1510,95 @@ func TestGetUserProfile_FirebaseUIDOnlyExposedToSelf(t *testing.T) {
 			t.Fatalf("expected firebase-uid %q in own profile JSON, got %q", "fb-alice", got)
 		}
 	})
+}
+
+func TestGetSettings(t *testing.T) {
+	var errSettingsRepository = errors.New("settings repository error")
+
+	expectedSettings := user_model.Settings{
+		ID:                 1,
+		ShowPlans:          true,
+		NotificationBefore: "2 days",
+		Language:           "ca",
+		PushEnabled:        true,
+		AllowedNotifTypes:  []int{1, 2, 3},
+	}
+
+	tests := []struct {
+		name    string
+		userID  string
+		setup   func(*mockUserRepo)
+		want    user_model.Settings
+		wantErr error
+	}{
+		{
+			name:   "valid user settings",
+			userID: "fb-alice",
+			setup: func(repo *mockUserRepo) {
+				alice := user_model.User{
+					ID:          testID(1),
+					FirebaseUID: "fb-alice",
+					Username:    "alice",
+					Settings:    1,
+				}
+
+				repo.addUser(alice, true)
+				repo.languages[1] = "ca"
+				repo.pushEnabled[1] = true
+				repo.allowedNotifTypes[1] = []int{1, 2, 3}
+				repo.notificationBefore[1] = "2 days"
+			},
+			want: expectedSettings,
+		},
+		{
+			name:    "user not found",
+			userID:  "fb-unknown",
+			setup:   func(repo *mockUserRepo) {},
+			wantErr: user_service.ErrUserNotFound,
+		},
+		{
+			name:   "repository error retrieving settings",
+			userID: "fb-alice",
+			setup: func(repo *mockUserRepo) {
+				alice := user_model.User{
+					ID:          testID(1),
+					FirebaseUID: "fb-alice",
+					Username:    "alice",
+					Settings:    1,
+				}
+
+				repo.addUser(alice, true)
+				repo.getSettingsErr = errSettingsRepository
+			},
+			wantErr: errSettingsRepository,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockUserRepo()
+			tt.setup(repo)
+
+			svc := user_service.NewUserService(
+				repo,
+				&mockNotificationRepo{},
+				&mockS3Client{},
+				nil,
+			)
+
+			got, err := svc.GetSettings(context.Background(), tt.userID)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("GetSettings() error = %v, want %v", err, tt.wantErr)
+			}
+
+			if tt.wantErr != nil {
+				return
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("GetSettings() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
 }
