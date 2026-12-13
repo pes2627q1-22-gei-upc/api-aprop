@@ -2,9 +2,9 @@ package s3_client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
-	"encoding/json"
 )
 
 func TestGetGenericImageURL(t *testing.T) {
