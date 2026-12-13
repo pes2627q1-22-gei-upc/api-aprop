@@ -47,20 +47,25 @@ type fakeEventRepository struct {
 	gotRecPageSize    int
 	gotRecPageOffset  int
 	popularErr        error
+	gotPopExcludeIDs  []int
 	categoryErr       error
 	// state is the state of the unofficial event; empty means Active
 	state      string
 	stateErr   error
 	stateCalls int
 	// Cancel
-	notified    int64
-	cancelErr   error
-	cancelCalls int
+	notified       int64
+	cancelErr      error
+	cancelCalls    int
+	gotSearchQuery string
+	gotSearchLang  string
 }
 
 func (f *fakeEventRepository) EventExists(id int) (bool, error) { return false, nil }
 
-func (r *fakeEventRepository) CreateAstronomical(id string, e event_model.Event) error { return nil }
+func (r *fakeEventRepository) CreateAstronomical(string, event_model.Event) (int, error) {
+	return 0, nil
+}
 
 func (f *fakeEventRepository) Cancel(_ context.Context, _ int) (int64, error) {
 	f.cancelCalls++
@@ -123,7 +128,8 @@ func (f *fakeEventRepository) ListRecommended(_ context.Context, userID pgtype.U
 	return f.recommendedEvents, f.recommendedErr
 }
 
-func (f *fakeEventRepository) GetPopular(_ int, _ int) ([]event_model.Event, error) {
+func (f *fakeEventRepository) GetPopular(_ int, _ int, excludeIDs ...int) ([]event_model.Event, error) {
+	f.gotPopExcludeIDs = append([]int(nil), excludeIDs...)
 	return nil, f.popularErr
 }
 
@@ -141,7 +147,9 @@ func (f *fakeEventRepository) ListMapEvents(_ context.Context, filter event_mode
 	return f.mapEvents, f.mapErr
 }
 
-func (f *fakeEventRepository) Search(_ context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (f *fakeEventRepository) Search(_ context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
+	f.gotSearchQuery = query
+	f.gotSearchLang = lang
 	return event_model.SearchResult{
 		Query:    query,
 		Total:    1,
@@ -168,6 +176,10 @@ func (m *mockS3Client) UploadAvatar(_ context.Context, _ string, _ string, _ str
 
 func (m *mockS3Client) UploadEventImage(_ context.Context, _ int, _ string, _ string, _ io.Reader) (string, error) {
 	return m.imageURL, m.imageErr
+}
+
+func (m *mockS3Client) GetGenericImageURL(_ context.Context, category string) (string, error) {
+	return "", nil
 }
 
 func (m *mockS3Client) DeleteAvatar(_ context.Context, _ string, _ string) error {
@@ -448,7 +460,7 @@ func TestSearchEvents(t *testing.T) {
 	svc := NewEventService(repo, nil, nil, nil, nil)
 
 	// Empty query returns 0 total
-	res, err := svc.SearchEvents(context.Background(), "", 0, 20)
+	res, err := svc.SearchEvents(context.Background(), "", "ca", 0, 20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -456,13 +468,25 @@ func TestSearchEvents(t *testing.T) {
 		t.Errorf("expected empty search result, got %+v", res)
 	}
 
-	// Non-empty query searches repo
-	res, err = svc.SearchEvents(context.Background(), "jazz", 0, 20)
+	// Non-empty query forwards trimmed query and language
+	res, err = svc.SearchEvents(context.Background(), "  concierto  ", "es", 0, 20)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if res.Total != 1 || len(res.Events) != 1 {
 		t.Errorf("unexpected search result: %+v", res)
+	}
+	if repo.gotSearchQuery != "concierto" || repo.gotSearchLang != "es" {
+		t.Errorf("repo.Search called with (%q, %q), want (%q, %q)", repo.gotSearchQuery, repo.gotSearchLang, "concierto", "es")
+	}
+
+	// Empty or unknown language defaults to ca
+	_, err = svc.SearchEvents(context.Background(), "exposicio", "", 0, 20)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.gotSearchLang != "ca" {
+		t.Errorf("empty lang normalized to %q, want %q", repo.gotSearchLang, "ca")
 	}
 }
 
@@ -1089,5 +1113,89 @@ func TestFormatUnofficialSchedule(t *testing.T) {
 				t.Errorf("formatUnofficialSchedule(%v, %v) = %q, want %q", tt.start, tt.end, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGetPopularEvents_ForwardsExcludeIDs(t *testing.T) {
+	repo := &fakeEventRepository{}
+	svc := NewEventService(repo, nil, nil, nil, nil)
+	if _, err := svc.GetPopularEvents(5, 0, 970, 971); err != nil {
+		t.Fatalf("GetPopularEvents: %v", err)
+	}
+	if len(repo.gotPopExcludeIDs) != 2 || repo.gotPopExcludeIDs[0] != 970 || repo.gotPopExcludeIDs[1] != 971 {
+		t.Errorf("repo received excludeIDs = %v, want [970 971]", repo.gotPopExcludeIDs)
+	}
+}
+
+type fakeGencatClient struct {
+	pages [][]event_model.Event
+}
+
+func (f *fakeGencatClient) FetchEvents(_ context.Context, pageNumber int, _ int) ([]event_model.Event, error) {
+	if pageNumber <= 0 || pageNumber > len(f.pages) {
+		return nil, nil
+	}
+	return f.pages[pageNumber-1], nil
+}
+
+type recordingTranslationWarmer struct {
+	batches [][]event_model.Event
+}
+
+func (r *recordingTranslationWarmer) WarmEvents(_ context.Context, events []event_model.Event) {
+	cp := make([]event_model.Event, len(events))
+	copy(cp, events)
+	r.batches = append(r.batches, cp)
+}
+
+func TestTranslationWarmerCalledOnIngestionAndUnofficialWrites(t *testing.T) {
+	var creator pgtype.UUID
+	if err := creator.Scan(validUserID); err != nil {
+		t.Fatal(err)
+	}
+	gencat := &fakeGencatClient{
+		pages: [][]event_model.Event{
+			{{ID: 101, Code: 1001, Title: "Concert"}, {ID: 102, Code: 1002, Title: "Teatre"}},
+		},
+	}
+	repo := &fakeEventRepository{
+		created:  event_model.Event{ID: 201},
+		getEvent: event_model.Event{ID: 201, Title: "Antic", Creator: creator, DateCreated: time.Now().UTC().Add(-24 * time.Hour)},
+	}
+	warmer := &recordingTranslationWarmer{}
+	svc := NewEventService(repo, nil, gencat, nil, nil).WithTranslationWarmer(warmer)
+
+	if err := svc.LoadOfficialEvents(context.Background(), 10); err != nil {
+		t.Fatalf("LoadOfficialEvents: %v", err)
+	}
+	if len(warmer.batches) != 1 || len(warmer.batches[0]) != 2 || warmer.batches[0][0].ID != 101 {
+		t.Fatalf("expected 1 warmed ingestion batch with 2 events, got %+v", warmer.batches)
+	}
+
+	start := time.Now().UTC().Add(24 * time.Hour)
+	created, err := svc.CreateUnofficialEvent(context.Background(), validUserID, event_model.Event{
+		Title:       "Taller nou",
+		Description: "Descripció",
+		Categories:  []string{"Art"},
+		StartDate:   start,
+	})
+	if err != nil {
+		t.Fatalf("CreateUnofficialEvent: %v", err)
+	}
+	if len(warmer.batches) != 2 || len(warmer.batches[1]) != 1 || warmer.batches[1][0].ID != created.ID {
+		t.Fatalf("expected warmed created event, got %+v", warmer.batches)
+	}
+
+	updated, err := svc.UpdateUnofficialEvent(context.Background(), 201, event_model.Event{
+		Title:       "Taller editat",
+		Description: "Descripció nova",
+		Categories:  []string{"Art"},
+		StartDate:   start,
+	})
+	if err != nil {
+		t.Fatalf("UpdateUnofficialEvent: %v", err)
+	}
+	if len(warmer.batches) != 3 || len(warmer.batches[2]) != 1 || warmer.batches[2][0].ID != updated.ID {
+		t.Fatalf("expected warmed updated event, got %+v", warmer.batches)
 	}
 }

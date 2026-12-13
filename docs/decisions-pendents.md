@@ -846,6 +846,44 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + webapp + PO
 - **Resolució:**
 
+### DP-066 · La cerca en castellà i anglès depèn de traduccions ja desades (#363)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · Cursor (Grok 4.7) · Taiga #363
+- **Context:** `internal/repositories/postgres/queries/search.sql` (`SearchEventsWithRelevance`, `CountSearchEvents`) i la taula `EventTranslations`.
+- **Dubte:** amb `lang=es` o `lang=en`, el títol i la descripció traduïts només encaixen si ja existeix la fila de `EventTranslations` d'aquell idioma. Aquestes files es creen de manera mandrosa, quan algú demana la traducció de l'esdeveniment, així que un esdeveniment que encara no s'ha traduït no es troba pel text traduït (el títol, la descripció, el lloc i el municipi en català sí que es comparen sempre). La cerca tampoc mira `SourceHash`: una traducció obsoleta, amb el text en català ja canviat, continua encaixant.
+- **Opcions:** A) deixar la cerca sobre la cau tal com està i documentar-ho · B) traduir sota demanda els candidats abans de cercar · C) ignorar les files amb `SourceHash` desfasat, o indexar el text traduït en crear o modificar l'esdeveniment.
+- **Provisionalment:** A. `TODO(DP-066)` a `search.sql`.
+- **Qui decideix:** backend
+- **Resolució:**
+
+### DP-067 · Deduplicació d'esdeveniments oficials multi-seu de Gencat i `excludeIds` a `GET /events/popular` (#362)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · branca `fix/activitats-duplicades-362` (Taiga issue #362)
+- **Context:** `migrations/000046_deduplicate_official_events`, `queries/events.sql`, `queries/recommendations.sql`, `queries/search.sql`, `event_repository.go` (`CreateOrReplace`, `GetPopular`), `event_handler.go` (`GetPopularEvents`), `gencat_client.go`.
+- **Dubte / supòsits:**
+  1. **Esdeveniments oficials multi-seu a Gencat:** el dataset `rhpv-yr4f` retorna diverses files amb el mateix `codi` i títol però diferent `espai`/`municipi` (p. ex. «9è Festival Reteena» en 5 cinemes, «Vesprades teatrals» en 4 municipis). A més, `EqualEventExists` comparava totes les 26 columnes i qualsevol actualització de Gencat inseria una fila nova.
+  2. **Estratègia triada (relacionada amb DP-005):** `CreateOrReplace` fa upsert per `(code, place, municipality)` (amb fallback a `EqualEventExists` només si `code <= 0`), conservant una fila per seu perquè el mapa (`GET /events/map`) mostri totes les ubicacions, i els llistats/feeds (`GET /events`, `GET /events/popular`, `GET /events/recommended`, `GET /events/search` + `CountSearchEvents`) dedupliquen per `oe.code` (sense tocar no oficials ni astronòmics amb `code IS NULL`). La migració `000046` només elimina duplicats exactes de `(code, place, municipality)` sense referències d'usuari (conserva qualsevol fila amb inscripcions, valoracions, missatges o notificacions). Entre les còpies sense referències es conserva la de `id` més baix, que és la que torna a actualitzar `FindOfficialEventByCodeAndLocation`.
+  3. **Solapament entre «Per a tu» i «Destacades»:** `GET /events/popular` no exclou automàticament les recomanacions de l'usuari perquè el backend no sap si el client mostra «Per a tu» ni quants elements hi mostra (i `GET /events/popular` també s'usa de manera independent). S'hi ha afegit el paràmetre opcional `excludeIds` (llista d'IDs positius separats per comes o repetits, màx. 100; exclou també altres seus oficials amb el mateix `code`) perquè el frontend pugui excloure les activitats de «Per a tu» sense trencar la paginació.
+  4. **Clau d'upsert i dates d'inici (dades reals, consultades el 2026-12-12 a `rhpv-yr4f`):** entre els esdeveniments actius (`data_fi IS NULL OR data_fi >= avui`, 1.609 files) només 1 grup `(codi, espai, municipi)` té més d'una fila i cap té més d'una `data_inici`; per tant la clau no fusiona ara activitats actives amb dates diferents i no s'hi afegeix la data d'inici. Considerant tot l'històric (69.940 files), 646 grups tenen diverses `data_inici` (reedicions d'un mateix `codi`): amb l'upsert, la reedició sobreescriu la fila anterior (que ja ha acabat). Si Gencat comencés a publicar dues dates actives simultànies amb el mateix `codi`/espai, caldria afegir `start-date` a la clau.
+  5. **La migració `000046` també conserva** les files referenciades per `PreferenceTestProgress` (té `ON DELETE CASCADE`). `num-signups` de `/events/popular` es calcula per la seu triada, no per tot el `code`.
+  6. **No provat contra PostgreSQL/Supabase localment:** els tests unitaris i de sincronització/idempotència de migracions passen; els tests d'integració (`event_dedup_integration_test.go`) s'executen a la CI contra PostgreSQL 17 i Supabase local.
+- **Opcions:** A) upsert per `(code, place, municipality)` + deduplicació per `code` als llistats + `excludeIds` opcional a `/events/popular` · B) col·lapsar tots els multi-seu a una única fila per `code` a la BD (es perden les altres seus al mapa) · C) excloure automàticament al backend els primers N recomanats dins `/events/popular`.
+- **Provisionalment:** A (`TODO(DP-067)` a `000046_deduplicate_official_events.up.sql`, `event_repository.go` i `event_handler.go`).
+- **Qui decideix:** backend + frontend
+- **Resolució:**
+
+### DP-068 · Traducció asíncrona no bloquejant i pre-escalfament en segon pla (#364)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · branca `fix/traduccio-sincrona-364` (Taiga issue #364)
+- **Context:** `internal/services/translation_service/translation_service.go`, `internal/services/event_service/event_service.go`, `cmd/app/main.go`. Relacionada amb DP-043, DP-047, DP-049 i DP-066.
+- **Dubte:** la issue #364 demana no bloquejar les respostes de cerca, mapa i test d'interessos durant 12 s: retornar els textos ja caixejats immediatament o amb un timeout molt curt, i omplir la cau en segon pla. Queden per confirmar els llindars operatius: (1) 0 ms d'espera síncrona a llistats/cerca/mapa/test (retornen català/cau parcial al primer miss en fred i omplen en segon pla) vs esperar un pressupost curt (p. ex. 500–1000 ms); (2) timeout síncron de 2 s per a `TranslateEvent` (detall individual, amb fallback a cua de fons si expira) i `TranslateNotifications`; (3) paràmetres del pool de fons (`maxBGWorkers = 3`, `maxHighQueueSize = 512`, `maxLowQueueSize = 8192`, `maxEnqueuePerRequest = 50`, `bgTranslateTimeout = 30 s`) i pre-escalfament en ingerir Gencat i en crear/editar no oficials.
+- **Abast addicional:** `TranslateEvents` també l'usen les llistes d'agenda i d'apuntats de `signup_handler` i `user_handler`; ara són cau-primer (retornen català a la primera petició en fred i s'omplen en segon pla). `TranslateNotifications` encua com a feina de fons els títols que no ha pogut traduir dins els 2 s. Els workers de fons fan backoff exponencial (1 s fins a 30 s, es reinicia amb èxit) davant errors del traductor i buiden la cua de baixa prioritat després de 5 fallades consecutives.
+- **Seguiments possibles (no fets):** substituir una feina encuada quan l'esdeveniment canvia (hash) i fer l'upsert a nivell de BD en lloc de llegir i escriure sota `saveMu`.
+- **Opcions:** A) 0 ms d'espera síncrona a `TranslateEvents`/`TranslateMapEvents`/`TranslateTestQuestions` + cua prioritzada de fons amb deduplicació `(lang, eventID)` + pre-escalfament a la ingesta i 2 s a `TranslateEvent`/`TranslateNotifications` · B) esperar un timeout curt (p. ex. 500–1000 ms) també als llistats i al test.
+- **Provisionalment:** A (`TODO(DP-068)` a `internal/services/translation_service/translation_service.go`). Una escriptura parcial (pregunta del test o títol d'avís) no substitueix una fila que ja té camps que aquella escriptura deixaria en blanc.
+- **Qui decideix:** backend + equip
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

@@ -15,3 +15,8 @@ const (
 func Valid(lang string) bool {
 	return lang == Catalan || lang == Spanish || lang == English
 }
+
+// TargetLanguages returns the supported languages that require translation from Default.
+func TargetLanguages() []string {
+	return []string{Spanish, English}
+}

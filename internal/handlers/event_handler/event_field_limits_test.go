@@ -56,9 +56,11 @@ func (r *recordingEventRepo) ListRecommended(context.Context, pgtype.UUID, int, 
 	return nil, nil
 }
 
-func (r *recordingEventRepo) GetPopular(int, int) ([]event_model.Event, error) { return nil, nil }
+func (r *recordingEventRepo) GetPopular(int, int, ...int) ([]event_model.Event, error) {
+	return nil, nil
+}
 
-func (r *recordingEventRepo) Search(context.Context, string, int, int) (event_model.SearchResult, error) {
+func (r *recordingEventRepo) Search(context.Context, string, string, int, int) (event_model.SearchResult, error) {
 	return event_model.SearchResult{}, nil
 }
 
@@ -84,7 +86,9 @@ func (r *recordingEventRepo) GetReceivedRatings(int) ([]event_model.ReceivedRati
 
 func (r *recordingEventRepo) Cancel(context.Context, int) (int64, error) { return 0, nil }
 
-func (r *recordingEventRepo) CreateAstronomical(string, event_model.Event) error { return nil }
+func (r *recordingEventRepo) CreateAstronomical(string, event_model.Event) (int, error) {
+	return 0, nil
+}
 
 func TestEventFieldLimitsHandler(t *testing.T) {
 	start := time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339)

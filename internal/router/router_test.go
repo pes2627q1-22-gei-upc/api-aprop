@@ -35,7 +35,7 @@ func (s *stubEventService) GetRecommendedEvents(_ context.Context, _ string, _ i
 	return []event_model.Event{}, nil
 }
 
-func (s *stubEventService) GetPopularEvents(_ int, _ int) ([]event_model.Event, error) {
+func (s *stubEventService) GetPopularEvents(_ int, _ int, _ ...int) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
 }
 
@@ -79,7 +79,7 @@ func (s *stubEventService) GetCategory(_ int) (event_model.Category, error) {
 	return event_model.Category{}, nil
 }
 
-func (s *stubEventService) SearchEvents(_ context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (s *stubEventService) SearchEvents(_ context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	return event_model.SearchResult{}, nil
 }
 

@@ -17,6 +17,7 @@ import (
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/clients/talaia_client"
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/language_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
@@ -32,6 +33,7 @@ type EventService struct {
 	s3Client             s3_client.EventImageUploader
 	userRepository       user_repository.Repository
 	textModerator        TextModerator
+	translationWarmer    TranslationWarmer
 }
 
 // textModerationTimeout bounds the automatic check of the text of an event, so it never delays the response much.
@@ -41,6 +43,11 @@ const textModerationTimeout = 5 * time.Second
 // alert for the moderators (US #306).
 type TextModerator interface {
 	Moderate(ctx context.Context, id int, title, description string) error
+}
+
+// TranslationWarmer enqueues ingested or edited events for asynchronous background translation.
+type TranslationWarmer interface {
+	WarmEvents(ctx context.Context, events []event_model.Event)
 }
 
 func NewEventService(eventRepository event_repository.Repository, preferenceRepository preference_repository.Repository, gencatClient gencat_client.Client, s3Client s3_client.EventImageUploader, talaiaClient talaia_client.Client) *EventService {
@@ -63,6 +70,20 @@ func (s *EventService) WithUserRepository(r user_repository.Repository) *EventSe
 func (s *EventService) WithTextModerator(m TextModerator) *EventService {
 	s.textModerator = m
 	return s
+}
+
+// WithTranslationWarmer pre-warms event translations asynchronously on ingestion and unofficial event writes.
+func (s *EventService) WithTranslationWarmer(w TranslationWarmer) *EventService {
+	s.translationWarmer = w
+	return s
+}
+
+// warmTranslations enqueues events for asynchronous background translation; it never fails the caller.
+func (s *EventService) warmTranslations(ctx context.Context, events []event_model.Event) {
+	if s.translationWarmer == nil || len(events) == 0 {
+		return
+	}
+	s.translationWarmer.WarmEvents(ctx, events)
 }
 
 // moderateText checks the text of an unofficial event that was just stored. The check only alerts the moderators: a
@@ -161,21 +182,6 @@ func (s *EventService) GetRecommendedEvents(ctx context.Context, userid string, 
 }
 
 func (s *EventService) ListEvents(params map[string]any) ([]event_model.Event, error) {
-	if q, ok := params["search"].(string); ok && strings.TrimSpace(q) != "" {
-		pageNum := 0
-		if pn, ok := params["pageNum"].(int); ok {
-			pageNum = pn
-		}
-		pageSize := 20
-		if ps, ok := params["pageSize"].(int); ok && ps > 0 {
-			pageSize = ps
-		}
-		res, err := s.eventRepository.Search(context.Background(), strings.TrimSpace(q), pageNum, pageSize)
-		if err != nil {
-			return nil, err
-		}
-		return res.Events, nil
-	}
 	events, err := s.eventRepository.List(params)
 	if errors.Is(err, event_repository.ErrInvalidFilter) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidFilter, err)
@@ -183,7 +189,7 @@ func (s *EventService) ListEvents(params map[string]any) ([]event_model.Event, e
 	return events, err
 }
 
-func (s *EventService) SearchEvents(ctx context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (s *EventService) SearchEvents(ctx context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
 		return event_model.SearchResult{
@@ -194,7 +200,10 @@ func (s *EventService) SearchEvents(ctx context.Context, query string, pageNum, 
 			Events:   []event_model.Event{},
 		}, nil
 	}
-	return s.eventRepository.Search(ctx, trimmed, pageNum, pageSize)
+	if !language_model.Valid(lang) {
+		lang = language_model.Default
+	}
+	return s.eventRepository.Search(ctx, trimmed, lang, pageNum, pageSize)
 }
 
 func (s *EventService) ListMapEvents(ctx context.Context, filter event_model.MapFilter) ([]event_model.MapEvent, error) {
@@ -218,8 +227,8 @@ func (s *EventService) ListMapEvents(ctx context.Context, filter event_model.Map
 	return events, nil
 }
 
-func (s *EventService) GetPopularEvents(pageSize int, pageNum int) ([]event_model.Event, error) {
-	events, err := s.eventRepository.GetPopular(pageSize, pageNum)
+func (s *EventService) GetPopularEvents(pageSize int, pageNum int, excludeIDs ...int) ([]event_model.Event, error) {
+	events, err := s.eventRepository.GetPopular(pageSize, pageNum, excludeIDs...)
 	if errors.Is(err, event_repository.ErrInvalidFilter) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidFilter, err)
 	}
@@ -257,6 +266,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 		return ret, err
 	}
 	s.moderateText(ctx, ret)
+	s.warmTranslations(ctx, []event_model.Event{ret})
 	return ret, nil
 }
 
@@ -311,6 +321,7 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 		return event_model.Event{}, err
 	}
 	s.moderateText(ctx, updated)
+	s.warmTranslations(ctx, []event_model.Event{updated})
 	return updated, nil
 }
 
@@ -432,11 +443,16 @@ func (s *EventService) LoadOfficialEvents(ctx context.Context, pageSize int) err
 		if len(events) < pageSize {
 			end = true
 		}
+		stored := make([]event_model.Event, 0, len(events))
 		for _, e := range events {
-			if _, err := s.eventRepository.CreateOrReplace(e); err != nil {
+			saved, err := s.eventRepository.CreateOrReplace(e)
+			if err != nil {
 				log.Printf("store official event %d: %v", e.Code, err)
+				continue
 			}
+			stored = append(stored, saved)
 		}
+		s.warmTranslations(ctx, stored)
 
 		total += len(events)
 		log.Printf("events loaded: %d", total)
@@ -452,8 +468,20 @@ func (s *EventService) LoadAstronomicalEvents(ctx context.Context) error {
 		return fmt.Errorf("error loading talaia events: %v", err)
 	}
 	for id, event := range events {
-		if err := s.eventRepository.CreateAstronomical(id, event); err != nil {
+		eventid, err := s.eventRepository.CreateAstronomical(id, event)
+		if err != nil {
 			log.Printf("store official event %s: %v", id, err)
+		}
+		if eventid > 0 && len(event.Categories) == 2 {
+			img, err := s.s3Client.GetGenericImageURL(ctx, event.Categories[1])
+			if err != nil {
+				log.Printf("get talaia image for event %d: %v", eventid, err)
+			} else {
+				err := s.eventRepository.UpdateImage(ctx, eventid, img)
+				if err != nil {
+					log.Printf("store talaia image for event %d: %v", eventid, err)
+				}
+			}
 		}
 	}
 	return nil

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/language_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
@@ -228,51 +229,67 @@ func updateEvent(ctx context.Context, q *sqlc.Queries, id int, e event_model.Eve
 	return row, nil
 }
 
-// CreateOrReplace updates the event if its ID already exists, otherwise creates it.
+// CreateOrReplace updates an existing official event matching its Gencat code and location
+// (falling back to full-field matching when code is absent), or creates a new official event.
+// TODO(DP-067): multi-venue Gencat rows share the same code with distinct place/municipality;
+// they are stored per venue (for the map) and deduplicated by code in list/feed/search queries.
 func (r *EventRepository) CreateOrReplace(e event_model.Event) (event_model.Event, error) {
-	id, err := r.queries.EqualEventExists(context.Background(), sqlc.EqualEventExistsParams{
-		Title:        e.Title,
-		Subtitle:     toText(e.Subtitle),
-		Description:  toText(e.Description),
-		Schedule:     toText(e.Schedule),
-		Url:          toText(e.URL),
-		Tickets:      toText(e.Tickets),
-		Ticketsurl:   toText(e.TicketsURL),
-		Free:         e.Free,
-		Permanent:    e.Permanent,
-		Modality:     toText(e.Modality),
-		Relatedurls:  toText(e.RelatedURLs),
-		Urlnames:     toText(e.URLnames),
-		Images:       toText(e.Images),
-		Videos:       toText(e.Videos),
-		Email:        toText(e.Email),
-		Place:        toText(e.Place),
-		Latitude:     toPGXFloat(e.Latitude),
-		Longitude:    toPGXFloat(e.Longitude),
-		PostalCode:   toText(e.PostalCode),
-		Municipality: toText(e.Municipality),
-		Region:       toText(e.Region),
-		Address:      toText(e.Address),
-		Phone:        toText(e.Phone),
-		Activityurl:  toText(e.ActivityURL),
-		Startdate:    toNullableTimestamptz(e.StartDate),
-		Enddate:      toNullableTimestamptz(e.EndDate),
-	})
+	ctx := context.Background()
+	var (
+		id  int32
+		err error
+	)
+	if e.Code > 0 {
+		id, err = r.queries.FindOfficialEventByCodeAndLocation(ctx, sqlc.FindOfficialEventByCodeAndLocationParams{
+			Code:         e.Code,
+			Place:        toText(e.Place),
+			Municipality: toText(e.Municipality),
+		})
+	} else {
+		id, err = r.queries.EqualEventExists(ctx, sqlc.EqualEventExistsParams{
+			Title:        e.Title,
+			Subtitle:     toText(e.Subtitle),
+			Description:  toText(e.Description),
+			Schedule:     toText(e.Schedule),
+			Url:          toText(e.URL),
+			Tickets:      toText(e.Tickets),
+			Ticketsurl:   toText(e.TicketsURL),
+			Free:         e.Free,
+			Permanent:    e.Permanent,
+			Modality:     toText(e.Modality),
+			Relatedurls:  toText(e.RelatedURLs),
+			Urlnames:     toText(e.URLnames),
+			Images:       toText(e.Images),
+			Videos:       toText(e.Videos),
+			Email:        toText(e.Email),
+			Place:        toText(e.Place),
+			Latitude:     toPGXFloat(e.Latitude),
+			Longitude:    toPGXFloat(e.Longitude),
+			PostalCode:   toText(e.PostalCode),
+			Municipality: toText(e.Municipality),
+			Region:       toText(e.Region),
+			Address:      toText(e.Address),
+			Phone:        toText(e.Phone),
+			Activityurl:  toText(e.ActivityURL),
+			Startdate:    toNullableTimestamptz(e.StartDate),
+			Enddate:      toNullableTimestamptz(e.EndDate),
+		})
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r.Create(e, true, nil)
 	}
 	if err != nil {
-		return event_model.Event{}, fmt.Errorf("check event %d: %w", e.ID, err)
+		return event_model.Event{}, fmt.Errorf("check event code %d: %w", e.Code, err)
 	}
 	return r.Update(int(id), e, true)
 }
 
-func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) error {
+func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) (int, error) {
 	ctx := context.Background()
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() {
 		_ = tx.Rollback(ctx)
@@ -292,18 +309,16 @@ func (r *EventRepository) CreateAstronomical(id string, e event_model.Event) err
 		Longitude:      toPGXFloat(e.Longitude),
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	eventid, _ := eid.(int32)
 
-	if eventid != 0 {
-		err = setCategories(ctx, qtx, int(eventid), e.Categories, true, true)
-		if err != nil {
-			return err
-		}
+	err = setCategories(ctx, qtx, int(eventid), e.Categories, true, true)
+	if err != nil {
+		return 0, err
 	}
 
-	return tx.Commit(ctx)
+	return int(eventid), tx.Commit(ctx)
 }
 
 // Delete removes the event together with its sign-ups, ratings, messages, notifications, categories,
@@ -682,21 +697,29 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 	}
 }
 
-func (r *EventRepository) Search(ctx context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (r *EventRepository) Search(ctx context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	if pageSize <= 0 {
 		pageSize = 20
 	}
 	if pageNum < 0 {
 		pageNum = 0
 	}
+	if !language_model.Valid(lang) {
+		lang = language_model.Default
+	}
+	pattern := likeEscaper.Replace(query)
 
-	total, err := r.queries.CountSearchEvents(ctx, query)
+	total, err := r.queries.CountSearchEvents(ctx, sqlc.CountSearchEventsParams{
+		Lang:  lang,
+		Query: pattern,
+	})
 	if err != nil {
 		return event_model.SearchResult{}, fmt.Errorf("count search events %q: %w", query, err)
 	}
 
 	rows, err := r.queries.SearchEventsWithRelevance(ctx, sqlc.SearchEventsWithRelevanceParams{
-		Query:  query,
+		Query:  pattern,
+		Lang:   lang,
 		Limit:  int32(pageSize),
 		Offset: int32(pageNum * pageSize),
 	})
@@ -842,11 +865,22 @@ func getPopularToGetEventRow(row sqlc.GetPopularEventsRow) sqlc.GetEventRow {
 	}
 }
 
-func (r *EventRepository) GetPopular(pageSize int, pageNum int) ([]event_model.Event, error) {
+func (r *EventRepository) GetPopular(pageSize int, pageNum int, excludeIDs ...int) ([]event_model.Event, error) {
 	if pageSize < 0 || pageNum < 0 {
 		return nil, fmt.Errorf("popular events: %w: pageSize and pageNum must not be negative", event_repository.ErrInvalidFilter)
 	}
-	rows, err := r.queries.GetPopularEvents(context.Background(), sqlc.GetPopularEventsParams{Limit: int32(pageSize), Offset: int32(pageSize * pageNum)})
+	ids32 := make([]int32, 0, len(excludeIDs))
+	for _, id := range excludeIDs {
+		if id <= 0 {
+			return nil, fmt.Errorf("popular events: %w: excludeIds must contain positive integers", event_repository.ErrInvalidFilter)
+		}
+		ids32 = append(ids32, int32(id))
+	}
+	rows, err := r.queries.GetPopularEvents(context.Background(), sqlc.GetPopularEventsParams{
+		Limit:      int32(pageSize),
+		Offset:     int32(pageSize * pageNum),
+		ExcludeIds: ids32,
+	})
 	if err != nil {
 		return []event_model.Event{}, err
 	}
