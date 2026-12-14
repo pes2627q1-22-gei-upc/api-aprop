@@ -53,7 +53,7 @@ Aquest repositori conté el **backend en Go** (`cmd/app`), dissenyat sense frame
 | 📅 **Inscripcions i agenda** | Inscripció i baixa a esdeveniments, llistat d'inscripcions i d'activitats assistides, confirmació d'assistència, valoracions d'esdeveniments i de creadors, xat exclusiu per a inscrits (R11) i exportació a Google Calendar. |
 | 👥 **Social, perfil i XP** | Sincronització Firebase Auth ↔ PostgreSQL, perfil propi i públic, cerca d'usuaris, sol·licituds d'amistat, bloquejos, historial i càlcul d'XP/nivells/insígnies, avatars privats amb URLs signades i baixa transaccional RGPD (`DELETE /users/me`). |
 | 🔔 **Notificacions i i18n** | Bústia de notificacions, recordatoris automàtics (cada 5 min), recordatoris de valoració, recomanacions proactives, enviament push via FCM (*outbox* periòdic) i traducció d'esdeveniments/avisos (`ca`/`es`/`en`) amb cau a BD. |
-| 🛡️ **Moderació i integracions** | Panell `/admin/*` protegit per `RequireAdmin` (revisió d'esdeveniments no oficials, detecció lèxica de text, escaneig d'imatges, resolució de denúncies i gestió d'usuaris) i estimació de congestió per a Mobilicat (`POST /api/v1/congestion/estimate`). |
+| 🛡️ **Moderació i integracions** | Panell `/admin/*` protegit per `RequireAdmin` (revisió d'esdeveniments no oficials, detecció de text il·lícit amb diccionari i IA, escaneig d'imatges, resolució de denúncies i gestió d'usuaris) i estimació de congestió per a Mobilicat (`POST /api/v1/congestion/estimate`). |
 
 ---
 
@@ -116,7 +116,7 @@ flowchart LR
 
 En arrencar el servidor, el binari executa automàticament:
 1. **Migracions d'esquema:** aplica les migracions incrustades (`migrations/`) sincronitzades amb `supabase/migrations/`.
-2. **Càrrega diària (i a l'arrencada):** ingesta d'esdeveniments oficials (Gencat) i astronòmics (Talaia), *backfill* de moderació lèxica, recordatoris de valoració i notificacions de recomanació.
+2. **Càrrega diària (i a l'arrencada):** ingesta d'esdeveniments oficials (Gencat) i astronòmics (Talaia), *backfill* de moderació de text, recordatoris de valoració i notificacions de recomanació.
 3. **Recordatoris d'esdeveniments:** comprova i genera avisos cada **5 minuts**.
 4. **Enviament push (FCM):** despaxa les notificacions pendents segons `PUSH_DISPATCH_INTERVAL` (per defecte `30s`) quan hi ha credencials de Firebase configurades.
 
@@ -221,7 +221,7 @@ L'aplicació carrega automàticament `.env` (i cau a `.env.example` si falta alg
 | `DB_POOL_SIZE` | *(per defecte pgxpool)* | Nombre màxim de connexions del pool. |
 | `CORS_ALLOWED_ORIGINS` | *(buit)* | Orígens de navegador permesos separats per comes (el comodí `*` s'ignora). |
 | `CORS_ADMIN_ORIGINS` | *(buit)* | Orígens addicionals de la webapp d'administració afegits a CORS. |
-| `TEXT_MODERATION` | `lexical` | Moderació automàtica de text en esdeveniments no oficials (`lexical` o `off`). |
+| `TEXT_MODERATION` | `ai` | Moderació automàtica de text en esdeveniments no oficials: `ai` (diccionari i, si no troba res, el model de `GROQ_*`/`GEMINI_*`), `lexical` (només diccionari) o `off`. |
 | `GEMINI_API_KEY` | *(buit)* | Clau de Google Gemini usada com a còpia de seguretat si fallen totes les claus de Groq. |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Model de Gemini per al *fallback* de l'assistent. |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | *(buit)* | Necessàries per pujar avatars (`avatars`) i cartells (`event-images`). Sense elles respon `503`. |

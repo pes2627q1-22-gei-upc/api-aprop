@@ -105,7 +105,8 @@ const (
 	pushEnvDispatchInterval     = "PUSH_DISPATCH_INTERVAL" // optional, a Go duration, defaults to defaultPushDispatchInterval
 	defaultPushDispatchInterval = 30 * time.Second
 
-	// Automatic check of the text of the unofficial events (US #306): "lexical" (default) or "off"
+	// Automatic check of the text of the unofficial events (US #306): "ai" (default, lexicon + language model),
+	// "lexical" or "off"
 	textModerationEnv = "TEXT_MODERATION" // optional
 )
 
@@ -340,7 +341,7 @@ func main() {
 	if accountDisabler != nil {
 		moderationService.WithAccountDisabler(accountDisabler)
 	}
-	textModerator := newTextModerator(moderationRepository)
+	textModerator := newTextModerator(moderationRepository, chatClient)
 	if textModerator != nil {
 		eventService.WithTextModerator(textModerator)
 	}
@@ -456,15 +457,17 @@ func main() {
 }
 
 // newTextModerator returns the automatic check of the text of the unofficial events, or nil when TEXT_MODERATION=off.
-func newTextModerator(store text_moderation_service.Store) *text_moderation_service.Moderator {
+func newTextModerator(store text_moderation_service.Store, chatClient groq_client.Client) *text_moderation_service.Moderator {
 	switch mode := os.Getenv(textModerationEnv); mode {
-	case "", "lexical":
+	case "", "ai":
+		return text_moderation_service.NewModerator(text_moderation_service.NewAIChecker(chatClient), store)
+	case "lexical":
 		return text_moderation_service.NewModerator(text_moderation_service.NewLexicalChecker(), store)
 	case "off":
 		log.Printf("%s=off: the text of the unofficial events is not checked", textModerationEnv)
 		return nil
 	default:
-		log.Fatalf("invalid %s %q: use lexical or off", textModerationEnv, mode)
+		log.Fatalf("invalid %s %q: use ai, lexical or off", textModerationEnv, mode)
 		return nil
 	}
 }

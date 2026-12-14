@@ -884,6 +884,22 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + equip
 - **Resolució:**
 
+### DP-069 · Detecció de text il·lícit amb diccionari i model d'IA (#328)
+- **Estat:** oberta
+- **Obert per:** 2026-12-14 · Claude Code (Opus 5.5) · branca `fix/deteccio-contingut-illicit` (amplia el punt 1 de DP-058)
+- **Context:** `text_moderation_service` (`ai_checker.go`, `text_moderation.go`, `moderator.go`), `TEXT_MODERATION`.
+- **Dubte / supòsits:**
+  1. **No s'usa `@bielgennaro/content-moderation`** (opció proposada, amb traducció prèvia amb Cloudflare Workers): és JavaScript, no té català i només compara paraules soltes. En una prova amb 28 textos va detectar 5 de 15 il·lícits i va avisar en 8 de 13 d'innocents («Fin de Año», «jota aragonesa», «María»). La prova es va fer sense traducció prèvia.
+  2. **Diccionari ampliat i després IA:** si el diccionari troba un terme, hi ha avís sense cridar el model; si no, el text s'envia al model del xatbot (Groq amb Gemini de reserva), que entén català, castellà, anglès i altres idiomes sense traduir. La puntuació és el pes de la categoria; s'hi afegeix «altres» (0,7).
+  3. **Si el model falla** (límit de 4 s, 429, resposta invàlida) no es desa cap resultat: l'esdeveniment queda sense comprovar i el *backfill* (arrencada i càrrega diària) ho torna a provar.
+  4. **Privacitat:** el títol i la descripció dels esdeveniments no oficials s'envien a Groq o Gemini. Són textos públics; no s'envia l'autor.
+  5. **Quota:** la clau de Groq provada admet 10 peticions per minut, compartides amb el xatbot si és la mateixa. Prova real (`eval_test.go`, `openai/gpt-oss-120b`): entre 0,2 i 1,7 s per text.
+  6. **Els esdeveniments ja comprovats no es tornen a comprovar** fins que s'editen.
+- **Opcions:** només diccionari (`TEXT_MODERATION=lexical`); comprovar en segon pla per no allargar `POST`/`PUT /events`; tornar a comprovar-ho tot posant `TextCheckedAt = NULL`.
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-069)` a `ai_checker.go`).
+- **Qui decideix:** backend + moderadors
+- **Resolució:**
+
 ## Resoltes
 
 (cap)
