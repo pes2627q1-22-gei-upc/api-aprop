@@ -4802,14 +4802,21 @@ components:
         event-title:
           type: string
           description: Títol de l'esdeveniment relacionat (traduït segons `lang` o l'idioma de l'usuari amb retorn a l'original)
+        event-schedule:
+          type: string
+          description: >
+            Horari de l'esdeveniment relacionat, si en té (traduït segons `lang` o l'idioma de l'usuari amb retorn a
+            l'original). Issue #395.
         read:
           type: boolean
         text:
           type: string
           description: >
-            Text llegible conservat per retrocompatibilitat i notificacions push. En les notificacions de tipus
-            `Administracio` (que inclouen el motiu de moderació en text lliure) es tradueix segons `lang` o l'idioma
-            de l'usuari amb retorn a l'original; en la resta de tipus es manté en català.
+            Text llegible en l'idioma de `lang` o de l'usuari (`ca`/`es`/`en`), el mateix que s'envia com a push (issue
+            #395). Es redacta a partir d'`action` i dels camps estructurats (`event-title`, `event-schedule`,
+            `friend-username` i el nom del nivell); els recordatoris i les recomanacions hi afegeixen l'horari. Les
+            notificacions `Administracio` (motiu de moderació en text lliure) es tradueixen senceres. Sense els camps
+            necessaris, o si la traducció falla, es retorna el text desat en català o amb el títol original.
 
     CreateNotificationRequest:
       type: object
