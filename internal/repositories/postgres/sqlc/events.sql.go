@@ -452,45 +452,50 @@ const getEvent = `-- name: GetEvent :many
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+left join users cu on cu.id = ue.creator
 left join eventcategories ec on e.id = ec.event left join categories c on ec.category = c.id
 WHERE e.id = $1
 `
 
 type GetEventRow struct {
-	ID           int32
-	Title        string
-	Subtitle     pgtype.Text
-	Description  pgtype.Text
-	Schedule     pgtype.Text
-	Tickets      pgtype.Text
-	Url          pgtype.Text
-	Ticketsurl   pgtype.Text
-	Free         pgtype.Bool
-	Permanent    pgtype.Bool
-	Modality     pgtype.Text
-	Relatedurls  pgtype.Text
-	Urlnames     pgtype.Text
-	Images       pgtype.Text
-	Videos       pgtype.Text
-	Email        pgtype.Text
-	Phone        pgtype.Text
-	Activityurl  pgtype.Text
-	Startdate    pgtype.Timestamptz
-	Enddate      pgtype.Timestamptz
-	Place        pgtype.Text
-	Latitude     pgtype.Float4
-	Longitude    pgtype.Float4
-	PostalCode   pgtype.Text
-	Municipality pgtype.Text
-	Region       pgtype.Text
-	Address      pgtype.Text
-	Code         pgtype.Int8
-	Creator      pgtype.UUID
-	State        NullUnofficialeventstate
-	Datecreated  pgtype.Timestamp
-	Rating       pgtype.Float4
-	Category     pgtype.Text
+	ID                 int32
+	Title              string
+	Subtitle           pgtype.Text
+	Description        pgtype.Text
+	Schedule           pgtype.Text
+	Tickets            pgtype.Text
+	Url                pgtype.Text
+	Ticketsurl         pgtype.Text
+	Free               pgtype.Bool
+	Permanent          pgtype.Bool
+	Modality           pgtype.Text
+	Relatedurls        pgtype.Text
+	Urlnames           pgtype.Text
+	Images             pgtype.Text
+	Videos             pgtype.Text
+	Email              pgtype.Text
+	Phone              pgtype.Text
+	Activityurl        pgtype.Text
+	Startdate          pgtype.Timestamptz
+	Enddate            pgtype.Timestamptz
+	Place              pgtype.Text
+	Latitude           pgtype.Float4
+	Longitude          pgtype.Float4
+	PostalCode         pgtype.Text
+	Municipality       pgtype.Text
+	Region             pgtype.Text
+	Address            pgtype.Text
+	Code               pgtype.Int8
+	Creator            pgtype.UUID
+	State              NullUnofficialeventstate
+	Datecreated        pgtype.Timestamp
+	Rating             pgtype.Float4
+	CreatorName        pgtype.Text
+	CreatorUsername    pgtype.Text
+	CreatorReliability pgtype.Float4
+	Category           pgtype.Text
 }
 
 func (q *Queries) GetEvent(ctx context.Context, id int32) ([]GetEventRow, error) {
@@ -535,6 +540,9 @@ func (q *Queries) GetEvent(ctx context.Context, id int32) ([]GetEventRow, error)
 			&i.State,
 			&i.Datecreated,
 			&i.Rating,
+			&i.CreatorName,
+			&i.CreatorUsername,
+			&i.CreatorReliability,
 			&i.Category,
 		); err != nil {
 			return nil, err
@@ -618,11 +626,13 @@ paged AS (
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, p.num_signups, c.name as category
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, p.num_signups, c.name as category
 FROM paged p
 JOIN events e ON e.id = p.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY p.num_signups DESC, p.enddate ASC NULLS LAST, p.id ASC
@@ -635,40 +645,43 @@ type GetPopularEventsParams struct {
 }
 
 type GetPopularEventsRow struct {
-	ID           int32
-	Title        string
-	Subtitle     pgtype.Text
-	Description  pgtype.Text
-	Schedule     pgtype.Text
-	Tickets      pgtype.Text
-	Url          pgtype.Text
-	Ticketsurl   pgtype.Text
-	Free         pgtype.Bool
-	Permanent    pgtype.Bool
-	Modality     pgtype.Text
-	Relatedurls  pgtype.Text
-	Urlnames     pgtype.Text
-	Images       pgtype.Text
-	Videos       pgtype.Text
-	Email        pgtype.Text
-	Phone        pgtype.Text
-	Activityurl  pgtype.Text
-	Startdate    pgtype.Timestamptz
-	Enddate      pgtype.Timestamptz
-	Place        pgtype.Text
-	Latitude     pgtype.Float4
-	Longitude    pgtype.Float4
-	PostalCode   pgtype.Text
-	Municipality pgtype.Text
-	Region       pgtype.Text
-	Address      pgtype.Text
-	Code         pgtype.Int8
-	Creator      pgtype.UUID
-	State        NullUnofficialeventstate
-	Datecreated  pgtype.Timestamp
-	Rating       pgtype.Float4
-	NumSignups   int64
-	Category     pgtype.Text
+	ID                 int32
+	Title              string
+	Subtitle           pgtype.Text
+	Description        pgtype.Text
+	Schedule           pgtype.Text
+	Tickets            pgtype.Text
+	Url                pgtype.Text
+	Ticketsurl         pgtype.Text
+	Free               pgtype.Bool
+	Permanent          pgtype.Bool
+	Modality           pgtype.Text
+	Relatedurls        pgtype.Text
+	Urlnames           pgtype.Text
+	Images             pgtype.Text
+	Videos             pgtype.Text
+	Email              pgtype.Text
+	Phone              pgtype.Text
+	Activityurl        pgtype.Text
+	Startdate          pgtype.Timestamptz
+	Enddate            pgtype.Timestamptz
+	Place              pgtype.Text
+	Latitude           pgtype.Float4
+	Longitude          pgtype.Float4
+	PostalCode         pgtype.Text
+	Municipality       pgtype.Text
+	Region             pgtype.Text
+	Address            pgtype.Text
+	Code               pgtype.Int8
+	Creator            pgtype.UUID
+	State              NullUnofficialeventstate
+	Datecreated        pgtype.Timestamp
+	Rating             pgtype.Float4
+	CreatorName        pgtype.Text
+	CreatorUsername    pgtype.Text
+	CreatorReliability pgtype.Float4
+	NumSignups         int64
+	Category           pgtype.Text
 }
 
 func (q *Queries) GetPopularEvents(ctx context.Context, arg GetPopularEventsParams) ([]GetPopularEventsRow, error) {
@@ -713,6 +726,9 @@ func (q *Queries) GetPopularEvents(ctx context.Context, arg GetPopularEventsPara
 			&i.State,
 			&i.Datecreated,
 			&i.Rating,
+			&i.CreatorName,
+			&i.CreatorUsername,
+			&i.CreatorReliability,
 			&i.NumSignups,
 			&i.Category,
 		); err != nil {
@@ -768,11 +784,13 @@ paged AS (
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category
 FROM paged p
 JOIN events e ON e.id = p.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY p.enddate ASC NULLS LAST, p.id ASC
@@ -794,39 +812,42 @@ type ListEventsParams struct {
 }
 
 type ListEventsRow struct {
-	ID           int32
-	Title        string
-	Subtitle     pgtype.Text
-	Description  pgtype.Text
-	Schedule     pgtype.Text
-	Tickets      pgtype.Text
-	Url          pgtype.Text
-	Ticketsurl   pgtype.Text
-	Free         pgtype.Bool
-	Permanent    pgtype.Bool
-	Modality     pgtype.Text
-	Relatedurls  pgtype.Text
-	Urlnames     pgtype.Text
-	Images       pgtype.Text
-	Videos       pgtype.Text
-	Email        pgtype.Text
-	Phone        pgtype.Text
-	Activityurl  pgtype.Text
-	Startdate    pgtype.Timestamptz
-	Enddate      pgtype.Timestamptz
-	Place        pgtype.Text
-	Latitude     pgtype.Float4
-	Longitude    pgtype.Float4
-	PostalCode   pgtype.Text
-	Municipality pgtype.Text
-	Region       pgtype.Text
-	Address      pgtype.Text
-	Code         pgtype.Int8
-	Creator      pgtype.UUID
-	State        NullUnofficialeventstate
-	Datecreated  pgtype.Timestamp
-	Rating       pgtype.Float4
-	Category     pgtype.Text
+	ID                 int32
+	Title              string
+	Subtitle           pgtype.Text
+	Description        pgtype.Text
+	Schedule           pgtype.Text
+	Tickets            pgtype.Text
+	Url                pgtype.Text
+	Ticketsurl         pgtype.Text
+	Free               pgtype.Bool
+	Permanent          pgtype.Bool
+	Modality           pgtype.Text
+	Relatedurls        pgtype.Text
+	Urlnames           pgtype.Text
+	Images             pgtype.Text
+	Videos             pgtype.Text
+	Email              pgtype.Text
+	Phone              pgtype.Text
+	Activityurl        pgtype.Text
+	Startdate          pgtype.Timestamptz
+	Enddate            pgtype.Timestamptz
+	Place              pgtype.Text
+	Latitude           pgtype.Float4
+	Longitude          pgtype.Float4
+	PostalCode         pgtype.Text
+	Municipality       pgtype.Text
+	Region             pgtype.Text
+	Address            pgtype.Text
+	Code               pgtype.Int8
+	Creator            pgtype.UUID
+	State              NullUnofficialeventstate
+	Datecreated        pgtype.Timestamp
+	Rating             pgtype.Float4
+	CreatorName        pgtype.Text
+	CreatorUsername    pgtype.Text
+	CreatorReliability pgtype.Float4
+	Category           pgtype.Text
 }
 
 func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListEventsRow, error) {
@@ -884,6 +905,9 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 			&i.State,
 			&i.Datecreated,
 			&i.Rating,
+			&i.CreatorName,
+			&i.CreatorUsername,
+			&i.CreatorReliability,
 			&i.Category,
 		); err != nil {
 			return nil, err

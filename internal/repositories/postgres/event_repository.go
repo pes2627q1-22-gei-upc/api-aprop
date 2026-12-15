@@ -696,6 +696,10 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 		Category:     r.Category,
 		Rating:       r.Rating,
 		State:        r.State,
+
+		CreatorName:        r.CreatorName,
+		CreatorUsername:    r.CreatorUsername,
+		CreatorReliability: r.CreatorReliability,
 	}
 }
 
@@ -864,6 +868,10 @@ func getPopularToGetEventRow(row sqlc.GetPopularEventsRow) sqlc.GetEventRow {
 		Datecreated:  row.Datecreated,
 		Category:     row.Category,
 		State:        row.State,
+
+		CreatorName:        row.CreatorName,
+		CreatorUsername:    row.CreatorUsername,
+		CreatorReliability: row.CreatorReliability,
 	}
 }
 
@@ -938,6 +946,10 @@ func recommendedRowToGetEventRow(row sqlc.ListRecommendedEventsRow) sqlc.GetEven
 		Datecreated:  row.Datecreated,
 		Category:     row.Category,
 		State:        row.State,
+
+		CreatorName:        row.CreatorName,
+		CreatorUsername:    row.CreatorUsername,
+		CreatorReliability: row.CreatorReliability,
 	}
 }
 
@@ -1098,10 +1110,21 @@ func toModelExtended(row sqlc.GetEventRow, cats []string) event_model.Event {
 		datecreated = &dc
 	}
 
+	isOfficial := (row.Code.Valid && row.Code.Int64 > 0) || !row.Creator.Valid
+	var creatorName *string
+	var creatorReliability *float32
+	if !isOfficial {
+		creatorName = creatorDisplayName(row.CreatorName, row.CreatorUsername)
+		if row.CreatorReliability.Valid {
+			cr := row.CreatorReliability.Float32
+			creatorReliability = &cr
+		}
+	}
+
 	return event_model.Event{
 		ID:           int(row.ID),
 		Code:         row.Code.Int64,
-		IsOfficial:   (row.Code.Valid && row.Code.Int64 > 0) || !row.Creator.Valid,
+		IsOfficial:   isOfficial,
 		Title:        row.Title,
 		Subtitle:     row.Subtitle.String,
 		Schedule:     row.Schedule.String,
@@ -1133,7 +1156,24 @@ func toModelExtended(row sqlc.GetEventRow, cats []string) event_model.Event {
 		Categories:   cats,
 		Rating:       rating,
 		State:        state,
+
+		CreatorName:        creatorName,
+		CreatorReliability: creatorReliability,
 	}
+}
+
+// creatorDisplayName is the visible name of the creator of an unofficial event: the name, or the username when the
+// name is empty. It is nil when the creator row is missing (LEFT JOIN Users), so the client shows its fallback.
+func creatorDisplayName(name, username pgtype.Text) *string {
+	if name.Valid && strings.TrimSpace(name.String) != "" {
+		n := name.String
+		return &n
+	}
+	if username.Valid && username.String != "" {
+		u := username.String
+		return &u
+	}
+	return nil
 }
 
 // toText stores empty strings as NULL.
