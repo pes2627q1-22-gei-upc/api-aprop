@@ -660,7 +660,7 @@ func (s *EventService) creatorLanguage(ctx context.Context, creatorUUID pgtype.U
 // TODO(DP-070): confirm whether fallback schedules should be localized using the creator's
 // settings language, kept language-neutral (numeric), or stored alongside an explicit event
 // source language.
-func formatUnofficialSchedule(start, end *time.Time) string {
+func formatUnofficialSchedule(start, end *time.Time, lang string) string {
 	if start == nil {
 		return ""
 	}

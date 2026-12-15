@@ -324,7 +324,8 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
 				Schedule:  "   ",
-				StartDate: day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(18 * time.Hour),
+				StartDate: ptr(day(futureStart).Add(18 * time.Hour)),
+				EndDate: ptr(day(futureStart).Add(18 * time.Hour)),
 			},
 		},
 		{
@@ -1238,7 +1239,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 	tests := []struct {
 		name           string
 		schedule       string
-		end            time.Time
+		end            *time.Time
 		userRepo       *fakeUserRepository
 		wantSchedule   string
 		wantUserLookup bool
@@ -1246,7 +1247,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "preserves user schedule note without querying user language",
 			schedule:       "19.00 h · Obertura de portes a les 18:30",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
 			wantSchedule:   "19.00 h · Obertura de portes a les 18:30",
 			wantUserLookup: false,
@@ -1254,7 +1255,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "empty schedule with equal start and end uses English creator language",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
 			wantSchedule:   "At 19:00",
 			wantUserLookup: true,
@@ -1262,7 +1263,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "empty schedule with same-day range uses English creator language",
 			schedule:       "",
-			end:            laterEnd,
+			end:            ptr(laterEnd),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
 			wantSchedule:   "From 19:00 to 21:30",
 			wantUserLookup: true,
@@ -1277,7 +1278,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "falls back to Catalan when settings lookup fails",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settingsErr: errors.New("db down")},
 			wantSchedule:   "A les 19:00",
 			wantUserLookup: true,
@@ -1285,7 +1286,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "falls back to Catalan when user lookup fails",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{userErr: errors.New("db down")},
 			wantSchedule:   "A les 19:00",
 			wantUserLookup: true,
@@ -1293,7 +1294,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "falls back to Catalan when settings language is invalid",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: "de"}},
 			wantSchedule:   "A les 19:00",
 			wantUserLookup: true,
@@ -1311,7 +1312,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 				Description: "Live music",
 				Categories:  []string{"Música"},
 				Schedule:    tt.schedule,
-				StartDate:   start,
+				StartDate:   &start,
 				EndDate:     tt.end,
 			})
 			if err != nil {
@@ -1336,7 +1337,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 					Title:       "Jazz Night",
 					Schedule:    "Old schedule",
 					Creator:     creator,
-					DateCreated: createdAt,
+					DateCreated: &createdAt,
 				},
 			}
 			svc := NewEventService(repo, nil, nil, nil, nil).WithUserRepository(&userRepo)
@@ -1346,7 +1347,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 				Description: "Updated live music",
 				Categories:  []string{"Música"},
 				Schedule:    tt.schedule,
-				StartDate:   start,
+				StartDate:   &start,
 				EndDate:     tt.end,
 			})
 			if err != nil {
