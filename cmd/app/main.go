@@ -483,7 +483,8 @@ func newTextModerator(store text_moderation_service.Store, chatClient groq_clien
 
 // rateLimits returns the rate limit middlewares (issue #290): per client IP for every request (outside the router, so
 // it also counts invalid tokens, Mobilicat and the 404s), per user inside the router (after the auth middleware), with
-// limits of their own for the assistant (Groq) and the login, and per IP for the public password reset.
+// limits of their own for the endpoints that call Groq (assistant, creating and editing events) and the login, and per
+// IP for the public password reset.
 // With RATE_LIMIT=off they let every request through.
 // TODO(DP-071): in memory, so each instance counts on its own; behind a reverse proxy set RATE_LIMIT_TRUST_PROXY=true.
 func rateLimits() (ip, user, passwordReset func(http.Handler) http.Handler) {
@@ -508,17 +509,9 @@ func rateLimits() (ip, user, passwordReset func(http.Handler) http.Handler) {
 	slog.Info("Rate limit on", "trust-proxy", trustProxy)
 
 	clientIP := rate_limit_middleware.ClientIP(trustProxy)
-	limiter := func(policy rate_limit_middleware.Policy) *rate_limit_middleware.Limiter {
-		return rate_limit_middleware.NewLimiter(policy, time.Now)
-	}
-	ip = rate_limit_middleware.New(limiter(rate_limit_middleware.IPPolicy), clientIP)
-	user = rate_limit_middleware.ByRoute(
-		limiter(rate_limit_middleware.UserPolicy),
-		rate_limit_middleware.UserOrIP(clientIP),
-		rate_limit_middleware.Rule{Method: http.MethodPost, Path: "/assistant/messages", Limiter: limiter(rate_limit_middleware.AssistantPolicy)},
-		rate_limit_middleware.Rule{Method: http.MethodPost, Path: "/auth/sync", Limiter: limiter(rate_limit_middleware.LoginPolicy)},
-	)
-	passwordReset = rate_limit_middleware.New(limiter(rate_limit_middleware.PasswordResetPolicy), clientIP)
+	ip = rate_limit_middleware.New(rate_limit_middleware.NewLimiter(rate_limit_middleware.IPPolicy, time.Now), clientIP)
+	user = rate_limit_middleware.UserLimits(clientIP, time.Now)
+	passwordReset = rate_limit_middleware.New(rate_limit_middleware.NewLimiter(rate_limit_middleware.PasswordResetPolicy, time.Now), clientIP)
 	return ip, user, passwordReset
 }
 

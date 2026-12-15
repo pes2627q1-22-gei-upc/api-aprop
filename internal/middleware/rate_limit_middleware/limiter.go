@@ -35,6 +35,10 @@ var (
 	// LoginPolicy counts POST /auth/sync per user, the call the app makes after signing in with Firebase: 5 at once
 	// and then 5 per minute.
 	LoginPolicy = Policy{Name: "login", Burst: 5, Interval: 12 * time.Second}
+	// EventWritePolicy counts POST /events and PUT /events/{id} together per user: the text of every unofficial event
+	// created or edited is checked with the language model of the assistant (Groq, US #306, up to 5 s per request).
+	// 5 at once and then 6 per minute.
+	EventWritePolicy = Policy{Name: "event-write", Burst: 5, Interval: 10 * time.Second}
 	// PasswordResetPolicy counts POST /auth/password-reset per client IP. The endpoint is public and sends emails;
 	// the service already allows one email per account every minute, this stops trying many accounts: 5 at once and
 	// then one per minute.

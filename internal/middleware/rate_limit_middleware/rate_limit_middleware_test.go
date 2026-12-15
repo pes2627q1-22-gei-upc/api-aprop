@@ -16,12 +16,7 @@ import (
 
 // userLimits wires the policies of the router like cmd/app/main.go does.
 func userLimits(c *clock) func(http.Handler) http.Handler {
-	return ByRoute(
-		NewLimiter(UserPolicy, c.Now),
-		UserOrIP(ClientIP(false)),
-		Rule{Method: http.MethodPost, Path: "/assistant/messages", Limiter: NewLimiter(AssistantPolicy, c.Now)},
-		Rule{Method: http.MethodPost, Path: "/auth/sync", Limiter: NewLimiter(LoginPolicy, c.Now)},
-	)
+	return UserLimits(ClientIP(false), c.Now)
 }
 
 // countingHandler answers 200 to GET and 201 to POST and counts the requests that reach it.
@@ -153,6 +148,78 @@ func TestLimitsAreSeparatePerUserAndPerEndpoint(t *testing.T) {
 	c.Advance(AssistantPolicy.Interval)
 	if code := serve(requestAs("uid-1", http.MethodPost, "/assistant/messages")); code != http.StatusCreated {
 		t.Errorf("assistant after waiting Retry-After = %d, want 201", code)
+	}
+}
+
+// Creating and editing an unofficial event check its text with Groq (US #306): both share one bucket per user.
+func TestEventWritesShareALimitPerUser(t *testing.T) {
+	c := newClock()
+	var calls atomic.Int32
+	h := userLimits(c)(countingHandler(&calls))
+	serve := func(r *http.Request) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+
+	for i := range EventWritePolicy.Burst {
+		method, path := http.MethodPost, "/events"
+		if i%2 == 1 {
+			method, path = http.MethodPut, "/events/42"
+		}
+		if rec := serve(requestAs("uid-1", method, path)); rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("%s %s within the burst = 429", method, path)
+		}
+	}
+	rec := serve(requestAs("uid-1", http.MethodPut, "/events/7"))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("PUT /events/7 after the burst = %d, want 429", rec.Code)
+	}
+	checkTooManyRequests(t, rec)
+	if got := rec.Header().Get("Retry-After"); got != "10" {
+		t.Errorf("Retry-After = %q, want 10", got)
+	}
+	if rec := serve(requestAs("uid-1", http.MethodPost, "/events")); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("POST /events after the burst = %d, want 429", rec.Code)
+	}
+	// Reading events and the other endpoints under /events use the general limit.
+	for _, r := range []*http.Request{
+		requestAs("uid-1", http.MethodGet, "/events"),
+		requestAs("uid-1", http.MethodGet, "/events/7"),
+		requestAs("uid-1", http.MethodPost, "/events/7/cancel"),
+	} {
+		if rec := serve(r); rec.Code == http.StatusTooManyRequests {
+			t.Errorf("%s %s = 429, want the general limit", r.Method, r.URL.Path)
+		}
+	}
+	// Another user is not affected.
+	if rec := serve(requestAs("uid-2", http.MethodPost, "/events")); rec.Code != http.StatusCreated {
+		t.Errorf("POST /events of another user = %d, want 201", rec.Code)
+	}
+}
+
+func TestRuleMatches(t *testing.T) {
+	cases := []struct {
+		rule   Rule
+		method string
+		path   string
+		want   bool
+	}{
+		{Rule{Method: http.MethodPost, Path: "/events"}, http.MethodPost, "/events", true},
+		{Rule{Method: http.MethodPost, Path: "/events"}, http.MethodGet, "/events", false},
+		{Rule{Method: http.MethodPost, Path: "/events"}, http.MethodPost, "/events/", false},
+		{Rule{Method: http.MethodPost, Path: "/events"}, http.MethodPost, "/events/1", false},
+		{Rule{Method: http.MethodPut, Path: "/events/{id}"}, http.MethodPut, "/events/42", true},
+		{Rule{Method: http.MethodPut, Path: "/events/{id}"}, http.MethodPut, "/events/", false},
+		{Rule{Method: http.MethodPut, Path: "/events/{id}"}, http.MethodPut, "/events", false},
+		{Rule{Method: http.MethodPut, Path: "/events/{id}"}, http.MethodPut, "/events/42/cancel", false},
+		{Rule{Method: http.MethodPut, Path: "/events/{id}"}, http.MethodPut, "/users/42", false},
+	}
+	for _, tc := range cases {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		if got := tc.rule.matches(r); got != tc.want {
+			t.Errorf("%s %s against %s %s = %v, want %v", tc.method, tc.path, tc.rule.Method, tc.rule.Path, got, tc.want)
+		}
 	}
 }
 
