@@ -220,8 +220,9 @@ SELECT
     e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
     e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
     e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
-    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state
-FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state, c.name as category
+FROM Events e join eventcategories ec on e.id=ec.event join categories c on ec.category=c.id
+left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = $1::uuid AND s.attendance=true
@@ -270,6 +271,7 @@ type ListUserAttendedEventsRow struct {
 	Creator      pgtype.UUID
 	Datecreated  pgtype.Timestamp
 	State        NullUnofficialeventstate
+	Category     string
 }
 
 // Events the user is signed up to that overlap the optional [from_date, to_date] range.
@@ -316,6 +318,7 @@ func (q *Queries) ListUserAttendedEvents(ctx context.Context, arg ListUserAttend
 			&i.Creator,
 			&i.Datecreated,
 			&i.State,
+			&i.Category,
 		); err != nil {
 			return nil, err
 		}
@@ -332,8 +335,9 @@ SELECT
     e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
     e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
     e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
-    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state
-FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state, c.name as category
+FROM Events e join eventcategories ec on e.id=ec.event join categories c on c.id=ec.category
+left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = $1::uuid
@@ -382,6 +386,7 @@ type ListUserSignedUpEventsRow struct {
 	Creator      pgtype.UUID
 	Datecreated  pgtype.Timestamp
 	State        NullUnofficialeventstate
+	Category     string
 }
 
 // Events the user is signed up to that overlap the optional [from_date, to_date] range.
@@ -428,6 +433,7 @@ func (q *Queries) ListUserSignedUpEvents(ctx context.Context, arg ListUserSigned
 			&i.Creator,
 			&i.Datecreated,
 			&i.State,
+			&i.Category,
 		); err != nil {
 			return nil, err
 		}

@@ -159,11 +159,95 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 	if err != nil {
 		return nil, fmt.Errorf("list events of user %s: %w", userID, err)
 	}
-	events := make([]event_model.Event, 0, len(rows))
-	for _, row := range rows {
-		events = append(events, signedUpEventToModel(row))
-	}
+	events := signUpRowsToEvents(rows)
 	return events, nil
+}
+
+func signUpRowsToEvents(rows []sqlc.ListUserSignedUpEventsRow) []event_model.Event {
+	currentevent := sqlc.ListUserSignedUpEventsRow{}
+	events := []event_model.Event{}
+	cats := []string{}
+	for _, row := range rows {
+		if currentevent.ID == 0 {
+			currentevent = row
+		}
+		if row.ID != currentevent.ID {
+			events = append(events, toModelExtended(sqlc.GetEventRow{
+				ID:           currentevent.ID,
+				Title:        currentevent.Title,
+				Subtitle:     currentevent.Subtitle,
+				Description:  currentevent.Description,
+				Schedule:     currentevent.Schedule,
+				Tickets:      currentevent.Tickets,
+				Url:          currentevent.Url,
+				Ticketsurl:   currentevent.Ticketsurl,
+				Free:         currentevent.Free,
+				Permanent:    currentevent.Permanent,
+				Modality:     currentevent.Modality,
+				Relatedurls:  currentevent.Relatedurls,
+				Urlnames:     currentevent.Urlnames,
+				Images:       currentevent.Images,
+				Videos:       currentevent.Videos,
+				Email:        currentevent.Email,
+				Phone:        currentevent.Phone,
+				Activityurl:  currentevent.Activityurl,
+				Startdate:    currentevent.Startdate,
+				Enddate:      currentevent.Enddate,
+				Place:        currentevent.Place,
+				Latitude:     currentevent.Latitude,
+				Longitude:    currentevent.Longitude,
+				PostalCode:   currentevent.PostalCode,
+				Municipality: currentevent.Municipality,
+				Region:       currentevent.Region,
+				Address:      currentevent.Address,
+				Code:         currentevent.Code,
+				Creator:      currentevent.Creator,
+				Datecreated:  currentevent.Datecreated,
+				State:        currentevent.State,
+			}, cats))
+			cats = []string{}
+			currentevent = row
+		}
+		cats = append(cats, row.Category)
+	}
+
+	if currentevent.ID != 0 {
+		events = append(events, toModelExtended(sqlc.GetEventRow{
+			ID:           currentevent.ID,
+			Title:        currentevent.Title,
+			Subtitle:     currentevent.Subtitle,
+			Description:  currentevent.Description,
+			Schedule:     currentevent.Schedule,
+			Tickets:      currentevent.Tickets,
+			Url:          currentevent.Url,
+			Ticketsurl:   currentevent.Ticketsurl,
+			Free:         currentevent.Free,
+			Permanent:    currentevent.Permanent,
+			Modality:     currentevent.Modality,
+			Relatedurls:  currentevent.Relatedurls,
+			Urlnames:     currentevent.Urlnames,
+			Images:       currentevent.Images,
+			Videos:       currentevent.Videos,
+			Email:        currentevent.Email,
+			Phone:        currentevent.Phone,
+			Activityurl:  currentevent.Activityurl,
+			Startdate:    currentevent.Startdate,
+			Enddate:      currentevent.Enddate,
+			Place:        currentevent.Place,
+			Latitude:     currentevent.Latitude,
+			Longitude:    currentevent.Longitude,
+			PostalCode:   currentevent.PostalCode,
+			Municipality: currentevent.Municipality,
+			Region:       currentevent.Region,
+			Address:      currentevent.Address,
+			Code:         currentevent.Code,
+			Creator:      currentevent.Creator,
+			Datecreated:  currentevent.Datecreated,
+			State:        currentevent.State,
+		}, cats))
+	}
+
+	return events
 }
 
 func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
@@ -215,11 +299,11 @@ func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID st
 	if err != nil {
 		return nil, fmt.Errorf("list events of user %s: %w", userID, err)
 	}
-	events := make([]event_model.Event, 0, len(rows))
+	signuprows := []sqlc.ListUserSignedUpEventsRow{}
 	for _, row := range rows {
-		events = append(events, signedUpEventToModel(sqlc.ListUserSignedUpEventsRow(row)))
+		signuprows = append(signuprows, sqlc.ListUserSignedUpEventsRow(row))
 	}
-	return events, nil
+	return signUpRowsToEvents(signuprows), nil
 }
 
 func (r *SignUpRepository) ListPendingGoogleExport(ctx context.Context, userID string) ([]event_model.Event, error) {
