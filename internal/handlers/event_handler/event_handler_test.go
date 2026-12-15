@@ -38,7 +38,8 @@ func unofficialEvent(t *testing.T, id int, creator string) event_model.Event {
 	if err := uuid.Scan(creator); err != nil {
 		t.Fatal(err)
 	}
-	return event_model.Event{ID: id, Title: "Taller de Teatre", Creator: uuid, DateCreated: time.Now().UTC()}
+	now := time.Now().UTC()
+	return event_model.Event{ID: id, Title: "Taller de Teatre", Creator: uuid, DateCreated: &now}
 }
 
 // officialEvent returns an event loaded from the Generalitat open data (it has a code and no creator).
@@ -868,13 +869,14 @@ func TestUploadEventImageHandler_TooLarge(t *testing.T) {
 }
 
 func TestGetRecommendedEvents(t *testing.T) {
+	dc := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	sample := []event_model.Event{
 		{
 			ID:          10,
 			Title:       "Concert de Jazz",
 			IsOfficial:  true,
 			Categories:  []string{"Musica"},
-			DateCreated: time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC),
+			DateCreated: &dc,
 		},
 		unofficialEvent(t, 20, validUserID),
 	}

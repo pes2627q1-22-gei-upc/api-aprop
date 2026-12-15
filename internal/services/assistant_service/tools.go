@@ -240,7 +240,7 @@ func toSummary(e event_model.Event) EventSummary {
 }
 
 func formatDate(t *time.Time) string {
-	if t==nil {
+	if t == nil {
 		return ""
 	}
 	return t.Format(DateLayout)

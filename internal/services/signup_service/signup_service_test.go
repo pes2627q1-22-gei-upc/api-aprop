@@ -81,7 +81,8 @@ func (f *fakeEventRepository) UpdateImage(ctx context.Context, id int, imageURL 
 }
 func (f *fakeEventRepository) Delete(ctx context.Context, id int) error { return nil }
 func (f *fakeEventRepository) Get(id int) (event_model.Event, error) {
-	return event_model.Event{EndDate: time.Now().Add(time.Hour * time.Duration(24))}, nil
+	end := time.Now().Add(time.Hour * time.Duration(24))
+	return event_model.Event{EndDate: &end}, nil
 }
 func (f *fakeEventRepository) List(params map[string]any) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
@@ -622,7 +623,8 @@ type startEventRepository struct {
 }
 
 func (f *startEventRepository) Get(id int) (event_model.Event, error) {
-	return event_model.Event{StartDate: f.start}, nil
+	st := f.start
+	return event_model.Event{StartDate: &st}, nil
 }
 
 func TestR8_AttendanceAfterStart(t *testing.T) {

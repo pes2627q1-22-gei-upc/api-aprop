@@ -387,10 +387,10 @@ func (s *EventService) CancelUnofficialEvent(ctx context.Context, id int) (event
 // before today. Dates are compared by calendar day in UTC.
 func eventFinished(e event_model.Event, now time.Time) bool {
 	last := e.EndDate
-	if last.IsZero() {
+	if last == nil {
 		last = e.StartDate
 	}
-	return !last.IsZero() && day(last.UTC()).Before(day(now.UTC()))
+	return last != nil && day(last.UTC()).Before(day(now.UTC()))
 }
 
 // UploadEventImage uploads an event poster to the public bucket of Supabase Storage and stores its URL in the event.

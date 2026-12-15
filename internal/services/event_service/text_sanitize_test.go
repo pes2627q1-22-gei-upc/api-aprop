@@ -16,7 +16,7 @@ func TestUnofficialEventContent(t *testing.T) {
 		Title:       "Títol",
 		Description: "Descripció",
 		Categories:  []string{"Música"},
-		StartDate:   future,
+		StartDate:   &future,
 	}
 	with := func(change func(*event_model.Event)) event_model.Event {
 		e := base
@@ -100,7 +100,7 @@ func TestUnofficialEventContent(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateUnofficialEvent(tt.event, time.Now().UTC())
+			err := validateUnofficialEvent(tt.event, ptr(time.Now().UTC()))
 			if tt.wantIs == nil {
 				if err != nil {
 					t.Fatalf("validateUnofficialEvent() = %v, want nil", err)
