@@ -61,7 +61,7 @@ func TestEventUnmarshalJSON_TimestampsAndDateOnly(t *testing.T) {
 			if ((tt.wantStart == nil) != (got.StartDate == nil)) || (tt.wantStart != nil && !got.StartDate.Equal(*tt.wantStart)) {
 				t.Errorf("StartDate = %v, want %v", got.StartDate, tt.wantStart)
 			}
-			if ((tt.wantStart == nil) != (got.StartDate == nil)) || (tt.wantEnd != nil && !got.EndDate.Equal(*tt.wantEnd)) {
+			if ((tt.wantEnd == nil) != (got.EndDate == nil)) || (tt.wantEnd != nil && !got.EndDate.Equal(*tt.wantEnd)) {
 				t.Errorf("EndDate = %v, want %v", got.EndDate, tt.wantEnd)
 			}
 		})
