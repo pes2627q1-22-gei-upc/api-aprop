@@ -884,6 +884,16 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + equip
 - **Resolució:**
 
+### DP-069 · Idioma i format de l'horari generat dels esdeveniments no oficials (#390)
+- **Estat:** resolta (2026-12-15)
+- **Obert per:** 2026-12-15 · Antigravity (Gemini 4 Neon) · Taiga #390
+- **Context:** `internal/services/event_service/event_service.go` (`CreateUnofficialEvent`, `UpdateUnofficialEvent`, `creatorLanguage`, `formatUnofficialSchedule`), `api/openapi.yaml`. Relacionada amb DP-043 i DP-060.
+- **Dubte:** `Events` no té columna d'idioma d'origen i `TranslationService` assumeix que tots els textos originals dels esdeveniments són en català (`language_model.Default = "ca"`): per a `?lang=ca` no tradueix mai i per a `?lang=es`/`?lang=en` tradueix amb `source = "ca"`. Quan el client envia `schedule` no buit (p. ex. hora + nota «Més sobre l'horari»), el servidor el conserva tal qual; quan `schedule` arriba buit o omès, el servidor genera un horari per defecte a partir de `start-date`/`end-date` sense repetir l'hora si coincideixen o manca `end-date`. Cal decidir en quin format/idioma s'ha de desar aquest horari per defecte i com ha d'interaccionar amb les traduccions.
+- **Opcions:** A) formatar l'horari per defecte en l'idioma de `Settings.Language` del creador (`ca`/`es`/`en`, amb fallback a `ca`), sabent que un lector en català veurà l'horari en `es`/`en` fins que els esdeveniments desin el seu idioma d'origen · B) usar un format numèric neutre d'idioma (`19:00`, `19:00–21:00`, `10/06/2027 18:00 – 12/06/2027 22:00`) · C) afegir `Events.Language` a la BD perquè `TranslationService` tradueixi des de l'idioma real de cada esdeveniment.
+- **Provisionalment:** A (`TODO(DP-069)` a `event_service.go`). Quan el client envia `schedule` no buit es desa tal qual (normalitzat i validat); només quan arriba buit es genera el fallback en l'idioma de `Settings.Language` del creador (o `ca` si no es pot llegir).
+- **Qui decideix:** backend + frontend
+- **Resolució:** Opció A confirmada per l'equip: es mantenen els horaris de fallback localitzats segons l'idioma del creador.
+
 ## Resoltes
 
 (cap)
