@@ -13,8 +13,8 @@ type Event struct {
 	Summary     string
 	Description string
 	Location    string
-	StartDate   time.Time
-	EndDate     time.Time
+	StartDate   *time.Time
+	EndDate     *time.Time
 }
 
 // Client inserts events into Google Calendar with the user's OAuth access token.

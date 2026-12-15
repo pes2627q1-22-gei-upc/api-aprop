@@ -246,7 +246,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 
 	now := time.Now().UTC()
 	normalizeUnofficialEvent(&e)
-	if err := validateUnofficialEvent(e, now); err != nil {
+	if err := validateUnofficialEvent(e, &now); err != nil {
 		return event_model.Event{}, err
 	}
 
@@ -254,7 +254,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	e.Code = 0
 	e.IsOfficial = false
 	e.Creator = creatorUUID
-	e.DateCreated = now
+	e.DateCreated = &now
 	if e.Schedule == "" {
 		e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate, s.creatorLanguage(ctx, creatorUUID))
 	}
@@ -392,11 +392,15 @@ func (s *EventService) CancelUnofficialEvent(ctx context.Context, id int) (event
 // eventFinished reports whether the last day of the event (its end date, or its start date when it has none) is
 // before today. Dates are compared by calendar day in UTC.
 func eventFinished(e event_model.Event, now time.Time) bool {
+	if e.Permanent.Valid && e.Permanent.Bool {
+		return false
+	}
+
 	last := e.EndDate
-	if last.IsZero() {
+	if last == nil {
 		last = e.StartDate
 	}
-	return !last.IsZero() && day(last.UTC()).Before(day(now.UTC()))
+	return last != nil && day(last.UTC()).Before(day(now.UTC()))
 }
 
 // UploadEventImage uploads an event poster to the public bucket of Supabase Storage and stores its URL in the event.
@@ -523,7 +527,7 @@ func normalizeUnofficialEvent(e *event_model.Event) {
 // TODO(DP-060): subtitle, municipality, tickets, url, tickets-url, related-urls, url-names,
 // email, phone, postal-code, region, images and videos have no maxLength on that form, so they
 // are not capped here. Place uses the directions limit because the client shows it in that field.
-func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
+func validateUnofficialEvent(e event_model.Event, createdAt *time.Time) error {
 	if e.Title == "" {
 		return ErrInvalidEventTitle
 	}
@@ -561,11 +565,11 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 
 	// R5: dataInici >= dataCreacio. Compared by UTC calendar day so legacy date-only
 	// events created for today (00:00:00Z) remain valid and editable.
-	if e.StartDate.IsZero() || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
+	if e.StartDate == nil || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
 		return fmt.Errorf("%w: start date must not be before the creation date", ErrInvalidEventDates)
 	}
 	// R5: dataFi >= dataInici. Full timestamp comparison matches PostgreSQL CHECK (EndDate >= StartDate).
-	if !e.EndDate.IsZero() && e.EndDate.Before(e.StartDate) {
+	if e.EndDate != nil && e.EndDate.Before(*e.StartDate) {
 		return fmt.Errorf("%w: end date must not be before start date", ErrInvalidEventDates)
 	}
 
@@ -656,14 +660,14 @@ func (s *EventService) creatorLanguage(ctx context.Context, creatorUUID pgtype.U
 // TODO(DP-070): confirm whether fallback schedules should be localized using the creator's
 // settings language, kept language-neutral (numeric), or stored alongside an explicit event
 // source language.
-func formatUnofficialSchedule(start, end time.Time, lang string) string {
-	if start.IsZero() {
+func formatUnofficialSchedule(start, end *time.Time, lang string) string {
+	if start == nil {
 		return ""
 	}
 	loc := madridLocation()
 	startLocal := start.In(loc)
 	startTime := startLocal.Format("15:04")
-	if end.IsZero() || !end.After(start) {
+	if end == nil || !end.After(*start) {
 		return formatSingleTimeSchedule(startTime, lang)
 	}
 	endLocal := end.In(loc)

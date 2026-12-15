@@ -45,7 +45,8 @@ func (r *RatingRepository) Create(ctx context.Context, userID string, eventID, s
 		entityID := eventID
 		awardValue := *award
 		awardValue.EntityID = &entityID
-		_, txErr = awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(time.Now(), r.location))
+		now := time.Now()
+		_, txErr = awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(&now, r.location))
 		return txErr
 	})
 	var pgErr *pgconn.PgError

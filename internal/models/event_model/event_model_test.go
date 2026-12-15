@@ -6,35 +6,37 @@ import (
 	"time"
 )
 
+func ptr(t time.Time) *time.Time { return &t }
+
 func TestEventUnmarshalJSON_TimestampsAndDateOnly(t *testing.T) {
 	tests := []struct {
 		name      string
 		payload   string
-		wantStart time.Time
-		wantEnd   time.Time
+		wantStart *time.Time
+		wantEnd   *time.Time
 		wantErr   bool
 	}{
 		{
 			name:      "full RFC3339 UTC timestamp preserves time",
 			payload:   `{"title":"Concert","start-date":"2027-01-15T18:00:00Z","end-date":"2027-01-15T20:30:00Z"}`,
-			wantStart: time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
-			wantEnd:   time.Date(2027, 1, 15, 20, 30, 0, 0, time.UTC),
+			wantStart: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			wantEnd:   ptr(time.Date(2027, 1, 15, 20, 30, 0, 0, time.UTC)),
 		},
 		{
 			name:      "RFC3339 with offset preserves instant",
 			payload:   `{"title":"Concert","start-date":"2027-01-15T19:00:00+01:00"}`,
-			wantStart: time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
+			wantStart: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 		},
 		{
 			name:      "legacy date-only parses as UTC midnight",
 			payload:   `{"title":"Fira","start-date":"2027-01-15","end-date":"2027-01-16"}`,
-			wantStart: time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC),
-			wantEnd:   time.Date(2027, 1, 16, 0, 0, 0, 0, time.UTC),
+			wantStart: ptr(time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)),
+			wantEnd:   ptr(time.Date(2027, 1, 16, 0, 0, 0, 0, time.UTC)),
 		},
 		{
 			name:      "null end-date leaves zero time",
 			payload:   `{"title":"Concert","start-date":"2027-01-15T18:00:00Z","end-date":null}`,
-			wantStart: time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
+			wantStart: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 		},
 		{
 			name:    "invalid start-date fails",
@@ -56,10 +58,10 @@ func TestEventUnmarshalJSON_TimestampsAndDateOnly(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unmarshal failed: %v", err)
 			}
-			if !got.StartDate.Equal(tt.wantStart) {
+			if ((tt.wantStart == nil) != (got.StartDate == nil)) || (tt.wantStart != nil && !got.StartDate.Equal(*tt.wantStart)) {
 				t.Errorf("StartDate = %v, want %v", got.StartDate, tt.wantStart)
 			}
-			if !got.EndDate.Equal(tt.wantEnd) {
+			if ((tt.wantEnd == nil) != (got.EndDate == nil)) || (tt.wantEnd != nil && !got.EndDate.Equal(*tt.wantEnd)) {
 				t.Errorf("EndDate = %v, want %v", got.EndDate, tt.wantEnd)
 			}
 		})
@@ -88,7 +90,7 @@ func TestEventMarshalJSON_ZeroEndDateIsNull(t *testing.T) {
 	end := time.Date(2027, 1, 15, 20, 30, 0, 0, time.UTC)
 
 	t.Run("zero end-date marshals as null", func(t *testing.T) {
-		e := Event{ID: 1, Title: "Concert", StartDate: start}
+		e := Event{ID: 1, Title: "Concert", StartDate: &start}
 		raw, err := json.Marshal(e)
 		if err != nil {
 			t.Fatalf("marshal event: %v", err)
@@ -108,13 +110,13 @@ func TestEventMarshalJSON_ZeroEndDateIsNull(t *testing.T) {
 		if err := json.Unmarshal(raw, &roundTrip); err != nil {
 			t.Fatalf("round-trip unmarshal: %v", err)
 		}
-		if !roundTrip.EndDate.IsZero() {
+		if roundTrip.EndDate != nil {
 			t.Errorf("round-trip EndDate = %v, want zero", roundTrip.EndDate)
 		}
 	})
 
 	t.Run("non-zero end-date marshals as RFC3339", func(t *testing.T) {
-		e := Event{ID: 2, Title: "Concert", StartDate: start, EndDate: end}
+		e := Event{ID: 2, Title: "Concert", StartDate: &start, EndDate: &end}
 		raw, err := json.Marshal(e)
 		if err != nil {
 			t.Fatalf("marshal event: %v", err)
@@ -132,7 +134,7 @@ func TestEventMarshalJSON_ZeroEndDateIsNull(t *testing.T) {
 func TestMapEventMarshalJSON_PreservesFlagsAndNullEndDate(t *testing.T) {
 	start := time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)
 	m := MapEvent{
-		Event:      Event{ID: 42, Title: "Castellers", StartDate: start, IsOfficial: false},
+		Event:      Event{ID: 42, Title: "Castellers", StartDate: &start, IsOfficial: false},
 		IsOfficial: true,
 		HasFriends: true,
 	}
@@ -157,7 +159,7 @@ func TestMapEventMarshalJSON_PreservesFlagsAndNullEndDate(t *testing.T) {
 	if err := json.Unmarshal(raw, &roundTrip); err != nil {
 		t.Fatalf("round-trip unmarshal MapEvent: %v", err)
 	}
-	if roundTrip.ID != 42 || !roundTrip.IsOfficial || !roundTrip.HasFriends || !roundTrip.EndDate.IsZero() {
+	if roundTrip.ID != 42 || !roundTrip.IsOfficial || !roundTrip.HasFriends || roundTrip.EndDate != nil {
 		t.Errorf("round-trip MapEvent mismatch: %+v", roundTrip)
 	}
 }

@@ -226,8 +226,8 @@ func TestListUserEvents(t *testing.T) {
 	oct1 := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	oct31 := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
 	ordered := []event_model.Event{
-		{ID: 5, Title: "early", StartDate: oct1},
-		{ID: 2, Title: "late", StartDate: oct31},
+		{ID: 5, Title: "early", StartDate: &oct1},
+		{ID: 2, Title: "late", StartDate: &oct31},
 	}
 	tests := []struct {
 		name       string

@@ -245,9 +245,10 @@ func newRecordingRepo(t *testing.T) *recordingEventRepo {
 	if err := creator.Scan(validUserID); err != nil {
 		t.Fatal(err)
 	}
+	now := time.Now().UTC()
 	return &recordingEventRepo{stored: event_model.Event{
 		Creator:     creator,
-		DateCreated: time.Now().UTC(),
+		DateCreated: &now,
 		Title:       "Taller",
 	}}
 }

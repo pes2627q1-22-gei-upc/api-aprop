@@ -236,6 +236,8 @@ func TestListMapEvents(t *testing.T) {
 	}
 }
 
+func ptr(t time.Time) *time.Time { return &t }
+
 func TestCreateUnofficialEvent(t *testing.T) {
 	futureStart := time.Now().UTC().Add(24 * time.Hour)
 	futureEnd := futureStart.Add(2 * time.Hour)
@@ -245,8 +247,8 @@ func TestCreateUnofficialEvent(t *testing.T) {
 		Title:       "Festa Major Popular",
 		Description: "Activitats culturals i musicals",
 		Categories:  []string{"Musica", "Festes"},
-		StartDate:   futureStart,
-		EndDate:     futureEnd,
+		StartDate:   &futureStart,
+		EndDate:     &futureEnd,
 		Latitude:    41.3851,
 		Longitude:   2.1734,
 	}
@@ -265,31 +267,31 @@ func TestCreateUnofficialEvent(t *testing.T) {
 		{
 			name:    "blank title",
 			userID:  validUserID,
-			event:   event_model.Event{Title: "  ", Description: "Desc", Categories: []string{"C"}, StartDate: futureStart},
+			event:   event_model.Event{Title: "  ", Description: "Desc", Categories: []string{"C"}, StartDate: &futureStart},
 			wantErr: ErrInvalidEventTitle,
 		},
 		{
 			name:    "blank description",
 			userID:  validUserID,
-			event:   event_model.Event{Title: "Title", Description: "  ", Categories: []string{"C"}, StartDate: futureStart},
+			event:   event_model.Event{Title: "Title", Description: "  ", Categories: []string{"C"}, StartDate: &futureStart},
 			wantErr: ErrInvalidEventDescription,
 		},
 		{
 			name:    "no categories",
 			userID:  validUserID,
-			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{}, StartDate: futureStart},
+			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{}, StartDate: &futureStart},
 			wantErr: ErrInvalidEventCategory,
 		},
 		{
 			name:    "past start date violates R5",
 			userID:  validUserID,
-			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: pastStart},
+			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: &pastStart},
 			wantErr: ErrInvalidEventDates,
 		},
 		{
 			name:    "end date before start date violates R5",
 			userID:  validUserID,
-			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: futureStart, EndDate: futureStart.AddDate(0, 0, -1)},
+			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: &futureStart, EndDate: ptr(futureStart.AddDate(0, 0, -1))},
 			wantErr: ErrInvalidEventDates,
 		},
 		{
@@ -297,13 +299,13 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			userID: validUserID,
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
-				StartDate: day(time.Now().UTC()),
+				StartDate: ptr(day(time.Now().UTC())),
 			},
 		},
 		{
 			name:    "end date on the start day before start time violates R5",
 			userID:  validUserID,
-			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: day(futureStart).Add(20 * time.Hour), EndDate: day(futureStart).Add(10 * time.Hour)},
+			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: ptr(day(futureStart).Add(20 * time.Hour)), EndDate: ptr(day(futureStart).Add(10 * time.Hour))},
 			wantErr: ErrInvalidEventDates,
 		},
 		{
@@ -312,7 +314,8 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
 				Schedule:  "  19.00 h · Obertura de portes a les 18.30 h  ",
-				StartDate: day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(20*time.Hour + 30*time.Minute),
+				StartDate: ptr(day(futureStart).Add(18 * time.Hour)),
+				EndDate: ptr(day(futureStart).Add(20*time.Hour + 30*time.Minute)),
 			},
 		},
 		{
@@ -321,13 +324,14 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
 				Schedule:  "   ",
-				StartDate: day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(18 * time.Hour),
+				StartDate: ptr(day(futureStart).Add(18 * time.Hour)),
+				EndDate: ptr(day(futureStart).Add(18 * time.Hour)),
 			},
 		},
 		{
 			name:    "invalid coordinates",
 			userID:  validUserID,
-			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: futureStart, Latitude: 120},
+			event:   event_model.Event{Title: "Title", Description: "Desc", Categories: []string{"C"}, StartDate: &futureStart, Latitude: 120},
 			wantErr: ErrInvalidCoordinates,
 		},
 		{
@@ -376,7 +380,7 @@ func TestCreateUnofficialEventPassesAtomicXPAward(t *testing.T) {
 	start := time.Now().UTC().Add(24 * time.Hour)
 	repo := &fakeEventRepository{created: event_model.Event{ID: 99}}
 	svc := NewEventService(repo, nil, nil, nil, nil)
-	e := event_model.Event{Title: "Community event", Description: "A cultural event", Categories: []string{"Music"}, StartDate: start}
+	e := event_model.Event{Title: "Community event", Description: "A cultural event", Categories: []string{"Music"}, StartDate: &start}
 	if _, err := svc.CreateUnofficialEvent(context.Background(), validUserID, e); err != nil {
 		t.Fatal(err)
 	}
@@ -512,15 +516,15 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 	}
 	createdAt := time.Now().UTC().Add(-48 * time.Hour)
 	createdToday := day(time.Now().UTC()).Add(23*time.Hour + 59*time.Minute)
-	stored := event_model.Event{ID: 7, Title: "Taller", Schedule: "Antic horari", Creator: creator, DateCreated: createdAt}
+	stored := event_model.Event{ID: 7, Title: "Taller", Schedule: "Antic horari", Creator: creator, DateCreated: &createdAt}
 
 	changes := event_model.Event{
 		Title:       "Taller de Teatre",
 		Description: "Nova descripció",
 		Schedule:    "Horari enviat pel client",
 		Categories:  []string{"Teatre"},
-		StartDate:   time.Now().UTC().Add(24 * time.Hour),
-		EndDate:     time.Now().UTC().Add(26 * time.Hour),
+		StartDate:   ptr(time.Now().UTC().Add(24 * time.Hour)),
+		EndDate:     ptr(time.Now().UTC().Add(26 * time.Hour)),
 	}
 
 	tests := []struct {
@@ -545,7 +549,7 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 			stored: stored,
 			changes: event_model.Event{
 				Title: "Taller", Description: "Desc", Categories: []string{"C"},
-				StartDate: time.Now().UTC().Add(-24 * time.Hour),
+				StartDate: ptr(time.Now().UTC().Add(-24 * time.Hour)),
 			},
 			wantUpdates: 1,
 		},
@@ -554,7 +558,7 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 			stored: stored,
 			changes: event_model.Event{
 				Title: "Taller", Description: "Desc", Categories: []string{"C"},
-				StartDate: createdAt.Add(-24 * time.Hour),
+				StartDate: ptr(createdAt.Add(-24 * time.Hour)),
 			},
 			wantErr: ErrInvalidEventDates,
 		},
@@ -562,11 +566,11 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 			// The database returns the start date at midnight, so an event created today keeps being editable
 			name: "event created today that starts today",
 			stored: event_model.Event{
-				ID: 7, Title: "Taller", Creator: creator, DateCreated: createdToday,
+				ID: 7, Title: "Taller", Creator: creator, DateCreated: &createdToday,
 			},
 			changes: event_model.Event{
 				Title: "Taller", Description: "Desc", Categories: []string{"C"},
-				StartDate: day(createdToday),
+				StartDate: ptr(day(createdToday)),
 			},
 			wantUpdates: 1,
 		},
@@ -602,7 +606,7 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 			state:  event_model.UnofficialStateWithdrawn,
 			changes: event_model.Event{
 				Title: "Taller", Description: "Desc", Categories: []string{"C"},
-				StartDate: createdAt.Add(-24 * time.Hour),
+				StartDate: ptr(createdAt.Add(-24 * time.Hour)),
 			},
 			wantErr: ErrEventNotActive,
 		},
@@ -647,7 +651,7 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 			if updated.ID != 7 || updated.IsOfficial {
 				t.Errorf("updated event id/official = %d/%v, want 7/false", updated.ID, updated.IsOfficial)
 			}
-			if repo.updated.Creator != creator || !repo.updated.DateCreated.Equal(tt.stored.DateCreated) {
+			if repo.updated.Creator != creator || !repo.updated.DateCreated.Equal(*tt.stored.DateCreated) {
 				t.Errorf("creator or creation date changed: %v %v", repo.updated.Creator, repo.updated.DateCreated)
 			}
 			wantSchedule := strings.TrimSpace(tt.changes.Schedule)
@@ -683,7 +687,7 @@ func TestUpdateUnofficialEventImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := event_model.Event{
-		ID: 7, Title: "Taller", Creator: creator, DateCreated: time.Now().UTC(),
+		ID: 7, Title: "Taller", Creator: creator, DateCreated: ptr(time.Now().UTC()),
 		Images: "https://s3/events/7/poster.jpg",
 	}
 
@@ -702,7 +706,7 @@ func TestUpdateUnofficialEventImage(t *testing.T) {
 			svc := NewEventService(&repo, nil, nil, nil, nil)
 			changes := event_model.Event{
 				Title: "Taller", Description: "Desc", Categories: []string{"C"},
-				StartDate: time.Now().UTC().Add(24 * time.Hour), Images: tt.images,
+				StartDate: ptr(time.Now().UTC().Add(24 * time.Hour)), Images: tt.images,
 			}
 			if _, err := svc.UpdateUnofficialEvent(context.Background(), 7, changes); err != nil {
 				t.Fatal(err)
@@ -719,7 +723,7 @@ func TestDeleteUnofficialEvent(t *testing.T) {
 	if err := creator.Scan(validUserID); err != nil {
 		t.Fatal(err)
 	}
-	stored := event_model.Event{ID: 7, Title: "Taller", Creator: creator, DateCreated: time.Now().UTC()}
+	stored := event_model.Event{ID: 7, Title: "Taller", Creator: creator, DateCreated: ptr(time.Now().UTC())}
 
 	tests := []struct {
 		name        string
@@ -1009,7 +1013,7 @@ func TestCancelUnofficialEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := time.Now().UTC()
-	upcoming := event_model.Event{ID: 7, Title: "Taller", Creator: creator, StartDate: today.AddDate(0, 0, 3)}
+	upcoming := event_model.Event{ID: 7, Title: "Taller", Creator: creator, StartDate: ptr(today.AddDate(0, 0, 3))}
 
 	tests := []struct {
 		name         string
@@ -1025,12 +1029,12 @@ func TestCancelUnofficialEvent(t *testing.T) {
 	}{
 		{name: "active event is cancelled and its sign ups notified", stored: upcoming, notified: 4, wantCancels: 1, wantNotified: 4},
 		{name: "event without sign ups", stored: upcoming, wantCancels: 1},
-		{name: "event in progress can be cancelled", stored: event_model.Event{ID: 7, Creator: creator, StartDate: today.AddDate(0, 0, -1), EndDate: today.AddDate(0, 0, 1)}, wantCancels: 1},
-		{name: "event that ends today can be cancelled", stored: event_model.Event{ID: 7, Creator: creator, StartDate: today}, wantCancels: 1},
+		{name: "event in progress can be cancelled", stored: event_model.Event{ID: 7, Creator: creator, StartDate: ptr(today.AddDate(0, 0, -1)), EndDate: ptr(today.AddDate(0, 0, 1))}, wantCancels: 1},
+		{name: "event that ends today can be cancelled", stored: event_model.Event{ID: 7, Creator: creator, StartDate: &today}, wantCancels: 1},
 		{name: "official event", stored: event_model.Event{ID: 7, Title: "Festa Major", Code: 1, IsOfficial: true}, wantErr: ErrInvalidEvent},
 		{name: "event not found", getErr: event_repository.ErrEventNotFound, wantErr: ErrEventNotFound},
-		{name: "finished event", stored: event_model.Event{ID: 7, Creator: creator, StartDate: today.AddDate(0, 0, -5), EndDate: today.AddDate(0, 0, -1)}, wantErr: ErrEventFinished},
-		{name: "finished event without end date", stored: event_model.Event{ID: 7, Creator: creator, StartDate: today.AddDate(0, 0, -1)}, wantErr: ErrEventFinished},
+		{name: "finished event", stored: event_model.Event{ID: 7, Creator: creator, StartDate: ptr(today.AddDate(0, 0, -5)), EndDate: ptr(today.AddDate(0, 0, -1))}, wantErr: ErrEventFinished},
+		{name: "finished event without end date", stored: event_model.Event{ID: 7, Creator: creator, StartDate: ptr(today.AddDate(0, 0, -1))}, wantErr: ErrEventFinished},
 		{name: "already cancelled", stored: upcoming, state: event_model.UnofficialStateCancelled, wantErr: ErrEventNotActive},
 		{name: "withdrawn event", stored: upcoming, state: event_model.UnofficialStateWithdrawn, wantErr: ErrEventNotActive},
 		{name: "state not found", stored: upcoming, stateErr: event_repository.ErrEventNotFound, wantErr: ErrEventNotFound},
@@ -1080,130 +1084,130 @@ func TestFormatUnofficialSchedule(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		start time.Time
-		end   time.Time
+		start *time.Time
+		end   *time.Time
 		lang  string
 		want  string
 	}{
 		{
 			name:  "same day in winter CET (ca)",
-			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:30",
 		},
 		{
 			name:  "same day in winter CET (es)",
-			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "De 18:00 a 20:30",
 		},
 		{
 			name:  "same day in winter CET (en)",
-			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "From 18:00 to 20:30",
 		},
 		{
 			name:  "same day in summer CEST (ca)",
-			start: time.Date(2027, 7, 15, 16, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 7, 15, 18, 45, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 7, 15, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 7, 15, 18, 45, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:45",
 		},
 		{
 			name:  "multi-day event (ca)",
-			start: time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "Des del dia 10/06/2027 a les 18:00 fins el 12/06/2027 a les 22:00",
 		},
 		{
 			name:  "multi-day event (es)",
-			start: time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "Desde el 10/06/2027 a las 18:00 hasta el 12/06/2027 a las 22:00",
 		},
 		{
 			name:  "multi-day event (en)",
-			start: time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "From 10/06/2027 at 18:00 to 12/06/2027 at 22:00",
 		},
 		{
 			name:  "same UTC day but crosses midnight in Madrid CET",
-			start: time.Date(2027, 1, 15, 22, 30, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 23, 30, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 22, 30, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 23, 30, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "Des del dia 15/01/2027 a les 23:30 fins el 16/01/2027 a les 00:30",
 		},
 		{
 			name:  "different UTC days but same local day in Madrid CEST",
-			start: time.Date(2027, 7, 15, 22, 30, 0, 0, time.UTC),
-			end:   time.Date(2027, 7, 16, 0, 30, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 7, 15, 22, 30, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 7, 16, 0, 30, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "De 00:30 a 02:30",
 		},
 		{
 			name:  "no end date (ca)",
-			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "A les 18:00",
 		},
 		{
 			name:  "no end date (es)",
-			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "A las 18:00",
 		},
 		{
 			name:  "no end date (en)",
-			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "At 18:00",
 		},
 		{
 			name:  "equal start and end does not repeat time (ca)",
-			start: time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "A les 19:00",
 		},
 		{
 			name:  "equal start and end does not repeat time (es)",
-			start: time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "A las 19:00",
 		},
 		{
 			name:  "equal start and end does not repeat time (en)",
-			start: time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "At 19:00",
 		},
 		{
 			name:  "same local minute with different seconds does not repeat time",
-			start: time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC),
-			end:   time.Date(2027, 1, 15, 18, 0, 45, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 45, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "A les 19:00",
 		},
 		{
 			name:  "non-UTC input timezone converted to Europe/Madrid",
-			start: time.Date(2027, 1, 15, 12, 0, 0, 0, minusFive),
-			end:   time.Date(2027, 1, 15, 14, 30, 0, 0, minusFive),
+      start: ptr(time.Date(2027, 1, 15, 12, 0, 0, 0, minusFive)),
+      end:   ptr(time.Date(2027, 1, 15, 14, 30, 0, 0, minusFive)),
 			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:30",
 		},
 		{
 			name:  "unknown language defaults to Catalan",
-			start: time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC),
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  "fr",
 			want:  "A les 18:00",
 		},
@@ -1235,7 +1239,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 	tests := []struct {
 		name           string
 		schedule       string
-		end            time.Time
+		end            *time.Time
 		userRepo       *fakeUserRepository
 		wantSchedule   string
 		wantUserLookup bool
@@ -1243,7 +1247,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "preserves user schedule note without querying user language",
 			schedule:       "19.00 h · Obertura de portes a les 18:30",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
 			wantSchedule:   "19.00 h · Obertura de portes a les 18:30",
 			wantUserLookup: false,
@@ -1251,7 +1255,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "empty schedule with equal start and end uses English creator language",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
 			wantSchedule:   "At 19:00",
 			wantUserLookup: true,
@@ -1259,7 +1263,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "empty schedule with same-day range uses English creator language",
 			schedule:       "",
-			end:            laterEnd,
+			end:            ptr(laterEnd),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
 			wantSchedule:   "From 19:00 to 21:30",
 			wantUserLookup: true,
@@ -1274,7 +1278,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "falls back to Catalan when settings lookup fails",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settingsErr: errors.New("db down")},
 			wantSchedule:   "A les 19:00",
 			wantUserLookup: true,
@@ -1282,7 +1286,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "falls back to Catalan when user lookup fails",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{userErr: errors.New("db down")},
 			wantSchedule:   "A les 19:00",
 			wantUserLookup: true,
@@ -1290,7 +1294,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 		{
 			name:           "falls back to Catalan when settings language is invalid",
 			schedule:       "",
-			end:            start,
+			end:            ptr(start),
 			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: "de"}},
 			wantSchedule:   "A les 19:00",
 			wantUserLookup: true,
@@ -1308,7 +1312,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 				Description: "Live music",
 				Categories:  []string{"Música"},
 				Schedule:    tt.schedule,
-				StartDate:   start,
+				StartDate:   &start,
 				EndDate:     tt.end,
 			})
 			if err != nil {
@@ -1333,7 +1337,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 					Title:       "Jazz Night",
 					Schedule:    "Old schedule",
 					Creator:     creator,
-					DateCreated: createdAt,
+					DateCreated: &createdAt,
 				},
 			}
 			svc := NewEventService(repo, nil, nil, nil, nil).WithUserRepository(&userRepo)
@@ -1343,7 +1347,7 @@ func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
 				Description: "Updated live music",
 				Categories:  []string{"Música"},
 				Schedule:    tt.schedule,
-				StartDate:   start,
+				StartDate:   &start,
 				EndDate:     tt.end,
 			})
 			if err != nil {
@@ -1406,7 +1410,7 @@ func TestTranslationWarmerCalledOnIngestionAndUnofficialWrites(t *testing.T) {
 	}
 	repo := &fakeEventRepository{
 		created:  event_model.Event{ID: 201},
-		getEvent: event_model.Event{ID: 201, Title: "Antic", Creator: creator, DateCreated: time.Now().UTC().Add(-24 * time.Hour)},
+		getEvent: event_model.Event{ID: 201, Title: "Antic", Creator: creator, DateCreated: ptr(time.Now().UTC().Add(-24 * time.Hour))},
 	}
 	warmer := &recordingTranslationWarmer{}
 	svc := NewEventService(repo, nil, gencat, nil, nil).WithTranslationWarmer(warmer)
@@ -1423,7 +1427,7 @@ func TestTranslationWarmerCalledOnIngestionAndUnofficialWrites(t *testing.T) {
 		Title:       "Taller nou",
 		Description: "Descripció",
 		Categories:  []string{"Art"},
-		StartDate:   start,
+		StartDate:   &start,
 	})
 	if err != nil {
 		t.Fatalf("CreateUnofficialEvent: %v", err)
@@ -1436,7 +1440,7 @@ func TestTranslationWarmerCalledOnIngestionAndUnofficialWrites(t *testing.T) {
 		Title:       "Taller editat",
 		Description: "Descripció nova",
 		Categories:  []string{"Art"},
-		StartDate:   start,
+		StartDate:   &start,
 	})
 	if err != nil {
 		t.Fatalf("UpdateUnofficialEvent: %v", err)

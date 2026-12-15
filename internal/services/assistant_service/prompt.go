@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+func ptr(t time.Time) *time.Time { return &t }
+
 var catalanWeekdays = [...]string{"diumenge", "dilluns", "dimarts", "dimecres", "dijous", "divendres", "dissabte"}
 
 const (
@@ -62,7 +64,7 @@ Rules:
   If the result says user-has-done-test is false, suggest doing the interest test; if true, say it can be repeated.
   If the guide does not cover it, say you do not know and suggest looking in the app or contacting the Aprop team. Never invent screens, buttons or features.
 - If the user seems lost or asks what you can do, say in one or two sentences that you can recommend activities and explain how to use the app, with one example of each.`,
-		catalanWeekdays[now.Weekday()], now.Format(DateLayout), formatHumanDate(now), ToolSearchEvents, ToolSearchEvents, ToolSearchEvents, ToolSearchEvents, ToolSearchEvents, ToolGetAppHelp)
+		catalanWeekdays[now.Weekday()], now.Format(DateLayout), formatHumanDate(ptr(now)), ToolSearchEvents, ToolSearchEvents, ToolSearchEvents, ToolSearchEvents, ToolSearchEvents, ToolGetAppHelp)
 }
 
 // topicInstruction asks the model to classify the last user message before any tool is offered.

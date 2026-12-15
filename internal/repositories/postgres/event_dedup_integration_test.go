@@ -26,8 +26,8 @@ func TestCreateOrReplace_UpsertsByCodeAndLocation(t *testing.T) {
 		Place:        "Palau de la Música Catalana",
 		Municipality: "agenda:ubicacions/barcelona/barcelones/barcelona",
 		Categories:   []string{"Música"},
-		StartDate:    futureStart,
-		EndDate:      futureEnd,
+		StartDate:    &futureStart,
+		EndDate:      &futureEnd,
 	}
 
 	created, err := repo.CreateOrReplace(original)
@@ -40,7 +40,8 @@ func TestCreateOrReplace_UpsertsByCodeAndLocation(t *testing.T) {
 	updatedInput.Title = "El pessebre de Pau Casals (actualitzat)"
 	updatedInput.Description = "Descripció actualitzada per Gencat"
 	updatedInput.Schedule = "20:00 h"
-	updatedInput.EndDate = futureEnd.Add(2 * time.Hour)
+	tmp := futureEnd.Add(2 * time.Hour)
+	updatedInput.EndDate = &tmp
 
 	updated, err := repo.CreateOrReplace(updatedInput)
 	if err != nil {
@@ -62,8 +63,8 @@ func TestCreateOrReplace_UpsertsByCodeAndLocation(t *testing.T) {
 		Place:        "Cinemes Girona",
 		Municipality: "agenda:ubicacions/barcelona/barcelones/barcelona",
 		Categories:   []string{"Cinema"},
-		StartDate:    futureStart,
-		EndDate:      futureEnd,
+		StartDate:    &futureStart,
+		EndDate:      &futureEnd,
 	}
 	venueB := venueA
 	venueB.Place = "Filmoteca de Catalunya"
@@ -111,8 +112,8 @@ func TestPaginationDeterminismAndCodeDeduplication(t *testing.T) {
 			Place:        place,
 			Municipality: "agenda:ubicacions/barcelona/barcelones/barcelona",
 			Categories:   []string{"Cinema"},
-			StartDate:    sameStart,
-			EndDate:      sameEnd,
+			StartDate:    &sameStart,
+			EndDate:      &sameEnd,
 		})
 		if err != nil {
 			t.Fatalf("insert venue %d: %v", i, err)
@@ -129,8 +130,8 @@ func TestPaginationDeterminismAndCodeDeduplication(t *testing.T) {
 			Place:        fmt.Sprintf("Sala %d", i),
 			Municipality: "Barcelona",
 			Categories:   []string{"Música"},
-			StartDate:    sameStart,
-			EndDate:      sameEnd,
+			StartDate:    &sameStart,
+			EndDate:      &sameEnd,
 		}); err != nil {
 			t.Fatalf("insert tied official event %d: %v", i, err)
 		}
@@ -138,14 +139,15 @@ func TestPaginationDeterminismAndCodeDeduplication(t *testing.T) {
 
 	// Insert 2 unofficial events (oe.code IS NULL): neither must ever be collapsed.
 	for i := 0; i < 2; i++ {
+		now := time.Now().UTC()
 		if _, err := repo.Create(event_model.Event{
 			Title:       fmt.Sprintf("Quedada festival %d", i),
 			Description: "Activitat comunitària",
 			Categories:  []string{"Música"},
-			StartDate:   sameStart,
-			EndDate:     sameEnd,
+			StartDate:   &sameStart,
+			EndDate:     &sameEnd,
 			Creator:     creatorID,
-			DateCreated: time.Now().UTC(),
+			DateCreated: &now,
 		}, false, nil); err != nil {
 			t.Fatalf("insert unofficial event %d: %v", i, err)
 		}
@@ -240,8 +242,8 @@ func TestMigration000046_RemovesOnlyUnreferencedExactDuplicates(t *testing.T) {
 		Place:        "Palau de la Música Catalana",
 		Municipality: "Barcelona",
 		Categories:   []string{"Música"},
-		StartDate:    futureStart,
-		EndDate:      futureEnd,
+		StartDate:    &futureStart,
+		EndDate:      &futureEnd,
 	}
 	oldRow, err := repo.Create(dup, true, nil)
 	if err != nil {
@@ -262,8 +264,8 @@ func TestMigration000046_RemovesOnlyUnreferencedExactDuplicates(t *testing.T) {
 		Place:        "Les Borges Blanques",
 		Municipality: "Les Garrigues",
 		Categories:   []string{"Gastronomia"},
-		StartDate:    futureStart,
-		EndDate:      futureEnd,
+		StartDate:    &futureStart,
+		EndDate:      &futureEnd,
 	}
 	keptRow, err := repo.Create(unreferenced, true, nil)
 	if err != nil {
