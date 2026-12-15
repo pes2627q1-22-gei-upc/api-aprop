@@ -12,11 +12,16 @@ import (
 )
 
 const claimPendingPushes = `-- name: ClaimPendingPushes :many
-SELECT n.ID, n.UserID, n.Event, n.Friend, n.Text, nt.Name AS TypeName, s.PushEnabled
+SELECT n.ID, n.UserID, n.Event, n.Friend, n.Text, n.RequestDate, nt.Name AS TypeName, s.PushEnabled, s.Language,
+       COALESCE(e.Title, '')::varchar AS EventTitle,
+       COALESCE(e.Schedule, '')::varchar AS EventSchedule,
+       COALESCE(fu.Username, '')::varchar AS FriendUsername
 FROM Notifications n
 JOIN NotificationTypes nt ON nt.ID = n.Type
 JOIN Users u ON u.ID = n.UserID
 JOIN Settings s ON s.ID = u.Settings
+LEFT JOIN Events e ON e.ID = n.Event
+LEFT JOIN Users fu ON fu.ID = n.Friend
 WHERE n.PushedAt IS NULL
 ORDER BY n.ID
 LIMIT $1::integer
@@ -24,16 +29,23 @@ FOR UPDATE OF n SKIP LOCKED
 `
 
 type ClaimPendingPushesRow struct {
-	ID          int32
-	Userid      pgtype.UUID
-	Event       pgtype.Int4
-	Friend      pgtype.UUID
-	Text        string
-	Typename    string
-	Pushenabled bool
+	ID             int32
+	Userid         pgtype.UUID
+	Event          pgtype.Int4
+	Friend         pgtype.UUID
+	Text           string
+	Requestdate    pgtype.Timestamp
+	Typename       string
+	Pushenabled    bool
+	Language       string
+	Eventtitle     string
+	Eventschedule  string
+	Friendusername string
 }
 
 // Locks a batch of pending pushes until the transaction ends; SKIP LOCKED lets several instances share the outbox.
+// The language of the user, the event title and schedule and the friend username let the push be written in the
+// language of the user (Taiga #395), like the inbox.
 func (q *Queries) ClaimPendingPushes(ctx context.Context, batchSize int32) ([]ClaimPendingPushesRow, error) {
 	rows, err := q.db.Query(ctx, claimPendingPushes, batchSize)
 	if err != nil {
@@ -49,8 +61,13 @@ func (q *Queries) ClaimPendingPushes(ctx context.Context, batchSize int32) ([]Cl
 			&i.Event,
 			&i.Friend,
 			&i.Text,
+			&i.Requestdate,
 			&i.Typename,
 			&i.Pushenabled,
+			&i.Language,
+			&i.Eventtitle,
+			&i.Eventschedule,
+			&i.Friendusername,
 		); err != nil {
 			return nil, err
 		}

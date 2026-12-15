@@ -334,7 +334,7 @@ func main() {
 
 	translationService := translation_service.NewTranslationService(translationRepository, translateClient())
 	eventService.WithTranslationWarmer(translationService)
-	pushService := push_service.NewPushService(pushRepository, pushSender)
+	pushService := push_service.NewPushService(pushRepository, pushSender).WithTranslator(translationService)
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
 	moderationService := moderation_service.NewModerationService(moderationRepository, reportService).WithAvatarSigner(s3Client)

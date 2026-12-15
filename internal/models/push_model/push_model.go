@@ -23,10 +23,17 @@ type PendingPush struct {
 	ID          int
 	UserID      string
 	Type        string // name of the NotificationType: Social, Recomanacio, Recordatori, Cancelacio
-	Text        string
+	Text        string // stored text, in Catalan
 	EventID     *int
 	FriendID    *string
-	PushEnabled bool // Settings.PushEnabled of the user
+	PushEnabled bool   // Settings.PushEnabled of the user
+	Language    string // Settings.Language of the user: the push is written in it (Taiga #395)
+
+	// Structured fields the push text is written from, as in the inbox (empty when the notification has none).
+	EventTitle     string
+	EventSchedule  string
+	FriendUsername string
+	FriendRequest  bool // the notification has a RequestDate (a friend request)
 }
 
 // ValidPlatform reports whether platform is one of the accepted platforms.

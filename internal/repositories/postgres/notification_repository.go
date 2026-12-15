@@ -202,6 +202,7 @@ func toNotification(row sqlc.GetNotificationRow) notification_model.Notification
 		FriendUsername:   row.FriendUsername,
 		FriendName:       row.FriendName,
 		EventTitle:       row.EventTitle,
+		EventSchedule:    row.EventSchedule,
 		Read:             row.Read,
 		UserID:           row.Userid,
 		Friend:           row.Friend,
