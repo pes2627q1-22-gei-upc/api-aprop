@@ -1,115 +1,133 @@
 # Arquitectura del backend (`api-aprop`)
 
-## Objectiu i estat
+> Estat: actualitzat a l'últim sprint. Si aquest document i el codi discrepen, mana el codi
+> (`cmd/app/main.go` i `internal/`). Documents relacionats: [api.md](api.md), [data-model.md](data-model.md),
+> [configuration.md](configuration.md), [assistant.md](assistant.md).
 
-El backend `api-aprop` és una API REST construïda en **Go** que serveix com a punt d'entrada únic per a l'aplicació mòbil Flutter (`frontend-aprop`), la web d'administració i les integracions amb altres equips de PES (com Mobilicat i Talaia).
+## Objectiu
 
-Seguim una arquitectura en capes inspirada en l'**Arquitectura Hexagonal (Ports i Adaptadors)**:
-- El nucli del domini i la lògica de negoci (`services/` i `models/`) són completament independents del transport HTTP i del motor de base de dades.
-- Els adaptadors primaris (`handlers/`) gestionen les peticions HTTP mitjançant la llibreria estàndard `net/http` sense frameworks externs (ADR-0001).
-- Els adaptadors secundaris (`repositories/` i `clients/`) estan aïllats darrere d'interfícies en Go, facilitant proves unitàries deterministes mitjançant fakes o mocks.
+`api-aprop` és l'API REST en **Go** que serveix l'app mòbil Flutter (`frontend-aprop`), la webapp
+d'administració i les integracions amb altres equips de PES (Mobilicat consumeix l'API; Talaia ens proveeix
+esdeveniments astronòmics). Hi ha **un sol binari**: `cmd/app`.
 
-## Diagrama físic i de flux
+Arquitectura en capes inspirada en Ports i Adaptadors:
+
+- `services/` i `models/` són el nucli: no depenen d'HTTP ni de la base de dades.
+- `handlers/` són l'adaptador primari: `net/http` estàndard, sense framework (ADR-0001).
+- `repositories/` i `clients/` són adaptadors secundaris darrere d'interfícies Go, per poder-los substituir per
+  *fakes* a les proves.
+
+## Diagrama
 
 ```mermaid
 flowchart TD
   subgraph Clients
-    APP[App Mòbil Flutter]
-    WEB[Web Administració]
-    EXT[Equips PES: Mobilicat / Talaia]
+    APP[App Flutter]
+    WEB[Webapp d'administració]
+    MOB[Mobilicat - PES]
   end
 
-  subgraph api-aprop [Backend api-aprop]
-    ROUTER[internal/router<br/>http.ServeMux + authMiddleware]
-    HANDLERS[internal/handlers<br/>event, assistant, auth, signup]
-    SERVICES[internal/services<br/>event, assistant, auth, signup]
-    REPOS[internal/repositories/postgres<br/>sqlc + pgxpool]
-    CLIENTS[internal/clients<br/>gencat, groq, firebase, mcp, translate, google calendar]
+  subgraph api [cmd/app]
+    SEC[security_headers_middleware]
+    CORS[cors_middleware]
+    AUTH[auth_middleware Firebase]
+    ADM[admin_middleware /admin/*]
+    KEY[apikey_middleware]
+    H[handlers]
+    S[services]
+    R[repositories/postgres + sqlc]
+    C[clients]
+    JOBS[tasques en segon pla]
   end
 
-  subgraph Persistència i Externs
-    SUPABASE[(Supabase PostgreSQL 15+<br/>RLS + Migracions)]
-    FIREBASE[Firebase Auth Service]
-    GENCAT[Dades Obertes Gencat]
-    GROQ[Groq AI API]
-    TRANSLATOR[Servei de traducció]
-    GCAL[Google Calendar API]
-    MCP[mcp-aprop<br/>cmd/mcp]
+  subgraph Externs
+    DB[(Supabase PostgreSQL + Storage)]
+    FB[Firebase Auth + FCM]
+    GEN[Dades Obertes Gencat]
+    TAL[Talaia - PES]
+    GROQ[Groq]
+    GEM[Gemini - reserva]
+    TR[Servei de traducció]
+    GCAL[Google Calendar]
   end
 
-  APP -->|HTTP REST / JSON| ROUTER
-  WEB -->|HTTP REST / JSON| ROUTER
-  EXT -->|HTTP REST / JSON| ROUTER
-
-  ROUTER --> HANDLERS
-  HANDLERS --> SERVICES
-  SERVICES --> REPOS
-  SERVICES --> CLIENTS
-
-  REPOS -->|pgxpool| SUPABASE
-  CLIENTS -->|HTTPS| FIREBASE
-  CLIENTS -->|HTTPS| GENCAT
-  CLIENTS -->|HTTPS| GROQ
-  CLIENTS -->|HTTPS| TRANSLATOR
-  CLIENTS -->|HTTPS| GCAL
-  CLIENTS -->|Streamable HTTP /mcp| MCP
-  MCP -->|pgxpool| SUPABASE
+  APP --> SEC --> CORS --> AUTH --> H
+  WEB --> SEC --> CORS --> AUTH --> ADM --> H
+  MOB --> SEC --> KEY --> H
+  H --> S --> R --> DB
+  S --> C
+  C --> FB & GEN & TAL & GROQ & GEM & TR & GCAL & DB
+  JOBS --> S
 ```
 
-## Responsabilitats i estructura de paquets
+## Estructura de paquets
 
 | Ubicació | Responsabilitat |
 |---|---|
-| `cmd/app/main.go` | Punt d'entrada de l'API. Carrega configuració (`.env`), connecta amb Supabase, executa migracions, instancia i injecta dependències, i inicia el servidor HTTP. |
-| `cmd/mcp/main.go` | Servidor MCP independent que exposa el catàleg d'esdeveniments com a eines MCP (Streamable HTTP a `/mcp`) per al xatbot. |
-| `internal/router/` | Multiplexor de rutes HTTP (`http.ServeMux`). Aplica `authMiddleware` i registra els handlers de l'aplicació. |
-| `internal/middleware/auth_middleware/` | Middleware d'autenticació que valida els tokens JWT de Firebase Auth i injecta el context d'usuari a la petició. |
-| `internal/middleware/admin_middleware/` | `RequireAdmin` del grup `/admin/*` (webapp d'administració, US #332): després del middleware de Firebase, només deixa passar usuaris amb `Users.IsAdmin` i el compte `Active` (`401`/`403`) i desa el moderador al context. `router.NewAdminGroup` registra els handlers d'administració en un mux propi que només és accessible a través d'aquest middleware. |
-| `internal/middleware/cors_middleware/` | Política CORS: només els orígens de `CORS_ALLOWED_ORIGINS` més els de la webapp d'administració (`CORS_ADMIN_ORIGINS`); sense cap origen configurat no se'n permet cap i el comodí `*` s'ignora (DP-063). Embolcalla el middleware d'autenticació perquè el *preflight* no porta token. |
-| `internal/middleware/security_headers_middleware/` | Capçaleres de seguretat a **totes** les respostes (embolcalla el mux sencer a `cmd/app/main.go`): `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` (per defecte; un handler el pot sobreescriure), `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY` i `Referrer-Policy: no-referrer` (DP-062). |
-| `internal/handlers/requester/` | Identifica qui fa la petició: `requester.ID` tradueix el UID de Firebase del context a l'UUID de la BD amb `auth_service.ResolveUserID` (sense middleware, llegeix l'UUID de `X-User-ID`). Sense identitat respon `401`; si el compte no ha fet `POST /auth/sync`, `401 user not registered`. Tots els handlers l'han de fer servir; els serveis reben sempre l'UUID. |
-| `internal/handlers/<x>_handler/` | Adaptadors HTTP: parsegen peticions, validen formats d'entrada, invoquen el servei corresponent i serialitzen la resposta JSON utilitzant `handlers/response`. |
-| `internal/services/<x>_service/` | Lògica de negoci de l'aplicació. Defineixen la seva interfície (`interface.go`) i orquestren repositoris i clients externs. |
-| `internal/repositories/<x>_repository/` | Interfícies que defineixen les operacions de persistència de dades requerides pels serveis. |
-| `internal/repositories/postgres/` | Implementació de la persistència en PostgreSQL (Supabase) utilitzant consultes tipades generades per `sqlc`. |
-| `internal/clients/<x>_client/` | Clients HTTP per consumir serveis externs (`gencat_client`, `groq_client`, `firebase_client`, `mcp_client`, `translate_client`, `google_calendar_client`), cadascun darrere d'una interfície (`interface.go`). |
-| `internal/models/<x>_model/` | Structs del domini amb tags de serialització JSON en kebab-case (`start-date`, `place-id`, etc.). `user_model.NormalizeID` / `ParseID` són l'única validació i conversió d'IDs d'usuari (UUID canònic). |
-| `internal/drivers/postgres_driver/` | Configuració del pool de connexions amb PostgreSQL mitjançant `pgxpool`. |
-| `supabase/migrations/` | Migracions oficials versionades de l'esquema de Supabase (amb suport per a Row Level Security). |
-| `migrations/` | Migracions SQL incrustades (`embed.FS`) que s'apliquen automàticament en iniciar `cmd/app`. |
+| `cmd/app/main.go` | Punt d'entrada: carrega `.env`, connecta amb PostgreSQL, aplica migracions, crea clients, repositoris, serveis i handlers, llança les tasques periòdiques i arrenca el servidor (HTTP/1.1 i h2c). `api migrate` només migra i surt. |
+| `internal/router/` | `NewRouter` registra els handlers; `NewAdminGroup` els de `/admin/*` darrere de `RequireAdmin`. |
+| `internal/middleware/auth_middleware/` | Valida el JWT de Firebase i posa la identitat al context. Sense credencials de Firebase (només en local) no s'aplica. |
+| `internal/middleware/admin_middleware/` | `RequireAdmin`: només deixa passar usuaris amb `Users.IsAdmin` i compte `Active` (`401`/`403`, també a rutes `/admin/*` inexistents). |
+| `internal/middleware/cors_middleware/` | CORS: només els orígens de `CORS_ALLOWED_ORIGINS` i `CORS_ADMIN_ORIGINS`; el comodí `*` s'ignora (DP-063). Embolcalla l'autenticació perquè el *preflight* no porta token. |
+| `internal/middleware/security_headers_middleware/` | Capçaleres de seguretat a **totes** les respostes (`nosniff`, `Cache-Control: no-store`, CSP restrictiva, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; DP-062). |
+| `internal/middleware/apikey_middleware/` | Autenticació per `X-API-Key` per a l'endpoint de Mobilicat (fora del router i de Firebase). |
+| `internal/handlers/requester/` | `requester.ID` tradueix el UID de Firebase a l'UUID de la BD (`401` si no hi ha identitat o l'usuari no ha fet `POST /auth/sync`). Els serveis reben sempre l'UUID. |
+| `internal/handlers/<x>_handler/` | Parsegen i validen la petició, criden el servei i responen amb `handlers/response`. |
+| `internal/services/<x>_service/` | Lògica de negoci darrere d'`interface.go`. |
+| `internal/repositories/<x>_repository/` | Interfícies de persistència. |
+| `internal/repositories/postgres/` | Implementació amb consultes tipades `sqlc` (`queries/*.sql` → `sqlc/`) sobre `pgxpool`. |
+| `internal/clients/<x>_client/` | `firebase_client`, `gencat_client`, `talaia_client`, `groq_client` (Groq + reserva Gemini), `s3_client` (Supabase Storage), `translate_client`, `google_calendar_client`. |
+| `internal/models/<x>_model/` | Estructs de domini, JSON en **kebab-case**. `user_model.NormalizeID`/`ParseID` són l'única validació d'IDs d'usuari. |
+| `internal/drivers/postgres_driver/` | Pool `pgxpool`, migracions i recuperació de l'estat `dirty`. |
+| `migrations/` i `supabase/migrations/` | Mateix SQL en dos llocs: el primer s'incrusta al binari (`embed.FS`); el segon el consumeix la CLI de Supabase. |
 
-## Flux de dades d'una petició
+### Serveis
+
+`admin`, `assistant`, `auth`, `calendar_export`, `congestion`, `event`, `message`, `moderation`, `notification`,
+`password_reset`, `preference`, `push`, `rating`, `report`, `signup`, `text_moderation`, `translation`, `user`, `xp`.
+
+## Tasques en segon pla
+
+Es llancen des de `main.go` (vegeu [configuration.md](configuration.md) per als paràmetres):
+
+| Tasca | Freqüència | Què fa |
+|---|---|---|
+| `load` | Al arrencar i cada dia a mitjanit (zona `Europe/Madrid`) | Carrega els esdeveniments oficials de Gencat i els astronòmics de Talaia, comprova el text dels no oficials pendents (`Backfill`), crea els recordatoris de valoració i les notificacions de recomanació. |
+| Recordatoris | Cada 5 minuts | `CreateReminders`: recordatoris d'esdeveniments propers. |
+| Enviament push | Cada `PUSH_DISPATCH_INTERVAL` (30 s) | Envia per FCM les notificacions pendents. Només si hi ha credencials de Firebase. |
+
+## Flux d'una petició
 
 ```text
-Petició HTTP (ex: GET /events/map)
-       │
-       ▼
-internal/router (authMiddleware)
-       │
-       ▼
-internal/handlers/event_handler.ListMapEvents
-       │ (valida query params i context)
-       ▼
-internal/services/event_service.ListMapEvents
-       │ (aplica regles de negoci i filtratge)
-       ▼
-internal/repositories/postgres.ListMapEvents
-       │ (executa query SQL via sqlc sobre pgxpool)
-       ▼
-Base de Dades (Supabase PostgreSQL)
+HTTP → security_headers → cors → auth (Firebase) → http.ServeMux → handler
+     → requester.ID (UUID) → service → repository (sqlc/pgx) → PostgreSQL
 ```
 
-## Principis de disseny i regles d'enginyeria
+Els endpoints de Mobilicat (`/api/v1/congestion/estimate`) i el de restabliment de contrasenya
+(`/auth/password-reset`) es registren fora del router principal perquè no porten token de Firebase.
 
-1. **Sense framework web:** Només `net/http` estàndard amb el routing millorat de Go 1.22+ (`mux.HandleFunc("GET /events/{id}", ...)`).
-2. **Contracte de JSON en kebab-case:** Totes les respostes i cossos de petició utilitzen claus en kebab-case (`start-date`, `tickets-url`, `is-closed`), d'acord amb el contracte establert amb el frontend.
-3. **Respostes i errors estandarditzats:** El paquet `internal/handlers/response` centralitza l'enviament de respostes JSON d'èxit i missatges d'error coherents.
-4. **Resiliència davant serveis externs:** Si un servei com Groq AI o Gencat cau, només es veu afectada la funcionalitat dependent (amb un codi 502/504), mantenint operatiu el catàleg i la navegació d'esdeveniments.
-5. **Transaccions per a operacions compostes:** Quan una operació modifica més d'una taula o requereix consistència transaccional (com inscripcions amb decrement de places o tests de preferències), s'ha d'executar dins d'un bloc de transacció `pgx.Tx`.
-6. **Aïllament de claus i secrets:** Les claus privades (credencials de servei de Firebase, claus de Groq AI, credencials de BD) només resideixen al backend a través de variables d'entorn (`.env`).
-7. **Regles per a les migracions:** una migració pot quedar aplicada però no registrada (caiguda, aplicació manual), així que ha de poder repetir-se sense error.
-   - Escriu-les idempotents: `IF NOT EXISTS` / `IF EXISTS` a tot `CREATE`, `ADD COLUMN` i `DROP` (des de la 000020 ho força `TestNewMigrationsAreIdempotent`).
-   - Una sola cosa per fitxer i sense `BEGIN`/`COMMIT`, `CONCURRENTLY` ni `VACUUM`: així, si falla, Postgres la desfà sencera i l'API es recupera sola de l'estat `dirty`.
+## Principis i regles
+
+1. **Sense framework web:** només `net/http` (ADR-0001), amb el *routing* de Go 1.22+.
+2. **JSON en kebab-case** a totes les respostes i cossos (excepció: l'endpoint de Mobilicat és *snake_case*, DP-032).
+3. **Respostes i errors uniformes** amb `internal/handlers/response`.
+4. **Fallada aïllada:** si cau un servei extern (Groq/Gemini, traductor, Google Calendar, Storage, FCM) només
+   falla la funcionalitat que en depèn; el catàleg i el mapa segueixen. La traducció mai fa fallar la petició.
+5. **Transaccions** (`pgx.Tx`) quan una operació toca diverses taules o files correlacionades.
+6. **Secrets només al backend**, per variables d'entorn.
+7. **SQL només amb `sqlc`:** consultes a `internal/repositories/postgres/queries/*.sql` i `sqlc generate`.
+   Mai SQL inline als repositoris ni edicions a mà de `sqlc/*.go`. Si una migració crea un `TYPE` dins un bloc
+   `DO $$`, declara'l també a `internal/repositories/postgres/sqlc_schema_compat.sql`.
+8. **Migracions idempotents** (poden quedar aplicades sense registrar-se):
+   - `IF NOT EXISTS` / `IF EXISTS` a tot `CREATE`, `ADD COLUMN` i `DROP` (ho força `TestNewMigrationsAreIdempotent`).
+   - Una sola cosa per fitxer i sense `BEGIN`/`COMMIT`, `CONCURRENTLY` ni `VACUUM`.
    - Cada migració va a `migrations/` **i** a `supabase/migrations/` amb el mateix SQL (ho comprova la CI).
-   - No apliquis canvis d'esquema a mà fora de `migrations/`.
-   - `api migrate` només migra i surt (la CI l'usa; a Render servirà com a `preDeployCommand` si el pla ho permet).
+   - Cap canvi d'esquema a mà fora de `migrations/`.
+9. **Seguretat:** RLS activat a les taules públiques de Supabase (ADR-0004); només el backend accedeix a Storage.
+
+## Integració i desplegament
+
+La CI (`.github/workflows/go.yml`) executa: proves amb PostgreSQL 17 i `-race`, migracions sobre un Supabase
+local (dues vegades, més recuperació de l'estat `dirty`), `golangci-lint` i `govulncheck`. En una etiqueta
+`v*` publica la imatge Docker a GHCR i crea la *release*. El desplegament de producció és a Render.
+La imatge és `distroless` i s'executa com a usuari no root.

@@ -1,6 +1,6 @@
 # Plantilles (pantalla-flutter)
 
-Substitueix `Thing`/`things`/`<f>` pel nom real (glossari: `docs/ai/70-glossari.md`). Segueixen el patró de
+Substitueix `Thing`/`things`/`<f>` pel nom real (glossari: `docs/glossary.md`). Segueixen el patró de
 `ActivityDetailsViewModel` i `ActivityDetailsScreen`.
 
 ## Contracte

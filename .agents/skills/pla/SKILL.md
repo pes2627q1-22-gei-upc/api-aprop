@@ -8,11 +8,11 @@ metadata:
 
 # /pla
 
-Fes servir el model més potent disponible (vegeu `docs/ai/repartiment-eines.md`) i el mode Plan si l'eina en té.
+Fes servir el model més potent disponible i el mode Plan si l'eina en té.
 **No modifiquis cap fitxer.**
 
-1. Llegeix `docs/ai/estat.md` i només els documents de `docs/ai/` que la tasca necessiti.
-2. Localitza el codi afectat. Si cal cercar per més de 3 carpetes, delega-ho al subagent `explorador-codi`
+1. Llegeix `docs/README.md` i només els documents de `docs/` que la tasca necessiti.
+2. Localitza el codi afectat. Si cal cercar per més de 3 carpetes, delega-ho a un agent de cerca
    i demana-li només conclusions (fitxers i línies).
 3. Escriu el pla amb aquest format (≤ 40 línies):
 

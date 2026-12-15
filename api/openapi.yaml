@@ -17,9 +17,6 @@ info:
       ID de base de dades (UUID). Si l'usuari encara no s'ha sincronitzat amb `POST /auth/sync`,
       els endpoints que necessiten el seu ID responen `401 user not registered`.
     - Els errors tenen sempre el format `{"error": "<missatge>"}`.
-
-    Fora d'abast: el servidor MCP del catàleg (`cmd/mcp`, `POST /mcp`) és un altre binari que parla
-    el protocol MCP (JSON-RPC sobre Streamable HTTP) i només el fa servir l'API per al xatbot.
 servers:
   - url: http://localhost:8080
     description: Local (variable d'entorn `PORT`)
@@ -41,7 +38,7 @@ tags:
   - name: preferences
     description: Test d'interessos i preferències per categoria
   - name: assistant
-    description: Xatbot que recomana esdeveniments del catàleg (Groq AI + servidor MCP)
+    description: Xatbot que recomana esdeveniments del catàleg (Groq AI amb tool calling i Gemini de reserva)
   - name: admin
     description: |
       Webapp d'administració (moderadors, US #332). Tots els endpoints `/admin/*` passen pel middleware

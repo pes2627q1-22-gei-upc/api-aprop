@@ -26,7 +26,7 @@ git diff --stat                    # què canvia
 Tasca #<ID> <Títol exacte de la tasca a Taiga>: <què canvia, en català, ≤ 1 línia>
 ```
 
-- Demana l'ID i el títol si no són a `docs/ai/estat.md`.
+- Demana l'ID i el títol si no els tens al context.
 - La descripció diu **què** canvia de cara a qui revisa (no «canvis», ni «fix»).
 - Comprova que segueix el format `Tasca #<ID> <Títol>: <descripció>`.
 
@@ -55,4 +55,3 @@ Si no, dona-li el text per enganxar-lo.
 
 ## 4. Després
 
-Actualitza `docs/ai/estat.md` (estat: «PR oberta #n»).

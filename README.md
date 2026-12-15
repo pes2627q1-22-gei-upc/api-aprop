@@ -63,7 +63,7 @@ Aquest repositori conté el **backend en Go** (`cmd/app`), dissenyat sense frame
 |---|---|---|
 | **Llenguatge i HTTP** | Go `1.26.10` · `net/http` (`http.ServeMux`) · `rs/cors` | Servidor HTTP/1.1 + h2c sense framework web extern (ADR-0001). |
 | **Base de dades** | PostgreSQL 15+ (Supabase) · `pgx/v5` (`pgxpool`) | Persistència amb Row Level Security (RLS) i transaccions explícites. |
-| **SQL i migracions** | `sqlc` `v1.31.1` · `golang-migrate/v4` · Supabase CLI | Consultes SQL tipades generades i 44 migracions SQL sincronitzades amb Supabase. |
+| **SQL i migracions** | `sqlc` `v1.31.1` · `golang-migrate/v4` · Supabase CLI | Consultes SQL tipades generades i 45 migracions SQL sincronitzades amb Supabase. |
 | **Autenticació i Push** | Firebase Admin SDK `v4` · Firebase Auth REST API | Validació de JWT, gestió de comptes, FCM push i recuperació de contrasenya. |
 | **Emmagatzematge** | Supabase Storage | Bucket privat (`avatars`, URLs signades) i bucket públic (`event-images`). |
 | **IA i APIs externes** | Groq AI · Google Gemini · Gencat · Talaia · Google Calendar | Assistent conversacional, ingesta cultural/astronòmica, traducció i calendari. |
@@ -143,7 +143,7 @@ api-aprop/
 │   └── drivers/postgres_driver/    # Pool `pgxpool` i executor de migracions
 ├── migrations/                     # Migracions SQL incrustades (`embed.FS`) per a `golang-migrate`
 ├── supabase/migrations/            # Mirall exacte de les migracions per a Supabase CLI
-├── docs/                           # Arquitectura, decisions pendents (DP-NNN) i guies funcionals
+├── docs/                           # Documentació: arquitectura, API, model de dades, assistent, moderació, configuració, ADR i DP
 ├── .github/workflows/go.yml        # Pipeline CI/CD (tests, Supabase migrations, lint, vulncheck, GHCR)
 ├── Dockerfile                      # Build multi-stage estàtic sobre distroless nonroot
 ├── sqlc.yaml                       # Configuració de generació SQL tipada (`sqlc` v1.31.1)
@@ -364,6 +364,7 @@ El flux [`.github/workflows/go.yml`](.github/workflows/go.yml) valida cada PR ca
 
 - **Branques i commits:** crea branques `feature/<nom>` des de `develop` i segueix el format de commit `Tasca #<ID> <Títol>: <descripció>` (o `Issue #<ID> ...`). Les PR van dirigides a `develop` (i les *releases* a `main`).
 - **Documentació addicional:**
+  - [docs/README.md](docs/README.md) - Índex de tota la documentació.
   - [`docs/architecture.md`](docs/architecture.md) — Arquitectura detallada, fluxos i regles d'enginyeria.
   - [`api/openapi.yaml`](api/openapi.yaml) — Contracte OpenAPI 3.0.3.
   - [`docs/decisions-pendents.md`](docs/decisions-pendents.md) — Registre de decisions tècniques (`DP-NNN`).

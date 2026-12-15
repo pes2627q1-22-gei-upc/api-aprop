@@ -19,6 +19,6 @@ proposa fer `/pla` primer.
 4. Respecta l'abast: si cal un canvi fora del pla, atura't i pregunta. Si un pas depèn d'un supòsit, registra'l
    a `docs/decisions-pendents.md` i marca el codi amb `TODO(DP-NNN)` (regla de `AGENTS.md`).
 5. Al final: `dart format lib test`, `flutter analyze` i `flutter test` (o els equivalents de Go).
-6. Delega al subagent `vigilant-decisions` la revisió del diff.
+6. Revisa el diff buscant supòsits sense registrar a `docs/decisions-pendents.md`.
 7. Sortida (≤ 15 línies): fitxers modificats, verificacions i resultat, decisions pendents (DP obertes o
    afectades), i el missatge de commit proposat. **No en facis commit.**
