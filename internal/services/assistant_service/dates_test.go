@@ -20,55 +20,55 @@ func dateUTC(year int, month time.Month, day int) time.Time {
 func TestFormatEventDates(t *testing.T) {
 	tests := []struct {
 		name      string
-		start     time.Time
-		end       time.Time
+		start     *time.Time
+		end       *time.Time
 		permanent bool
 		want      string
 	}{
 		{
 			name:  "single day with matching start and end",
-			start: dateUTC(2026, time.December, 30),
-			end:   dateUTC(2026, time.December, 30),
+			start: ptr(dateUTC(2026, time.December, 30)),
+			end:   ptr(dateUTC(2026, time.December, 30)),
 			want:  "30 December 2026",
 		},
 		{
 			name:  "single day with different times on same calendar day",
-			start: time.Date(2026, time.December, 30, 10, 0, 0, 0, time.UTC),
-			end:   time.Date(2026, time.December, 30, 21, 30, 0, 0, time.UTC),
+			start: ptr(time.Date(2026, time.December, 30, 10, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2026, time.December, 30, 21, 30, 0, 0, time.UTC)),
 			want:  "30 December 2026",
 		},
 		{
 			name:  "single day with start only",
-			start: dateUTC(2026, time.December, 30),
+			start: ptr(dateUTC(2026, time.December, 30)),
 			want:  "30 December 2026",
 		},
 		{
 			name:  "same month range",
-			start: dateUTC(2026, time.December, 30),
-			end:   dateUTC(2026, time.December, 31),
+			start: ptr(dateUTC(2026, time.December, 30)),
+			end:   ptr(dateUTC(2026, time.December, 31)),
 			want:  "30 to 31 December 2026",
 		},
 		{
 			name:  "cross month same year range",
-			start: dateUTC(2026, time.October, 30),
-			end:   dateUTC(2026, time.November, 2),
+			start: ptr(dateUTC(2026, time.October, 30)),
+			end:   ptr(dateUTC(2026, time.November, 2)),
 			want:  "30 October to 2 November 2026",
 		},
 		{
 			name:  "cross year range",
-			start: dateUTC(2026, time.December, 28),
-			end:   dateUTC(2027, time.January, 3),
+			start: ptr(dateUTC(2026, time.December, 28)),
+			end:   ptr(dateUTC(2027, time.January, 3)),
 			want:  "28 December 2026 to 3 January 2027",
 		},
 		{
 			name:  "leap day range",
-			start: dateUTC(2028, time.February, 28),
-			end:   dateUTC(2028, time.February, 29),
+			start: ptr(dateUTC(2028, time.February, 28)),
+			end:   ptr(dateUTC(2028, time.February, 29)),
 			want:  "28 to 29 February 2028",
 		},
 		{
 			name:      "permanent with start date",
-			start:     dateUTC(2026, time.January, 15),
+			start:     ptr(dateUTC(2026, time.January, 15)),
 			permanent: true,
 			want:      "permanent (from 15 January 2026)",
 		},
@@ -79,7 +79,7 @@ func TestFormatEventDates(t *testing.T) {
 		},
 		{
 			name: "end date only",
-			end:  dateUTC(2026, time.December, 31),
+			end:  ptr(dateUTC(2026, time.December, 31)),
 			want: "until 31 December 2026",
 		},
 		{
@@ -88,8 +88,8 @@ func TestFormatEventDates(t *testing.T) {
 		},
 		{
 			name:  "inverted dates fall back to start date",
-			start: dateUTC(2026, time.December, 31),
-			end:   dateUTC(2026, time.December, 30),
+			start: ptr(dateUTC(2026, time.December, 31)),
+			end:   ptr(dateUTC(2026, time.December, 30)),
 			want:  "31 December 2026",
 		},
 	}
@@ -107,8 +107,8 @@ func TestToSummary_IncludesHumanReadableDates(t *testing.T) {
 	ev := event_model.Event{
 		ID:        42,
 		Title:     "Concert de Cap d'Any",
-		StartDate: dateUTC(2026, time.December, 30),
-		EndDate:   dateUTC(2026, time.December, 31),
+		StartDate: ptr(dateUTC(2026, time.December, 30)),
+		EndDate:   ptr(dateUTC(2026, time.December, 31)),
 		Free:      pgtype.Bool{Bool: true, Valid: true},
 	}
 	summary := toSummary(ev)
@@ -365,14 +365,14 @@ func TestSendMessage_DateRangeEvalCases(t *testing.T) {
 			event_model.Event{
 				ID:        101,
 				Title:     "Festival de Cap d'Any",
-				StartDate: dateUTC(2026, time.December, 30),
-				EndDate:   dateUTC(2026, time.December, 31),
+				StartDate: ptr(dateUTC(2026, time.December, 30)),
+				EndDate:   ptr(dateUTC(2026, time.December, 31)),
 			},
 			event_model.Event{
 				ID:        102,
 				Title:     "Cicle d'Hivern",
-				StartDate: dateUTC(2026, time.December, 28),
-				EndDate:   dateUTC(2027, time.January, 3),
+				StartDate: ptr(dateUTC(2026, time.December, 28)),
+				EndDate:   ptr(dateUTC(2027, time.January, 3)),
 			},
 			event_model.Event{
 				ID:        103,
@@ -424,8 +424,8 @@ func TestSendMessage_DateRangeEvalCases(t *testing.T) {
 		cat := newTitledCatalogue(event_model.Event{
 			ID:        201,
 			Title:     "Concert de Cap d'Any",
-			StartDate: dateUTC(2026, time.December, 30),
-			EndDate:   dateUTC(2026, time.December, 31),
+			StartDate: ptr(dateUTC(2026, time.December, 30)),
+			EndDate:   ptr(dateUTC(2026, time.December, 31)),
 		})
 		ai := &fakeGroq{responses: searchTurn(
 			`{"category":"concert","municipality":"Girona","from":"2026-12-30","to":"2026-12-31"}`,
@@ -453,8 +453,8 @@ func TestSendMessage_DateRangeEvalCases(t *testing.T) {
 		cat := newTitledCatalogue(event_model.Event{
 			ID:        301,
 			Title:     "Jazz d'Hivern",
-			StartDate: dateUTC(2026, time.February, 28),
-			EndDate:   dateUTC(2026, time.February, 28),
+			StartDate: ptr(dateUTC(2026, time.February, 28)),
+			EndDate:   ptr(dateUTC(2026, time.February, 28)),
 		})
 		repo := &fakeChatbotRepository{}
 		ai := &fakeGroq{responses: []groq_client.ChatCompletionResponse{
@@ -493,8 +493,8 @@ func TestSendMessage_DateRangeEvalCases(t *testing.T) {
 		cat := newTitledCatalogue(event_model.Event{
 			ID:        302,
 			Title:     "Jazz d'Hivern",
-			StartDate: dateUTC(2026, time.February, 28),
-			EndDate:   dateUTC(2026, time.February, 28),
+			StartDate: ptr(dateUTC(2026, time.February, 28)),
+			EndDate:   ptr(dateUTC(2026, time.February, 28)),
 		})
 		repo := &fakeChatbotRepository{}
 		// Only 2 scripted responses: the 3rd ChatCompletion call (the corrective retry) fails with an error.
@@ -532,8 +532,8 @@ func TestSendMessage_DateRangeEvalCases(t *testing.T) {
 		cat := newTitledCatalogue(event_model.Event{
 			ID:        303,
 			Title:     "Jazz d'Hivern",
-			StartDate: dateUTC(2026, time.February, 28),
-			EndDate:   dateUTC(2026, time.February, 28),
+			StartDate: ptr(dateUTC(2026, time.February, 28)),
+			EndDate:   ptr(dateUTC(2026, time.February, 28)),
 		})
 		repo := &fakeChatbotRepository{}
 		ai := &fakeGroq{responses: []groq_client.ChatCompletionResponse{
@@ -569,8 +569,8 @@ func TestSendMessage_DateRangeEvalCases(t *testing.T) {
 		cat := newTitledCatalogue(event_model.Event{
 			ID:        304,
 			Title:     "Jazz d'Hivern",
-			StartDate: dateUTC(2026, time.February, 28),
-			EndDate:   dateUTC(2026, time.February, 28),
+			StartDate: ptr(dateUTC(2026, time.February, 28)),
+			EndDate:   ptr(dateUTC(2026, time.February, 28)),
 		})
 		repo := &fakeChatbotRepository{}
 		ai := &fakeGroq{responses: []groq_client.ChatCompletionResponse{
