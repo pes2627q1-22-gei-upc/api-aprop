@@ -4265,7 +4265,7 @@ components:
               type: string
               format: date-time
               readOnly: true
-              description: Data de creació (als oficials és `0001-01-01T00:00:00Z`)
+              description: Data de creació (als oficials és `null`)
         - $ref: '#/components/schemas/EventInput'
 
     MapEvent:
