@@ -4212,6 +4212,7 @@ components:
           type: string
           format: date-time
           description: No pot ser anterior a la data d'inici (R5)
+          nullable: true
         categories:
           type: array
           minItems: 1
@@ -4265,6 +4266,7 @@ components:
               type: string
               format: date-time
               readOnly: true
+              nullable: true
               description: Data de creació (als oficials és `null`)
         - $ref: '#/components/schemas/EventInput'
 
