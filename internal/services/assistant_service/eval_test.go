@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"api-aprop/internal/clients/groq_client"
+	"api-aprop/internal/models/event_model"
 )
 
 // recordingClient remembers the tools the model called and their arguments.
@@ -103,6 +104,69 @@ func TestEval(t *testing.T) {
 				if !ok {
 					t.Errorf("expected topic in %v, got %v", tc.topics, ai.calls)
 				}
+			}
+		})
+	}
+}
+
+func TestEval_DateRanges(t *testing.T) {
+	keys := os.Getenv("GROQ_API_KEYS")
+	if keys == "" {
+		keys = os.Getenv("GROQ_API_KEY")
+	}
+	model := os.Getenv("GROQ_MODEL")
+	if keys == "" || model == "" {
+		t.Skip("set GROQ_API_KEYS and GROQ_MODEL")
+	}
+
+	cat := newTitledCatalogue(
+		event_model.Event{
+			ID:           101,
+			Title:        "Concert de Cap d'Any",
+			Municipality: "Girona",
+			StartDate:    dateUTC(2026, time.December, 30),
+			EndDate:      dateUTC(2026, time.December, 31),
+		},
+		event_model.Event{
+			ID:           102,
+			Title:        "Mostra d'Hivern",
+			Municipality: "Girona",
+			StartDate:    dateUTC(2026, time.December, 28),
+			EndDate:      dateUTC(2027, time.January, 3),
+		},
+		event_model.Event{
+			ID:           103,
+			Title:        "Festival de Tardor",
+			Municipality: "Girona",
+			StartDate:    dateUTC(2026, time.October, 30),
+			EndDate:      dateUTC(2026, time.November, 2),
+		},
+	)
+
+	cases := []struct {
+		name     string
+		question string
+	}{
+		{name: "catalan same-month and cross-year range", question: "concerts a Girona del 30 al 31 de desembre de 2026"},
+		{name: "spanish same-month range", question: "conciertos en Girona el 30 y 31 de diciembre de 2026"},
+		{name: "english cross-month range", question: "cultural events in Girona at the end of October 2026"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ai := &recordingClient{Client: groq_client.NewGroqClient(&http.Client{Timeout: 30 * time.Second}, groq_client.DefaultBaseURL, keys, model)}
+			s := NewAssistantService(&fakeChatbotRepository{}, cat, ai, func() time.Time { return fixedNow }, 30*time.Second)
+			exchange, err := s.SendMessage(context.Background(), validUserID, tc.question, false)
+			if err != nil {
+				t.Fatalf("error: %v", err)
+			}
+			reply := exchange.AssistantMessage.Text
+			t.Logf("reply: %s", reply)
+			if issues := validateReplyDates(reply, tc.question); len(issues) > 0 {
+				t.Errorf("malformed or impossible dates in reply: %v (reply: %q)", issues, reply)
+			}
+			if loc := isoDatePattern.FindStringIndex(reply); loc != nil {
+				t.Errorf("raw ISO date %q should not appear in natural-language reply: %q", reply[loc[0]:loc[1]], reply)
 			}
 		})
 	}
