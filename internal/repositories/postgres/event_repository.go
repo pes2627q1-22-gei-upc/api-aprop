@@ -53,7 +53,7 @@ func (r *EventRepository) Create(e event_model.Event, official bool, award *xp_m
 			awardValue.EntityID = &entityID
 			uid := e.Creator
 			// DateCreated cannot be nil here, so this should never cause nil pointer issues
-			if _, err := awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(*e.DateCreated, r.location)); err != nil {
+			if _, err := awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(e.DateCreated, r.location)); err != nil {
 				return fmt.Errorf("award event creation XP: %w", err)
 			}
 		}
@@ -71,9 +71,9 @@ func (r *EventRepository) Create(e event_model.Event, official bool, award *xp_m
 	return res, nil
 }
 
-func eventAwardDate(at time.Time, location *time.Location) time.Time {
-	if at.IsZero() {
-		at = time.Now()
+func eventAwardDate(at *time.Time, location *time.Location) time.Time {
+	if at == nil {
+		return time.Now()
 	}
 	return at.In(location)
 }

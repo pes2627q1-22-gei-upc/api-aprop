@@ -389,7 +389,7 @@ func eventFinished(e event_model.Event, now time.Time) bool {
 	if e.Permanent.Valid && e.Permanent.Bool {
 		return false
 	}
-	
+
 	last := e.EndDate
 	if last == nil {
 		last = e.StartDate
