@@ -386,6 +386,10 @@ func (s *EventService) CancelUnofficialEvent(ctx context.Context, id int) (event
 // eventFinished reports whether the last day of the event (its end date, or its start date when it has none) is
 // before today. Dates are compared by calendar day in UTC.
 func eventFinished(e event_model.Event, now time.Time) bool {
+	if e.Permanent.Valid && e.Permanent.Bool {
+		return false
+	}
+	
 	last := e.EndDate
 	if last == nil {
 		last = e.StartDate
