@@ -3899,10 +3899,10 @@ components:
           type: integer
         text-warning:
           type: boolean
-          description: El títol o la descripció contenen termes de contingut il·lícit (US #306)
+          description: El diccionari o el model d'IA han trobat contingut il·lícit al títol o la descripció (US #306)
         text-warning-reason:
           type: string
-          description: "Categories i fragments trobats, p. ex. `drogues: «cocain»`"
+          description: "Categories i fragments trobats, p. ex. `drogues: «cocain»`; amb el prefix `IA: ` si els ha trobat el model"
         text-risk-score:
           type: number
           minimum: 0
