@@ -206,6 +206,9 @@ func TestEventFieldLimitsHandler(t *testing.T) {
 				if title, _ := tt.body["title"].(string); utf8.RuneCountInString(saved.Title) != utf8.RuneCountInString(strings.TrimSpace(title)) {
 					t.Fatalf("saved title runes = %d", utf8.RuneCountInString(saved.Title))
 				}
+				if schedule, _ := tt.body["schedule"].(string); strings.TrimSpace(schedule) != "" && saved.Schedule != strings.TrimSpace(schedule) {
+					t.Fatalf("saved schedule = %q, want %q", saved.Schedule, strings.TrimSpace(schedule))
+				}
 				if repo.creates != 1 {
 					t.Fatalf("creates = %d, want 1", repo.creates)
 				}

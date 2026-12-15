@@ -13,6 +13,7 @@ import (
 
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/models/event_model"
+	"api-aprop/internal/models/language_model"
 	"api-aprop/internal/models/user_model"
 	"api-aprop/internal/models/xp_model"
 	"api-aprop/internal/repositories/event_repository"
@@ -308,12 +309,21 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			wantErr: ErrInvalidEventDates,
 		},
 		{
-			name:   "same day event with later end time is allowed",
+			name:   "same day event with later end time preserves client schedule",
 			userID: validUserID,
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
-				Schedule:  "Custom schedule from client",
-				StartDate: ptr(day(futureStart).Add(18 * time.Hour)), EndDate: ptr(day(futureStart).Add(20*time.Hour + 30*time.Minute)),
+				Schedule:  "  19.00 h · Obertura de portes a les 18.30 h  ",
+				StartDate: ptr(day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(20*time.Hour + 30*time.Minute)),
+			},
+		},
+		{
+			name:   "equal start and end with empty schedule generates single time",
+			userID: validUserID,
+			event: event_model.Event{
+				Title: "Title", Description: "Desc", Categories: []string{"C"},
+				Schedule:  "   ",
+				StartDate: day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(18 * time.Hour),
 			},
 		},
 		{
@@ -350,7 +360,10 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			if created.DateCreated.IsZero() {
 				t.Errorf("created event DateCreated is zero")
 			}
-			wantSchedule := formatUnofficialSchedule(tt.event.StartDate, tt.event.EndDate)
+			wantSchedule := strings.TrimSpace(tt.event.Schedule)
+			if wantSchedule == "" {
+				wantSchedule = formatUnofficialSchedule(tt.event.StartDate, tt.event.EndDate, language_model.Default)
+			}
 			if created.Schedule == "" || created.Schedule != wantSchedule {
 				t.Errorf("created event Schedule = %q, want %q", created.Schedule, wantSchedule)
 			}
@@ -639,7 +652,10 @@ func TestUpdateUnofficialEvent(t *testing.T) {
 			if repo.updated.Creator != creator || !repo.updated.DateCreated.Equal(*tt.stored.DateCreated) {
 				t.Errorf("creator or creation date changed: %v %v", repo.updated.Creator, repo.updated.DateCreated)
 			}
-			wantSchedule := formatUnofficialSchedule(tt.changes.StartDate, tt.changes.EndDate)
+			wantSchedule := strings.TrimSpace(tt.changes.Schedule)
+			if wantSchedule == "" {
+				wantSchedule = formatUnofficialSchedule(tt.changes.StartDate, tt.changes.EndDate, language_model.Default)
+			}
 			if updated.Schedule == "" || updated.Schedule != wantSchedule {
 				t.Errorf("updated event Schedule = %q, want %q", updated.Schedule, wantSchedule)
 			}
@@ -877,12 +893,20 @@ type fakeUserRepository struct {
 	user_repository.Repository
 	user        user_model.User
 	userErr     error
+	settings    user_model.Settings
+	settingsErr error
+	getCalls    int
 	reliability *float32
 	relErr      error
 }
 
 func (f *fakeUserRepository) GetByID(_ context.Context, _ pgtype.UUID) (user_model.User, error) {
+	f.getCalls++
 	return f.user, f.userErr
+}
+
+func (f *fakeUserRepository) GetSettings(_ context.Context, _ int) (user_model.Settings, error) {
+	return f.settings, f.settingsErr
 }
 
 func TestGetEvent_CreatorReliability(t *testing.T) {
@@ -1060,59 +1084,281 @@ func TestFormatUnofficialSchedule(t *testing.T) {
 		name  string
 		start *time.Time
 		end   *time.Time
+		lang  string
 		want  string
 	}{
 		{
-			name:  "same day in winter CET",
-			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
-			end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
+			name:  "same day in winter CET (ca)",
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
+			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:30",
 		},
 		{
-			name:  "same day in summer CEST",
-			start: ptr(time.Date(2027, 7, 15, 16, 0, 0, 0, time.UTC)),
-			end:   ptr(time.Date(2027, 7, 15, 18, 45, 0, 0, time.UTC)),
+			name:  "same day in winter CET (es)",
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
+			lang:  language_model.Spanish,
+			want:  "De 18:00 a 20:30",
+		},
+		{
+			name:  "same day in winter CET (en)",
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
+			lang:  language_model.English,
+			want:  "From 18:00 to 20:30",
+		},
+		{
+			name:  "same day in summer CEST (ca)",
+      start: ptr(time.Date(2027, 7, 15, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 7, 15, 18, 45, 0, 0, time.UTC)),
+			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:45",
 		},
 		{
-			name:  "multi-day event",
-			start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
-			end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
+			name:  "multi-day event (ca)",
+      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
+			lang:  language_model.Catalan,
 			want:  "Des del dia 10/06/2027 a les 18:00 fins el 12/06/2027 a les 22:00",
 		},
 		{
+			name:  "multi-day event (es)",
+      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
+			lang:  language_model.Spanish,
+			want:  "Desde el 10/06/2027 a las 18:00 hasta el 12/06/2027 a las 22:00",
+		},
+		{
+			name:  "multi-day event (en)",
+      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
+			lang:  language_model.English,
+			want:  "From 10/06/2027 at 18:00 to 12/06/2027 at 22:00",
+		},
+		{
 			name:  "same UTC day but crosses midnight in Madrid CET",
-			start: ptr(time.Date(2027, 1, 15, 22, 30, 0, 0, time.UTC)),
-			end:   ptr(time.Date(2027, 1, 15, 23, 30, 0, 0, time.UTC)),
+      start: ptr(time.Date(2027, 1, 15, 22, 30, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 23, 30, 0, 0, time.UTC)),
+			lang:  language_model.Catalan,
 			want:  "Des del dia 15/01/2027 a les 23:30 fins el 16/01/2027 a les 00:30",
 		},
 		{
 			name:  "different UTC days but same local day in Madrid CEST",
-			start: ptr(time.Date(2027, 7, 15, 22, 30, 0, 0, time.UTC)),
-			end:   ptr(time.Date(2027, 7, 16, 0, 30, 0, 0, time.UTC)),
+      start: ptr(time.Date(2027, 7, 15, 22, 30, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 7, 16, 0, 30, 0, 0, time.UTC)),
+			lang:  language_model.Catalan,
 			want:  "De 00:30 a 02:30",
 		},
 		{
-			name:  "no end date",
-			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			name:  "no end date (ca)",
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			lang:  language_model.Catalan,
 			want:  "A les 18:00",
 		},
 		{
+			name:  "no end date (es)",
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			lang:  language_model.Spanish,
+			want:  "A las 18:00",
+		},
+		{
+			name:  "no end date (en)",
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			lang:  language_model.English,
+			want:  "At 18:00",
+		},
+		{
+			name:  "equal start and end does not repeat time (ca)",
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			lang:  language_model.Catalan,
+			want:  "A les 19:00",
+		},
+		{
+			name:  "equal start and end does not repeat time (es)",
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			lang:  language_model.Spanish,
+			want:  "A las 19:00",
+		},
+		{
+			name:  "equal start and end does not repeat time (en)",
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			lang:  language_model.English,
+			want:  "At 19:00",
+		},
+		{
+			name:  "same local minute with different seconds does not repeat time",
+      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+      end:   ptr(time.Date(2027, 1, 15, 18, 0, 45, 0, time.UTC)),
+			lang:  language_model.Catalan,
+			want:  "A les 19:00",
+		},
+		{
 			name:  "non-UTC input timezone converted to Europe/Madrid",
-			start: ptr(time.Date(2027, 1, 15, 12, 0, 0, 0, minusFive)),
-			end:   ptr(time.Date(2027, 1, 15, 14, 30, 0, 0, minusFive)),
+      start: ptr(time.Date(2027, 1, 15, 12, 0, 0, 0, minusFive)),
+      end:   ptr(time.Date(2027, 1, 15, 14, 30, 0, 0, minusFive)),
+			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:30",
 		},
 		{
+			name:  "unknown language defaults to Catalan",
+      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			lang:  "fr",
+			want:  "A les 18:00",
+		},
+		{
 			name: "zero start date returns empty string",
+			lang: language_model.English,
 			want: "",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := formatUnofficialSchedule(tt.start, tt.end); got != tt.want {
-				t.Errorf("formatUnofficialSchedule(%v, %v) = %q, want %q", tt.start, tt.end, got, tt.want)
+			if got := formatUnofficialSchedule(tt.start, tt.end, tt.lang); got != tt.want {
+				t.Errorf("formatUnofficialSchedule(%v, %v, %q) = %q, want %q", tt.start, tt.end, tt.lang, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUnofficialEventScheduleLanguageAndNotePreservation(t *testing.T) {
+	var creator pgtype.UUID
+	if err := creator.Scan(validUserID); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)
+	laterEnd := time.Date(2027, 1, 15, 20, 30, 0, 0, time.UTC)
+	createdAt := time.Now().UTC().Add(-24 * time.Hour)
+
+	tests := []struct {
+		name           string
+		schedule       string
+		end            time.Time
+		userRepo       *fakeUserRepository
+		wantSchedule   string
+		wantUserLookup bool
+	}{
+		{
+			name:           "preserves user schedule note without querying user language",
+			schedule:       "19.00 h · Obertura de portes a les 18:30",
+			end:            start,
+			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
+			wantSchedule:   "19.00 h · Obertura de portes a les 18:30",
+			wantUserLookup: false,
+		},
+		{
+			name:           "empty schedule with equal start and end uses English creator language",
+			schedule:       "",
+			end:            start,
+			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
+			wantSchedule:   "At 19:00",
+			wantUserLookup: true,
+		},
+		{
+			name:           "empty schedule with same-day range uses English creator language",
+			schedule:       "",
+			end:            laterEnd,
+			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.English}},
+			wantSchedule:   "From 19:00 to 21:30",
+			wantUserLookup: true,
+		},
+		{
+			name:           "empty schedule with no end uses Spanish creator language",
+			schedule:       "",
+			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: language_model.Spanish}},
+			wantSchedule:   "A las 19:00",
+			wantUserLookup: true,
+		},
+		{
+			name:           "falls back to Catalan when settings lookup fails",
+			schedule:       "",
+			end:            start,
+			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settingsErr: errors.New("db down")},
+			wantSchedule:   "A les 19:00",
+			wantUserLookup: true,
+		},
+		{
+			name:           "falls back to Catalan when user lookup fails",
+			schedule:       "",
+			end:            start,
+			userRepo:       &fakeUserRepository{userErr: errors.New("db down")},
+			wantSchedule:   "A les 19:00",
+			wantUserLookup: true,
+		},
+		{
+			name:           "falls back to Catalan when settings language is invalid",
+			schedule:       "",
+			end:            start,
+			userRepo:       &fakeUserRepository{user: user_model.User{ID: creator, Settings: 1}, settings: user_model.Settings{Language: "de"}},
+			wantSchedule:   "A les 19:00",
+			wantUserLookup: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run("create/"+tt.name, func(t *testing.T) {
+			userRepo := *tt.userRepo
+			repo := &fakeEventRepository{}
+			svc := NewEventService(repo, nil, nil, nil, nil).WithUserRepository(&userRepo)
+
+			created, err := svc.CreateUnofficialEvent(context.Background(), validUserID, event_model.Event{
+				Title:       "Jazz Night",
+				Description: "Live music",
+				Categories:  []string{"Música"},
+				Schedule:    tt.schedule,
+				StartDate:   start,
+				EndDate:     tt.end,
+			})
+			if err != nil {
+				t.Fatalf("CreateUnofficialEvent: %v", err)
+			}
+			if created.Schedule != tt.wantSchedule {
+				t.Errorf("created.Schedule = %q, want %q", created.Schedule, tt.wantSchedule)
+			}
+			if repo.created.Schedule != tt.wantSchedule {
+				t.Errorf("repo.created.Schedule = %q, want %q", repo.created.Schedule, tt.wantSchedule)
+			}
+			if (userRepo.getCalls > 0) != tt.wantUserLookup {
+				t.Errorf("userRepo.GetByID calls = %d, want lookup=%v", userRepo.getCalls, tt.wantUserLookup)
+			}
+		})
+
+		t.Run("update/"+tt.name, func(t *testing.T) {
+			userRepo := *tt.userRepo
+			repo := &fakeEventRepository{
+				getEvent: event_model.Event{
+					ID:          7,
+					Title:       "Jazz Night",
+					Schedule:    "Old schedule",
+					Creator:     creator,
+					DateCreated: createdAt,
+				},
+			}
+			svc := NewEventService(repo, nil, nil, nil, nil).WithUserRepository(&userRepo)
+
+			updated, err := svc.UpdateUnofficialEvent(context.Background(), 7, event_model.Event{
+				Title:       "Jazz Night",
+				Description: "Updated live music",
+				Categories:  []string{"Música"},
+				Schedule:    tt.schedule,
+				StartDate:   start,
+				EndDate:     tt.end,
+			})
+			if err != nil {
+				t.Fatalf("UpdateUnofficialEvent: %v", err)
+			}
+			if updated.Schedule != tt.wantSchedule {
+				t.Errorf("updated.Schedule = %q, want %q", updated.Schedule, tt.wantSchedule)
+			}
+			if repo.updated.Schedule != tt.wantSchedule {
+				t.Errorf("repo.updated.Schedule = %q, want %q", repo.updated.Schedule, tt.wantSchedule)
+			}
+			if (userRepo.getCalls > 0) != tt.wantUserLookup {
+				t.Errorf("userRepo.GetByID calls = %d, want lookup=%v", userRepo.getCalls, tt.wantUserLookup)
 			}
 		})
 	}
