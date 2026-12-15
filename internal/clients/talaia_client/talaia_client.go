@@ -62,10 +62,12 @@ func mapEvent(val map[string]any) (string, event_model.Event) {
 
 	e.Title, _ = val["nom"].(string)
 	if tmp, ok := val["inici"].(string); ok && tmp != "" {
-		e.StartDate, _ = parseTalaiaTime(tmp)
+		date, _ := parseTalaiaTime(tmp)
+		e.StartDate = &date
 	}
 	if tmp, ok := val["fi"].(string); ok && tmp != "" {
-		e.EndDate, _ = parseTalaiaTime(tmp)
+		date, _ := parseTalaiaTime(tmp)
+		e.EndDate = &date
 	}
 	e.Description, _ = val["descripcio"].(string)
 

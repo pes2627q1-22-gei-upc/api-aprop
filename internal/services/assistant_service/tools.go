@@ -239,8 +239,8 @@ func toSummary(e event_model.Event) EventSummary {
 	}
 }
 
-func formatDate(t time.Time) string {
-	if t.IsZero() {
+func formatDate(t *time.Time) string {
+	if t==nil {
 		return ""
 	}
 	return t.Format(DateLayout)

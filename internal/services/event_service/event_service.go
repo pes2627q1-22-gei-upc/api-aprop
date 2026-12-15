@@ -244,7 +244,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 
 	now := time.Now().UTC()
 	normalizeUnofficialEvent(&e)
-	if err := validateUnofficialEvent(e, now); err != nil {
+	if err := validateUnofficialEvent(e, &now); err != nil {
 		return event_model.Event{}, err
 	}
 
@@ -252,7 +252,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	e.Code = 0
 	e.IsOfficial = false
 	e.Creator = creatorUUID
-	e.DateCreated = now
+	e.DateCreated = &now
 	e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate)
 
 	award := &xp_model.Award{Action: "event_created", Points: xp_model.PointsEventCreated}
@@ -517,7 +517,7 @@ func normalizeUnofficialEvent(e *event_model.Event) {
 // TODO(DP-060): subtitle, municipality, tickets, url, tickets-url, related-urls, url-names,
 // email, phone, postal-code, region, images and videos have no maxLength on that form, so they
 // are not capped here. Place uses the directions limit because the client shows it in that field.
-func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
+func validateUnofficialEvent(e event_model.Event, createdAt *time.Time) error {
 	if e.Title == "" {
 		return ErrInvalidEventTitle
 	}
@@ -555,11 +555,11 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 
 	// R5: dataInici >= dataCreacio. Compared by UTC calendar day so legacy date-only
 	// events created for today (00:00:00Z) remain valid and editable.
-	if e.StartDate.IsZero() || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
+	if e.StartDate == nil || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
 		return fmt.Errorf("%w: start date must not be before the creation date", ErrInvalidEventDates)
 	}
 	// R5: dataFi >= dataInici. Full timestamp comparison matches PostgreSQL CHECK (EndDate >= StartDate).
-	if !e.EndDate.IsZero() && e.EndDate.Before(e.StartDate) {
+	if e.EndDate != nil && e.EndDate.Before(*e.StartDate) {
 		return fmt.Errorf("%w: end date must not be before start date", ErrInvalidEventDates)
 	}
 
@@ -617,13 +617,13 @@ func madridLocation() *time.Location {
 
 // formatUnofficialSchedule builds the human-readable Catalan schedule string for an
 // unofficial event from its start and end timestamps, formatted in Europe/Madrid time.
-func formatUnofficialSchedule(start, end time.Time) string {
-	if start.IsZero() {
+func formatUnofficialSchedule(start, end *time.Time) string {
+	if start == nil {
 		return ""
 	}
 	loc := madridLocation()
 	startLocal := start.In(loc)
-	if end.IsZero() {
+	if end == nil {
 		return fmt.Sprintf("A les %s", startLocal.Format("15:04"))
 	}
 	endLocal := end.In(loc)

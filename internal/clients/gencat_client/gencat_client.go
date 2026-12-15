@@ -168,7 +168,7 @@ func mapEvent(val map[string]any) event_model.Event {
 		if err != nil {
 			log.Printf("parse start date %q: %v", tmp, err)
 		}
-		e.StartDate = startDate
+		e.StartDate = &startDate
 	}
 
 	if tmp, ok := val["data_fi"].(string); ok && tmp != "" {
@@ -176,7 +176,7 @@ func mapEvent(val map[string]any) event_model.Event {
 		if err != nil {
 			log.Printf("parse end date %q: %v", tmp, err)
 		}
-		e.EndDate = endDate
+		e.EndDate = &endDate
 	}
 
 	return e

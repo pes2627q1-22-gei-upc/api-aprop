@@ -53,15 +53,15 @@ type Event struct {
 	Address            string      `json:"address"`
 	Phone              string      `json:"phone"`
 	ActivityURL        string      `json:"activity-url"` // URL where the activity is held (for online events)
-	StartDate          time.Time   `json:"start-date"`
-	EndDate            time.Time   `json:"end-date"`
+	StartDate          *time.Time  `json:"start-date"`
+	EndDate            *time.Time  `json:"end-date"`
 	Categories         []string    `json:"categories"`
 	Creator            pgtype.UUID `json:"creator"`
 	CreatorName        *string     `json:"creator-name"`
 	CreatorReliability *float32    `json:"creator-reliability"`
 	State              *string     `json:"state"`
 	Rating             *float32    `json:"rating"`
-	DateCreated        time.Time   `json:"date-created"`
+	DateCreated        *time.Time  `json:"date-created"`
 }
 
 // ParseEventTime parses an event timestamp from either RFC3339/RFC3339Nano
@@ -78,12 +78,12 @@ func ParseEventTime(s string) (time.Time, error) {
 }
 
 type eventTime struct {
-	time.Time
+	*time.Time
 }
 
 func (et *eventTime) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(data, []byte("null")) {
-		et.Time = time.Time{}
+		et.Time = nil
 		return nil
 	}
 	var s string
@@ -94,7 +94,7 @@ func (et *eventTime) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	et.Time = t
+	et.Time = &t
 	return nil
 }
 
@@ -124,9 +124,9 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 func (e Event) MarshalJSON() ([]byte, error) {
 	type alias Event
 	var endDate *time.Time
-	if !e.EndDate.IsZero() {
+	if e.EndDate != nil {
 		t := e.EndDate
-		endDate = &t
+		endDate = t
 	}
 	return json.Marshal(struct {
 		alias
@@ -185,9 +185,9 @@ func (m *MapEvent) UnmarshalJSON(data []byte) error {
 func (m MapEvent) MarshalJSON() ([]byte, error) {
 	type eventAlias Event
 	var endDate *time.Time
-	if !m.EndDate.IsZero() {
+	if m.EndDate != nil {
 		t := m.EndDate
-		endDate = &t
+		endDate = t
 	}
 	return json.Marshal(struct {
 		eventAlias
