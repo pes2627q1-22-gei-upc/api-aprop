@@ -172,43 +172,11 @@ func signUpRowsToEvents(rows []sqlc.ListUserSignedUpEventsRow) []event_model.Eve
 			currentevent = row
 		}
 		if row.ID != currentevent.ID {
-			events = append(events, toModelExtended(sqlc.GetEventRow{
-				ID:           currentevent.ID,
-				Title:        currentevent.Title,
-				Subtitle:     currentevent.Subtitle,
-				Description:  currentevent.Description,
-				Schedule:     currentevent.Schedule,
-				Tickets:      currentevent.Tickets,
-				Url:          currentevent.Url,
-				Ticketsurl:   currentevent.Ticketsurl,
-				Free:         currentevent.Free,
-				Permanent:    currentevent.Permanent,
-				Modality:     currentevent.Modality,
-				Relatedurls:  currentevent.Relatedurls,
-				Urlnames:     currentevent.Urlnames,
-				Images:       currentevent.Images,
-				Videos:       currentevent.Videos,
-				Email:        currentevent.Email,
-				Phone:        currentevent.Phone,
-				Activityurl:  currentevent.Activityurl,
-				Startdate:    currentevent.Startdate,
-				Enddate:      currentevent.Enddate,
-				Place:        currentevent.Place,
-				Latitude:     currentevent.Latitude,
-				Longitude:    currentevent.Longitude,
-				PostalCode:   currentevent.PostalCode,
-				Municipality: currentevent.Municipality,
-				Region:       currentevent.Region,
-				Address:      currentevent.Address,
-				Code:         currentevent.Code,
-				Creator:      currentevent.Creator,
-				Datecreated:  currentevent.Datecreated,
-				State:        currentevent.State,
-			}, cats))
+			events = append(events, toModelExtended(sqlc.GetEventRow(row), cats))
 			cats = []string{}
 			currentevent = row
 		}
-		cats = append(cats, row.Category)
+		cats = append(cats, row.Category.String)
 	}
 
 	if currentevent.ID != 0 {
@@ -244,6 +212,7 @@ func signUpRowsToEvents(rows []sqlc.ListUserSignedUpEventsRow) []event_model.Eve
 			Creator:      currentevent.Creator,
 			Datecreated:  currentevent.Datecreated,
 			State:        currentevent.State,
+			Rating:		  currentevent.Rating,
 		}, cats))
 	}
 
