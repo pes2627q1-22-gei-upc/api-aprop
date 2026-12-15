@@ -35,8 +35,8 @@ func TestCreateEvent(t *testing.T) {
 		ID:          "aprop0123456789abcdef0123456789abcdef01234567",
 		Description: "A la fresca",
 		Location:    "Barcelona",
-		StartDate:   start,
-		EndDate:     end,
+		StartDate:   &start,
+		EndDate:     &end,
 	})
 	if err != nil {
 		t.Fatalf("CreateEvent: %v", err)
@@ -70,7 +70,7 @@ func TestCreateEventOneDayWhenEndIsMissing(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "tok", Event{Summary: "Taller", StartDate: start}); err != nil {
+	if err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "tok", Event{Summary: "Taller", StartDate: &start}); err != nil {
 		t.Fatal(err)
 	}
 	if got.Start.Date != "2026-12-02" || got.End.Date != "2026-12-03" {
@@ -84,7 +84,8 @@ func TestCreateEventGoogleError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "tok", Event{Summary: "A", StartDate: time.Now()})
+	now := time.Now()
+	err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "tok", Event{Summary: "A", StartDate: &now})
 	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("err = %v", err)
 	}
@@ -95,7 +96,8 @@ func TestCreateEventConflict(t *testing.T) {
 		http.Error(w, "duplicate", http.StatusConflict)
 	}))
 	defer srv.Close()
-	if err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "tok", Event{ID: "apropabc", StartDate: time.Now()}); !errors.Is(err, ErrAlreadyExists) {
+	now := time.Now()
+	if err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "tok", Event{ID: "apropabc", StartDate: &now}); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -106,8 +108,8 @@ func TestCreateEventRejectsEmptyToken(t *testing.T) {
 		called = true
 	}))
 	defer srv.Close()
-
-	err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "   ", Event{Summary: "A", StartDate: time.Now()})
+	now := time.Now()
+	err := New(srv.Client(), srv.URL).CreateEvent(context.Background(), "   ", Event{Summary: "A", StartDate: &now})
 	if !errors.Is(err, ErrMissingToken) {
 		t.Fatalf("err = %v", err)
 	}
@@ -118,14 +120,14 @@ func TestCreateEventRejectsEmptyToken(t *testing.T) {
 
 func TestExclusiveEnd(t *testing.T) {
 	start := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
-	if got := exclusiveEnd(start, time.Time{}); !got.Equal(start.AddDate(0, 0, 1)) {
+	if got := exclusiveEnd(&start, nil); !got.Equal(start.AddDate(0, 0, 1)) {
 		t.Errorf("zero end = %s", got)
 	}
-	if got := exclusiveEnd(start, start); !got.Equal(start.AddDate(0, 0, 1)) {
+	if got := exclusiveEnd(&start, &start); !got.Equal(start.AddDate(0, 0, 1)) {
 		t.Errorf("same day = %s", got)
 	}
 	end := start.AddDate(0, 0, 2)
-	if got := exclusiveEnd(start, end); !got.Equal(end.AddDate(0, 0, 1)) {
+	if got := exclusiveEnd(&start, &end); !got.Equal(end.AddDate(0, 0, 1)) {
 		t.Errorf("range = %s", got)
 	}
 }

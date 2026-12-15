@@ -9,7 +9,7 @@
 
 Totes les respostes i cossos de petició utilitzen claus JSON en **kebab-case**.
 
-**Límit de peticions (issue #290, `rate_limit_middleware`, DP-066):** qualsevol endpoint pot respondre `429` amb
+**Límit de peticions (issue #290, `rate_limit_middleware`, DP-071):** qualsevol endpoint pot respondre `429` amb
 `Retry-After` (segons) i `{"error": "too many requests, try again later"}`, sense arribar al handler. Per usuari (UID de
 Firebase): 20 peticions de cop i després 120/min; `POST /assistant/messages` 3 de cop i 6/min (cada missatge crida Groq);
 `POST /auth/sync` 5 de cop i 5/min. Per IP, abans de validar el token: 100 de cop i 300/min a totes les peticions, i

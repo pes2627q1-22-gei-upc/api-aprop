@@ -179,15 +179,25 @@ func (s *AssistantService) reply(ctx context.Context, userID string, now time.Ti
 
 	searches := newTurnSearches()
 	var action string
-	for range maxToolRounds {
+	var fallback *chatbot_model.Message
+	retriedDates := false
+	for round := range maxToolRounds {
 		resp, err := s.ai.ChatCompletion(ctx, groq_client.ChatCompletionRequest{
 			Messages: messages,
 			Tools:    groqTools,
 		})
 		if err != nil {
+			if fallback != nil {
+				log.Printf("assistant: date correction retry failed (%v), keeping draft", err)
+				return *fallback, nil
+			}
 			return chatbot_model.Message{}, err
 		}
 		if len(resp.Choices) == 0 {
+			if fallback != nil {
+				log.Printf("assistant: date correction retry returned empty choices, keeping draft")
+				return *fallback, nil
+			}
 			return chatbot_model.Message{}, errors.New("empty choices from groq")
 		}
 
@@ -198,12 +208,32 @@ func (s *AssistantService) reply(ctx context.Context, userID string, now time.Ti
 			rawText := stripThinking(assistantMsg.Content)
 			replyText, taggedIDs, hasTag := parseRecommendedIDs(rawText)
 			if replyText == "" {
+				if fallback != nil {
+					log.Printf("assistant: date correction retry returned empty reply, keeping draft")
+					return *fallback, nil
+				}
 				return chatbot_model.Message{}, errors.New("empty reply from groq")
 			}
+			replyText = sanitizeReplyDates(replyText, text)
 			chosenIDs := resolveRecommendedIDs(replyText, hasTag, taggedIDs, searches, shownIDs)
 			m, err := s.assistantMessage(ctx, replyText, searches, chosenIDs)
+			if err != nil {
+				if fallback != nil {
+					log.Printf("assistant: date correction retry message build failed (%v), keeping draft", err)
+					return *fallback, nil
+				}
+				return chatbot_model.Message{}, err
+			}
 			m.Action = action
-			return m, err
+			if issues := validateReplyDates(replyText, text); len(issues) > 0 && !retriedDates && round < maxToolRounds-1 {
+				retriedDates = true
+				draft := m
+				fallback = &draft
+				log.Printf("assistant: invalid dates in reply (%v), requesting correction", issues)
+				messages = append(messages, groq_client.UserMessage(dateCorrectionPrompt(issues)))
+				continue
+			}
+			return m, nil
 		}
 
 		for _, call := range assistantMsg.ToolCalls {
@@ -213,6 +243,10 @@ func (s *AssistantService) reply(ctx context.Context, userID string, now time.Ti
 				resultText, found = clarifyFirstResult, nil
 			}
 			if err != nil {
+				if fallback != nil {
+					log.Printf("assistant: tool call during date correction retry failed (%v), keeping draft", err)
+					return *fallback, nil
+				}
 				return chatbot_model.Message{}, err
 			}
 			log.Printf("assistant: tool=%s arguments=%s", call.Function.Name, call.Function.Arguments)
@@ -226,6 +260,10 @@ func (s *AssistantService) reply(ctx context.Context, userID string, now time.Ti
 			}
 			messages = append(messages, groq_client.ToolResultMessage(call.ID, resultText))
 		}
+	}
+	if fallback != nil {
+		log.Printf("assistant: date correction retry exhausted tool rounds, keeping draft")
+		return *fallback, nil
 	}
 	return chatbot_model.Message{}, fmt.Errorf("no reply after %d tool rounds", maxToolRounds)
 }

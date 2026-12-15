@@ -86,7 +86,8 @@ func (r *SignUpRepository) SetAttendance(ctx context.Context, userID string, eve
 		entityID := eventID
 		awardValue := *award
 		awardValue.EntityID = &entityID
-		_, txErr = awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(time.Now(), r.location))
+		now := time.Now()
+		_, txErr = awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(&now, r.location))
 		return txErr
 	})
 	if err != nil {
@@ -159,11 +160,31 @@ func (r *SignUpRepository) ListUserEvents(ctx context.Context, userID string, da
 	if err != nil {
 		return nil, fmt.Errorf("list events of user %s: %w", userID, err)
 	}
-	events := make([]event_model.Event, 0, len(rows))
-	for _, row := range rows {
-		events = append(events, signedUpEventToModel(row))
-	}
+	events := signUpRowsToEvents(rows)
 	return events, nil
+}
+
+func signUpRowsToEvents(rows []sqlc.ListUserSignedUpEventsRow) []event_model.Event {
+	currentevent := sqlc.ListUserSignedUpEventsRow{}
+	events := []event_model.Event{}
+	cats := []string{}
+	for _, row := range rows {
+		if currentevent.ID == 0 {
+			currentevent = row
+		}
+		if row.ID != currentevent.ID {
+			events = append(events, toModelExtended(sqlc.GetEventRow(currentevent), cats))
+			cats = []string{}
+			currentevent = row
+		}
+		cats = append(cats, row.Category.String)
+	}
+
+	if currentevent.ID != 0 {
+		events = append(events, toModelExtended(sqlc.GetEventRow(currentevent), cats))
+	}
+
+	return events
 }
 
 func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID string, requesterID string, dateRange signup_model.DateRange) ([]event_model.Event, error) {
@@ -215,11 +236,11 @@ func (r *SignUpRepository) ListUserAttendedEvents(ctx context.Context, userID st
 	if err != nil {
 		return nil, fmt.Errorf("list events of user %s: %w", userID, err)
 	}
-	events := make([]event_model.Event, 0, len(rows))
+	signuprows := []sqlc.ListUserSignedUpEventsRow{}
 	for _, row := range rows {
-		events = append(events, signedUpEventToModel(sqlc.ListUserSignedUpEventsRow(row)))
+		signuprows = append(signuprows, sqlc.ListUserSignedUpEventsRow(row))
 	}
-	return events, nil
+	return signUpRowsToEvents(signuprows), nil
 }
 
 func (r *SignUpRepository) ListPendingGoogleExport(ctx context.Context, userID string) ([]event_model.Event, error) {

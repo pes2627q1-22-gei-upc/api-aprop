@@ -20,23 +20,33 @@ WITH user_signup_cats AS (
     GROUP BY ec.category
 ),
 active_candidates AS (
-    SELECT e.id, e.enddate, COUNT(DISTINCT s.userid)::bigint AS num_signups
+    SELECT e.id, e.enddate, oe.code, COUNT(DISTINCT s.userid)::bigint AS num_signups
     FROM events e
+    LEFT JOIN officialevents oe ON oe.id = e.id
     LEFT JOIN signup s ON s.event = e.id
     WHERE (e.enddate IS NULL OR e.enddate > now())
       AND NOT EXISTS (
           SELECT 1 FROM signup us
           WHERE us.event = e.id AND us.userid = $1::uuid
       )
+      AND (
+          oe.code IS NULL OR oe.code <= 0
+          OR NOT EXISTS (
+              SELECT 1 FROM signup us
+              JOIN officialevents oe_s ON oe_s.id = us.event
+              WHERE oe_s.code = oe.code AND us.userid = $1::uuid
+          )
+      )
       AND NOT EXISTS (
           SELECT 1 FROM unofficialevents ue
           WHERE ue.id = e.id and ue.state != 'Active'::unofficialeventstate
       )
-    GROUP BY e.id, e.enddate
+    GROUP BY e.id, e.enddate, oe.code
 ),
-paged_events AS (
+scored_events AS (
     SELECT
         ac.id,
+        ac.code,
         ac.num_signups,
         (
             COALESCE(
@@ -57,8 +67,25 @@ paged_events AS (
     LEFT JOIN eventcategories ec ON ec.event = ac.id
     LEFT JOIN userpreferences up ON up.userid = $1::uuid AND up.category = ec.category
     LEFT JOIN user_signup_cats usc ON usc.category = ec.category
-    GROUP BY ac.id, ac.enddate, ac.num_signups
-    ORDER BY score DESC, ac.num_signups DESC, ac.enddate ASC NULLS LAST, ac.id ASC
+    GROUP BY ac.id, ac.code, ac.enddate, ac.num_signups
+),
+deduped_events AS (
+    SELECT
+        se.id,
+        se.num_signups,
+        se.score,
+        se.enddate,
+        ROW_NUMBER() OVER (
+            PARTITION BY se.code, CASE WHEN se.code IS NOT NULL AND se.code > 0 THEN 0 ELSE se.id END
+            ORDER BY se.score DESC, se.num_signups DESC, se.enddate ASC NULLS LAST, se.id ASC
+        ) AS rn
+    FROM scored_events se
+),
+paged_events AS (
+    SELECT id, num_signups, score, enddate
+    FROM deduped_events
+    WHERE rn = 1
+    ORDER BY score DESC, num_signups DESC, enddate ASC NULLS LAST, id ASC
     LIMIT $3::int OFFSET $2::int
 )
 SELECT
@@ -120,7 +147,8 @@ type ListRecommendedEventsRow struct {
 }
 
 // Active events not yet joined by the user, ranked globally in SQL by UserPreferences (Interes./pes),
-// user SignUp category affinity and global sign-up popularity, paginated before fetching event details.
+// user SignUp category affinity and global sign-up popularity, deduplicated by official code and
+// paginated before fetching event details.
 func (q *Queries) ListRecommendedEvents(ctx context.Context, arg ListRecommendedEventsParams) ([]ListRecommendedEventsRow, error) {
 	rows, err := q.db.Query(ctx, listRecommendedEvents, arg.UserID, arg.PageOffset, arg.PageSize)
 	if err != nil {

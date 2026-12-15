@@ -829,9 +829,88 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Opcions:** A) bucket públic amb URL fixa · B) bucket privat amb URLs signades com els avatars (cal signar a totes les respostes amb `images`).
 - **Provisionalment:** A.
 - **Qui decideix:** backend + frontend
+
+### DP-065 · Sanitització dels camps de text i dels enllaços d'una activitat (#299)
+- **Estat:** oberta
+- **Obert per:** 2026-12-09 · Claude Code (Opus 5.5) · branca `feature/sanititzar-camps-299` (Taiga #299)
+- **Context:** `event_service.validateUnofficialEventContent` (`text_sanitize.go`), `normalizeUnofficialEvent`, `response.WriteJSON`. `POST /events` i `PUT /events/{id}`.
+- **Dubte:** com tractar a l'entrada el contingut que és perillós si es mostra fora de l'app Flutter (webapp de moderació, correus, exports): rebutjar-lo, netejar-lo (treure etiquetes) o desar-lo tal qual i escapar-lo només a la sortida. També quins caràcters es consideren perillosos.
+- **Opcions:** A) rebutjar amb `400` l'HTML, els caràcters de control i els enllaços no `http(s)` · B) treure les etiquetes i desar el text net (canvia el que l'usuari ha escrit sense avisar) · C) desar-ho tot i escapar només a cada sortida HTML.
+- **Provisionalment:** A, més l'escapament que ja fa la sortida:
+  1. **Marques HTML:** es rebutja un `<` seguit d'una lletra ASCII, `/`, `!` o `?` (inici d'etiqueta, comentari o *doctype*) a tots els camps de text. `Nens <12 anys`, `< 5 €` i `x<3` (dígit, espai) s'accepten; `a<b` es rebutja.
+  2. **Caràcters de control** (categoria Unicode `Cc`) i **controls bidireccionals** (U+202A–U+202E, U+2066–U+2069) i UTF-8 invàlid: rebutjats. La descripció i `tickets` admeten salt de línia i tabulació. Els salts de línia `\r\n` i `\r` es desen com a `\n`.
+  3. **Emojis** i la resta d'Unicode imprimible (inclosos ZWJ i selectors de variació) **s'accepten**: no són perillosos per si mateixos i l'app els mostra bé.
+  4. **Enllaços** (`url`, `tickets-url`, `related-urls`, `images`, `videos`; `related-urls`, `images` i `videos` separats per comes com a les Dades Obertes): han de ser `http`/`https` absoluts, sense espais, cometes, `<`, `>` ni accent greu. Això evita `javascript:` o `data:` en un `href` de la webapp.
+  5. **Sortida:** `response.WriteJSON` ja escapa `<`, `>` i `&` com a seqüències `\u003c`, `\u003e` i `\u0026` (comportament per defecte d'`encoding/json`); un test ho fixa. Escapar el text en pintar-lo en HTML és responsabilitat de cada client (webapp, plantilles de correu) i **no** es fa al backend, que no genera HTML.
+  6. **Fora d'abast:** les dades ja desades no es revisen (no hi ha migració de neteja); els esdeveniments oficials de la Generalitat no passen per aquesta validació; altres textos d'usuari (missatges del xat, noms i biografia, motius de denúncia) tampoc no es validen encara.
+- **Qui decideix:** backend + webapp + PO
 - **Resolució:**
 
-### DP-066 · Límit de peticions de l'API: valors, IP del client i comptadors en memòria (#290)
+### DP-066 · La cerca en castellà i anglès depèn de traduccions ja desades (#363)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · Cursor (Grok 4.7) · Taiga #363
+- **Context:** `internal/repositories/postgres/queries/search.sql` (`SearchEventsWithRelevance`, `CountSearchEvents`) i la taula `EventTranslations`.
+- **Dubte:** amb `lang=es` o `lang=en`, el títol i la descripció traduïts només encaixen si ja existeix la fila de `EventTranslations` d'aquell idioma. Aquestes files es creen de manera mandrosa, quan algú demana la traducció de l'esdeveniment, així que un esdeveniment que encara no s'ha traduït no es troba pel text traduït (el títol, la descripció, el lloc i el municipi en català sí que es comparen sempre). La cerca tampoc mira `SourceHash`: una traducció obsoleta, amb el text en català ja canviat, continua encaixant.
+- **Opcions:** A) deixar la cerca sobre la cau tal com està i documentar-ho · B) traduir sota demanda els candidats abans de cercar · C) ignorar les files amb `SourceHash` desfasat, o indexar el text traduït en crear o modificar l'esdeveniment.
+- **Provisionalment:** A. `TODO(DP-066)` a `search.sql`.
+- **Qui decideix:** backend
+- **Resolució:**
+
+### DP-067 · Deduplicació d'esdeveniments oficials multi-seu de Gencat i `excludeIds` a `GET /events/popular` (#362)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · branca `fix/activitats-duplicades-362` (Taiga issue #362)
+- **Context:** `migrations/000046_deduplicate_official_events`, `queries/events.sql`, `queries/recommendations.sql`, `queries/search.sql`, `event_repository.go` (`CreateOrReplace`, `GetPopular`), `event_handler.go` (`GetPopularEvents`), `gencat_client.go`.
+- **Dubte / supòsits:**
+  1. **Esdeveniments oficials multi-seu a Gencat:** el dataset `rhpv-yr4f` retorna diverses files amb el mateix `codi` i títol però diferent `espai`/`municipi` (p. ex. «9è Festival Reteena» en 5 cinemes, «Vesprades teatrals» en 4 municipis). A més, `EqualEventExists` comparava totes les 26 columnes i qualsevol actualització de Gencat inseria una fila nova.
+  2. **Estratègia triada (relacionada amb DP-005):** `CreateOrReplace` fa upsert per `(code, place, municipality)` (amb fallback a `EqualEventExists` només si `code <= 0`), conservant una fila per seu perquè el mapa (`GET /events/map`) mostri totes les ubicacions, i els llistats/feeds (`GET /events`, `GET /events/popular`, `GET /events/recommended`, `GET /events/search` + `CountSearchEvents`) dedupliquen per `oe.code` (sense tocar no oficials ni astronòmics amb `code IS NULL`). La migració `000046` només elimina duplicats exactes de `(code, place, municipality)` sense referències d'usuari (conserva qualsevol fila amb inscripcions, valoracions, missatges o notificacions). Entre les còpies sense referències es conserva la de `id` més baix, que és la que torna a actualitzar `FindOfficialEventByCodeAndLocation`.
+  3. **Solapament entre «Per a tu» i «Destacades»:** `GET /events/popular` no exclou automàticament les recomanacions de l'usuari perquè el backend no sap si el client mostra «Per a tu» ni quants elements hi mostra (i `GET /events/popular` també s'usa de manera independent). S'hi ha afegit el paràmetre opcional `excludeIds` (llista d'IDs positius separats per comes o repetits, màx. 100; exclou també altres seus oficials amb el mateix `code`) perquè el frontend pugui excloure les activitats de «Per a tu» sense trencar la paginació.
+  4. **Clau d'upsert i dates d'inici (dades reals, consultades el 2026-12-12 a `rhpv-yr4f`):** entre els esdeveniments actius (`data_fi IS NULL OR data_fi >= avui`, 1.609 files) només 1 grup `(codi, espai, municipi)` té més d'una fila i cap té més d'una `data_inici`; per tant la clau no fusiona ara activitats actives amb dates diferents i no s'hi afegeix la data d'inici. Considerant tot l'històric (69.940 files), 646 grups tenen diverses `data_inici` (reedicions d'un mateix `codi`): amb l'upsert, la reedició sobreescriu la fila anterior (que ja ha acabat). Si Gencat comencés a publicar dues dates actives simultànies amb el mateix `codi`/espai, caldria afegir `start-date` a la clau.
+  5. **La migració `000046` també conserva** les files referenciades per `PreferenceTestProgress` (té `ON DELETE CASCADE`). `num-signups` de `/events/popular` es calcula per la seu triada, no per tot el `code`.
+  6. **No provat contra PostgreSQL/Supabase localment:** els tests unitaris i de sincronització/idempotència de migracions passen; els tests d'integració (`event_dedup_integration_test.go`) s'executen a la CI contra PostgreSQL 17 i Supabase local.
+- **Opcions:** A) upsert per `(code, place, municipality)` + deduplicació per `code` als llistats + `excludeIds` opcional a `/events/popular` · B) col·lapsar tots els multi-seu a una única fila per `code` a la BD (es perden les altres seus al mapa) · C) excloure automàticament al backend els primers N recomanats dins `/events/popular`.
+- **Provisionalment:** A (`TODO(DP-067)` a `000046_deduplicate_official_events.up.sql`, `event_repository.go` i `event_handler.go`).
+- **Qui decideix:** backend + frontend
+- **Resolució:**
+
+### DP-068 · Traducció asíncrona no bloquejant i pre-escalfament en segon pla (#364)
+- **Estat:** oberta
+- **Obert per:** 2026-12-12 · branca `fix/traduccio-sincrona-364` (Taiga issue #364)
+- **Context:** `internal/services/translation_service/translation_service.go`, `internal/services/event_service/event_service.go`, `cmd/app/main.go`. Relacionada amb DP-043, DP-047, DP-049 i DP-066.
+- **Dubte:** la issue #364 demana no bloquejar les respostes de cerca, mapa i test d'interessos durant 12 s: retornar els textos ja caixejats immediatament o amb un timeout molt curt, i omplir la cau en segon pla. Queden per confirmar els llindars operatius: (1) 0 ms d'espera síncrona a llistats/cerca/mapa/test (retornen català/cau parcial al primer miss en fred i omplen en segon pla) vs esperar un pressupost curt (p. ex. 500–1000 ms); (2) timeout síncron de 2 s per a `TranslateEvent` (detall individual, amb fallback a cua de fons si expira) i `TranslateNotifications`; (3) paràmetres del pool de fons (`maxBGWorkers = 3`, `maxHighQueueSize = 512`, `maxLowQueueSize = 8192`, `maxEnqueuePerRequest = 50`, `bgTranslateTimeout = 30 s`) i pre-escalfament en ingerir Gencat i en crear/editar no oficials.
+- **Abast addicional:** `TranslateEvents` també l'usen les llistes d'agenda i d'apuntats de `signup_handler` i `user_handler`; ara són cau-primer (retornen català a la primera petició en fred i s'omplen en segon pla). `TranslateNotifications` encua com a feina de fons els títols que no ha pogut traduir dins els 2 s. Els workers de fons fan backoff exponencial (1 s fins a 30 s, es reinicia amb èxit) davant errors del traductor i buiden la cua de baixa prioritat després de 5 fallades consecutives.
+- **Seguiments possibles (no fets):** substituir una feina encuada quan l'esdeveniment canvia (hash) i fer l'upsert a nivell de BD en lloc de llegir i escriure sota `saveMu`.
+- **Opcions:** A) 0 ms d'espera síncrona a `TranslateEvents`/`TranslateMapEvents`/`TranslateTestQuestions` + cua prioritzada de fons amb deduplicació `(lang, eventID)` + pre-escalfament a la ingesta i 2 s a `TranslateEvent`/`TranslateNotifications` · B) esperar un timeout curt (p. ex. 500–1000 ms) també als llistats i al test.
+- **Provisionalment:** A (`TODO(DP-068)` a `internal/services/translation_service/translation_service.go`). Una escriptura parcial (pregunta del test o títol d'avís) no substitueix una fila que ja té camps que aquella escriptura deixaria en blanc.
+- **Qui decideix:** backend + equip
+- **Resolució:**
+
+### DP-069 · Detecció de text il·lícit amb diccionari i model d'IA (#328)
+- **Estat:** oberta
+- **Obert per:** 2026-12-14 · Claude Code (Opus 5.5) · branca `fix/deteccio-contingut-illicit` (amplia el punt 1 de DP-058)
+- **Context:** `text_moderation_service` (`ai_checker.go`, `text_moderation.go`, `moderator.go`), `TEXT_MODERATION`.
+- **Dubte / supòsits:**
+  1. **No s'usa `@bielgennaro/content-moderation`** (opció proposada, amb traducció prèvia amb Cloudflare Workers): és JavaScript, no té català i només compara paraules soltes. En una prova amb 28 textos va detectar 5 de 15 il·lícits i va avisar en 8 de 13 d'innocents («Fin de Año», «jota aragonesa», «María»). La prova es va fer sense traducció prèvia.
+  2. **Diccionari ampliat i després IA:** si el diccionari troba un terme, hi ha avís sense cridar el model; si no, el text s'envia al model del xatbot (Groq amb Gemini de reserva), que entén català, castellà, anglès i altres idiomes sense traduir. La puntuació és el pes de la categoria; s'hi afegeix «altres» (0,7).
+  3. **Si el model falla** (límit de 4 s, 429, resposta invàlida) no es desa cap resultat: l'esdeveniment queda sense comprovar i el *backfill* (arrencada i càrrega diària) ho torna a provar.
+  4. **Privacitat:** el títol i la descripció dels esdeveniments no oficials s'envien a Groq o Gemini. Són textos públics; no s'envia l'autor.
+  5. **Quota:** la clau de Groq provada admet 10 peticions per minut, compartides amb el xatbot si és la mateixa. Prova real (`eval_test.go`, `openai/gpt-oss-120b`): entre 0,2 i 1,7 s per text.
+  6. **Els esdeveniments ja comprovats no es tornen a comprovar** fins que s'editen.
+- **Opcions:** només diccionari (`TEXT_MODERATION=lexical`); comprovar en segon pla per no allargar `POST`/`PUT /events`; tornar a comprovar-ho tot posant `TextCheckedAt = NULL`.
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-069)` a `ai_checker.go`).
+- **Qui decideix:** backend + moderadors
+- **Resolució:**
+
+### DP-070 · Idioma i format de l'horari generat dels esdeveniments no oficials (#390)
+- **Estat:** resolta (2026-12-15)
+- **Obert per:** 2026-12-15 · Antigravity (Gemini 4 Neon) · Taiga #390
+- **Context:** `internal/services/event_service/event_service.go` (`CreateUnofficialEvent`, `UpdateUnofficialEvent`, `creatorLanguage`, `formatUnofficialSchedule`), `api/openapi.yaml`. Relacionada amb DP-043 i DP-060.
+- **Dubte:** `Events` no té columna d'idioma d'origen i `TranslationService` assumeix que tots els textos originals dels esdeveniments són en català (`language_model.Default = "ca"`): per a `?lang=ca` no tradueix mai i per a `?lang=es`/`?lang=en` tradueix amb `source = "ca"`. Quan el client envia `schedule` no buit (p. ex. hora + nota «Més sobre l'horari»), el servidor el conserva tal qual; quan `schedule` arriba buit o omès, el servidor genera un horari per defecte a partir de `start-date`/`end-date` sense repetir l'hora si coincideixen o manca `end-date`. Cal decidir en quin format/idioma s'ha de desar aquest horari per defecte i com ha d'interaccionar amb les traduccions.
+- **Opcions:** A) formatar l'horari per defecte en l'idioma de `Settings.Language` del creador (`ca`/`es`/`en`, amb fallback a `ca`), sabent que un lector en català veurà l'horari en `es`/`en` fins que els esdeveniments desin el seu idioma d'origen · B) usar un format numèric neutre d'idioma (`19:00`, `19:00–21:00`, `10/06/2027 18:00 – 12/06/2027 22:00`) · C) afegir `Events.Language` a la BD perquè `TranslationService` tradueixi des de l'idioma real de cada esdeveniment.
+- **Provisionalment:** A (`TODO(DP-070)` a `event_service.go`). Quan el client envia `schedule` no buit es desa tal qual (normalitzat i validat); només quan arriba buit es genera el fallback en l'idioma de `Settings.Language` del creador (o `ca` si no es pot llegir).
+- **Qui decideix:** backend + frontend
+- **Resolució:** Opció A confirmada per l'equip: es mantenen els horaris de fallback localitzats segons l'idioma del creador.
+
+### DP-071 · Límit de peticions de l'API: valors, IP del client i comptadors en memòria (#290)
 - **Estat:** oberta
 - **Obert per:** 2026-12-11 · Claude Code (Opus 5.5) · branca `feature/rate-limiting-290` (Taiga issue #290)
 - **Context:** `internal/middleware/rate_limit_middleware`, `internal/router/router.go`, `cmd/app/main.go` (`rateLimits`), `cors_middleware` (`Retry-After` exposada), `.env.example`, `api/openapi.yaml`. Cap endpoint no tenia límit HTTP: 30 `GET /events` concurrents responien 30 × `200` i 10 `POST /assistant/messages` concurrents (cada un crida Groq) responien 9 × `201`, perquè l'únic límit era el del servei de l'assistent (20 per minut per usuari).
@@ -844,7 +923,7 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
   5. **429 del límit per IP sense CORS:** el límit per IP és fora del router, així que el seu `429` no porta `Access-Control-Allow-Origin` i el navegador el veu com un error de xarxa. El per usuari sí que el porta, amb `Access-Control-Expose-Headers: Retry-After`.
   6. **Desactivar:** `RATE_LIMIT=off` (proves de càrrega o emergència).
 - **Opcions:** A) en memòria per instància (ara) · B) magatzem compartit (Redis) · C) límit al proxy o WAF del desplegament.
-- **Provisionalment:** A, amb els valors del punt 1. `TODO(DP-066)` a `rate_limit_middleware/limiter.go`, `rate_limit_middleware.go` i `cmd/app/main.go`.
+- **Provisionalment:** A, amb els valors del punt 1. `TODO(DP-071)` a `rate_limit_middleware/limiter.go`, `rate_limit_middleware.go` i `cmd/app/main.go`.
 - **Qui decideix:** backend + desplegament (topologia de proxy a EC2/Render) + frontend (gestió del `429`)
 - **Resolució:**
 

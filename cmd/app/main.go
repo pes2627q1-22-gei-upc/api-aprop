@@ -106,7 +106,8 @@ const (
 	pushEnvDispatchInterval     = "PUSH_DISPATCH_INTERVAL" // optional, a Go duration, defaults to defaultPushDispatchInterval
 	defaultPushDispatchInterval = 30 * time.Second
 
-	// Automatic check of the text of the unofficial events (US #306): "lexical" (default) or "off"
+	// Automatic check of the text of the unofficial events (US #306): "ai" (default, lexicon + language model),
+	// "lexical" or "off"
 	textModerationEnv = "TEXT_MODERATION" // optional
 
 	// Rate limit of the requests (issue #290): "on" (default) or "off"
@@ -339,6 +340,7 @@ func main() {
 	passwordResetService := password_reset_service.NewPasswordResetService(userRepository, passwordResetSender(), time.Now)
 
 	translationService := translation_service.NewTranslationService(translationRepository, translateClient())
+	eventService.WithTranslationWarmer(translationService)
 	pushService := push_service.NewPushService(pushRepository, pushSender)
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
@@ -346,7 +348,7 @@ func main() {
 	if accountDisabler != nil {
 		moderationService.WithAccountDisabler(accountDisabler)
 	}
-	textModerator := newTextModerator(moderationRepository)
+	textModerator := newTextModerator(moderationRepository, chatClient)
 	if textModerator != nil {
 		eventService.WithTextModerator(textModerator)
 	}
@@ -464,15 +466,17 @@ func main() {
 }
 
 // newTextModerator returns the automatic check of the text of the unofficial events, or nil when TEXT_MODERATION=off.
-func newTextModerator(store text_moderation_service.Store) *text_moderation_service.Moderator {
+func newTextModerator(store text_moderation_service.Store, chatClient groq_client.Client) *text_moderation_service.Moderator {
 	switch mode := os.Getenv(textModerationEnv); mode {
-	case "", "lexical":
+	case "", "ai":
+		return text_moderation_service.NewModerator(text_moderation_service.NewAIChecker(chatClient), store)
+	case "lexical":
 		return text_moderation_service.NewModerator(text_moderation_service.NewLexicalChecker(), store)
 	case "off":
 		log.Printf("%s=off: the text of the unofficial events is not checked", textModerationEnv)
 		return nil
 	default:
-		log.Fatalf("invalid %s %q: use lexical or off", textModerationEnv, mode)
+		log.Fatalf("invalid %s %q: use ai, lexical or off", textModerationEnv, mode)
 		return nil
 	}
 }
@@ -481,7 +485,7 @@ func newTextModerator(store text_moderation_service.Store) *text_moderation_serv
 // it also counts invalid tokens, Mobilicat and the 404s), per user inside the router (after the auth middleware), with
 // limits of their own for the assistant (Groq) and the login, and per IP for the public password reset.
 // With RATE_LIMIT=off they let every request through.
-// TODO(DP-066): in memory, so each instance counts on its own; behind a reverse proxy set RATE_LIMIT_TRUST_PROXY=true.
+// TODO(DP-071): in memory, so each instance counts on its own; behind a reverse proxy set RATE_LIMIT_TRUST_PROXY=true.
 func rateLimits() (ip, user, passwordReset func(http.Handler) http.Handler) {
 	switch mode := os.Getenv(rateLimitEnv); mode {
 	case "", "on":

@@ -20,7 +20,7 @@ type Policy struct {
 	Interval time.Duration
 }
 
-// TODO(DP-066): provisional values, not measured against the real traffic of the app and the webapp.
+// TODO(DP-071): provisional values, not measured against the real traffic of the app and the webapp.
 var (
 	// IPPolicy counts every request by client IP before the auth middleware (also the ones with an invalid token,
 	// the CORS preflight, Mobilicat and the 404s). It is generous because the users behind the same NAT (eduroam,
@@ -42,7 +42,7 @@ var (
 )
 
 // Limiter keeps a token bucket of a Policy for each key (a user or a client IP). It is safe for concurrent use.
-// It lives in memory: it resets when the server restarts and each instance has its own (TODO(DP-066)).
+// It lives in memory: it resets when the server restarts and each instance has its own (TODO(DP-071)).
 type Limiter struct {
 	policy Policy
 	now    func() time.Time

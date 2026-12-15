@@ -32,7 +32,7 @@ func TestCreateUnofficialEventChecksTheText(t *testing.T) {
 	for _, moderator := range []*fakeTextModerator{{}, {err: errors.New("db down")}, {panics: true}} {
 		repo := &fakeEventRepository{created: event_model.Event{ID: 42}}
 		svc := NewEventService(repo, nil, nil, nil, nil).WithTextModerator(moderator)
-		e := event_model.Event{Title: "Festa", Description: "Venda de cocaïna", Categories: []string{"Music"}, StartDate: time.Now().UTC().Add(24 * time.Hour)}
+		e := event_model.Event{Title: "Festa", Description: "Venda de cocaïna", Categories: []string{"Music"}, StartDate: ptr(time.Now().UTC().Add(24 * time.Hour))}
 		// A failure of the check never fails the creation: it only alerts the moderators
 		created, err := svc.CreateUnofficialEvent(context.Background(), validUserID, e)
 		if err != nil || created.ID != 42 {
@@ -49,10 +49,10 @@ func TestUpdateUnofficialEventChecksTheNewText(t *testing.T) {
 	if err := creator.Scan(validUserID); err != nil {
 		t.Fatal(err)
 	}
-	repo := &fakeEventRepository{getEvent: event_model.Event{ID: 7, Title: "Taller", Creator: creator, DateCreated: time.Now().UTC().Add(-time.Hour)}}
+	repo := &fakeEventRepository{getEvent: event_model.Event{ID: 7, Title: "Taller", Creator: creator, DateCreated: ptr(time.Now().UTC().Add(-time.Hour))}}
 	moderator := &fakeTextModerator{}
 	svc := NewEventService(repo, nil, nil, nil, nil).WithTextModerator(moderator)
-	changes := event_model.Event{Title: "Taller nou", Description: "Nova descripció", Categories: []string{"Teatre"}, StartDate: time.Now().UTC().Add(24 * time.Hour)}
+	changes := event_model.Event{Title: "Taller nou", Description: "Nova descripció", Categories: []string{"Teatre"}, StartDate: ptr(time.Now().UTC().Add(24 * time.Hour))}
 	if _, err := svc.UpdateUnofficialEvent(context.Background(), 7, changes); err != nil {
 		t.Fatal(err)
 	}

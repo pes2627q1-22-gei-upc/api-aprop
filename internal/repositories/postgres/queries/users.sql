@@ -19,7 +19,7 @@ WHERE u.id = sqlc.arg(uuid)::uuid;
 -- name: CountFriends :one
 SELECT COUNT(*)::bigint
 FROM Friendships
-WHERE User1 = sqlc.arg(user_id)::uuid OR User2 = sqlc.arg(user_id)::uuid;
+WHERE User1 = sqlc.arg(user_id)::uuid;
 
 -- name: AreFriends :one
 SELECT EXISTS (

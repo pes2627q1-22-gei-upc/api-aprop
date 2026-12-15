@@ -76,12 +76,14 @@ func createTestUser(t *testing.T, pool *pgxpool.Pool, username string) pgtype.UU
 // createTestEvent stores an event created by creator (unofficial) or an official one when creator is not valid.
 func createTestEvent(t *testing.T, pool *pgxpool.Pool, title string, creator pgtype.UUID) int {
 	t.Helper()
+	now := time.Now()
+	seven_day := time.Now().AddDate(0, 0, 7)
 	e := event_model.Event{
 		Title:       title,
 		Description: "Descripció de " + title,
-		StartDate:   time.Now().AddDate(0, 0, 7),
+		StartDate:   &seven_day,
 		Creator:     creator,
-		DateCreated: time.Now(),
+		DateCreated: &now,
 	}
 	official := !creator.Valid
 	if official {

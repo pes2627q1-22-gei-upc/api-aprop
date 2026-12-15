@@ -62,7 +62,7 @@ func WriteTooManyRequests(w http.ResponseWriter, retryAfter time.Duration) {
 
 // ClientIP returns the IP of the client. With trustProxy it takes the last address of X-Forwarded-For, the one added
 // by the reverse proxy in front of the API (the first ones are sent by the client and can be forged); only use it
-// when there is exactly one proxy and the API cannot be reached without it (TODO(DP-066)). Without trustProxy, or
+// when there is exactly one proxy and the API cannot be reached without it (TODO(DP-071)). Without trustProxy, or
 // without a valid header, it uses the address of the TCP connection.
 // IPv6 addresses are grouped by their /64 prefix, the block a single client usually gets.
 func ClientIP(trustProxy bool) KeyFunc {

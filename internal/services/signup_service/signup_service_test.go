@@ -81,7 +81,8 @@ func (f *fakeEventRepository) UpdateImage(ctx context.Context, id int, imageURL 
 }
 func (f *fakeEventRepository) Delete(ctx context.Context, id int) error { return nil }
 func (f *fakeEventRepository) Get(id int) (event_model.Event, error) {
-	return event_model.Event{EndDate: time.Now().Add(time.Hour * time.Duration(24))}, nil
+	end := time.Now().Add(time.Hour * time.Duration(24))
+	return event_model.Event{EndDate: &end}, nil
 }
 func (f *fakeEventRepository) List(params map[string]any) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
@@ -89,10 +90,10 @@ func (f *fakeEventRepository) List(params map[string]any) ([]event_model.Event, 
 func (f *fakeEventRepository) ListRecommended(ctx context.Context, userID pgtype.UUID, pageSize, pageOffset int) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
 }
-func (f *fakeEventRepository) GetPopular(pageSize int, pageNum int) ([]event_model.Event, error) {
+func (f *fakeEventRepository) GetPopular(pageSize int, pageNum int, excludeIDs ...int) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
 }
-func (f *fakeEventRepository) Search(ctx context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (f *fakeEventRepository) Search(ctx context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	return event_model.SearchResult{}, nil
 }
 func (f *fakeEventRepository) GetCategories() ([]event_model.Category, error) {
@@ -107,7 +108,9 @@ func (f *fakeEventRepository) ListMapEvents(ctx context.Context, filter event_mo
 func (f *fakeEventRepository) GetReceivedRatings(id int) ([]event_model.ReceivedRating, error) {
 	return []event_model.ReceivedRating{}, nil
 }
-func (r *fakeEventRepository) CreateAstronomical(id string, e event_model.Event) error { return nil }
+func (r *fakeEventRepository) CreateAstronomical(string, event_model.Event) (int, error) {
+	return 0, nil
+}
 
 type fakeNotificationRepository struct {
 	created_on_signup   int
@@ -620,7 +623,8 @@ type startEventRepository struct {
 }
 
 func (f *startEventRepository) Get(id int) (event_model.Event, error) {
-	return event_model.Event{StartDate: f.start}, nil
+	st := f.start
+	return event_model.Event{StartDate: &st}, nil
 }
 
 func TestR8_AttendanceAfterStart(t *testing.T) {
