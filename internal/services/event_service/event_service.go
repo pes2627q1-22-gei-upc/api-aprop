@@ -623,7 +623,7 @@ func madridLocation() *time.Location {
 
 // creatorLanguage resolves the creator's preferred language from Settings, falling back to
 // language_model.Default when the user repository is not wired or the lookup fails.
-// TODO(DP-069): events have no source language column; fallback schedules use the creator's
+// TODO(DP-070): events have no source language column; fallback schedules use the creator's
 // settings language while TranslationService still assumes Catalan as the source language.
 func (s *EventService) creatorLanguage(ctx context.Context, creatorUUID pgtype.UUID) string {
 	if s.userRepository == nil || !creatorUUID.Valid {
@@ -653,7 +653,7 @@ func (s *EventService) creatorLanguage(ctx context.Context, creatorUUID pgtype.U
 // using the given language (ca, es or en; defaulting to Catalan). Equal start/end timestamps
 // (or timestamps in the same local minute) are formatted as a single start time rather than
 // a degenerate "De X a X" range.
-// TODO(DP-069): confirm whether fallback schedules should be localized using the creator's
+// TODO(DP-070): confirm whether fallback schedules should be localized using the creator's
 // settings language, kept language-neutral (numeric), or stored alongside an explicit event
 // source language.
 func formatUnofficialSchedule(start, end time.Time, lang string) string {

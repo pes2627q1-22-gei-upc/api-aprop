@@ -2,6 +2,7 @@ package text_moderation_service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -10,6 +11,9 @@ import (
 
 // BackfillBatchSize is how many unchecked events Backfill reads at once.
 const BackfillBatchSize = 100
+
+// maxBackfillFailures stops Backfill when the checker or the store is down, without one bad text blocking the others.
+const maxBackfillFailures = 5
 
 // Store saves the result of the check in the event, for the priority list of the admin webapp.
 type Store interface {
@@ -45,9 +49,10 @@ func (m *Moderator) Moderate(ctx context.Context, id int, title, description str
 }
 
 // Backfill checks the unofficial events that were never checked (those created before the automatic check existed or
-// while it was off). It returns how many events it checked.
+// while it was off or failed). It returns how many events it checked; the ones that fail stay unchecked for the next run.
 func (m *Moderator) Backfill(ctx context.Context) (int, error) {
 	checked := 0
+	var failures []error
 	for {
 		texts, err := m.store.ListUncheckedTexts(ctx, BackfillBatchSize)
 		if err != nil {
@@ -55,12 +60,17 @@ func (m *Moderator) Backfill(ctx context.Context) (int, error) {
 		}
 		for _, text := range texts {
 			if err := m.Moderate(ctx, text.ID, text.Title, text.Description); err != nil {
-				return checked, err
+				failures = append(failures, err)
+				if len(failures) == maxBackfillFailures {
+					return checked, errors.Join(failures...)
+				}
+				continue
 			}
 			checked++
 		}
-		if len(texts) < BackfillBatchSize {
-			return checked, nil
+		// After a failure the next batch would list the same event again
+		if len(texts) < BackfillBatchSize || len(failures) > 0 {
+			return checked, errors.Join(failures...)
 		}
 	}
 }

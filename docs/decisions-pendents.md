@@ -884,13 +884,29 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + equip
 - **Resolució:**
 
-### DP-069 · Idioma i format de l'horari generat dels esdeveniments no oficials (#390)
+### DP-069 · Detecció de text il·lícit amb diccionari i model d'IA (#328)
+- **Estat:** oberta
+- **Obert per:** 2026-12-14 · Claude Code (Opus 5.5) · branca `fix/deteccio-contingut-illicit` (amplia el punt 1 de DP-058)
+- **Context:** `text_moderation_service` (`ai_checker.go`, `text_moderation.go`, `moderator.go`), `TEXT_MODERATION`.
+- **Dubte / supòsits:**
+  1. **No s'usa `@bielgennaro/content-moderation`** (opció proposada, amb traducció prèvia amb Cloudflare Workers): és JavaScript, no té català i només compara paraules soltes. En una prova amb 28 textos va detectar 5 de 15 il·lícits i va avisar en 8 de 13 d'innocents («Fin de Año», «jota aragonesa», «María»). La prova es va fer sense traducció prèvia.
+  2. **Diccionari ampliat i després IA:** si el diccionari troba un terme, hi ha avís sense cridar el model; si no, el text s'envia al model del xatbot (Groq amb Gemini de reserva), que entén català, castellà, anglès i altres idiomes sense traduir. La puntuació és el pes de la categoria; s'hi afegeix «altres» (0,7).
+  3. **Si el model falla** (límit de 4 s, 429, resposta invàlida) no es desa cap resultat: l'esdeveniment queda sense comprovar i el *backfill* (arrencada i càrrega diària) ho torna a provar.
+  4. **Privacitat:** el títol i la descripció dels esdeveniments no oficials s'envien a Groq o Gemini. Són textos públics; no s'envia l'autor.
+  5. **Quota:** la clau de Groq provada admet 10 peticions per minut, compartides amb el xatbot si és la mateixa. Prova real (`eval_test.go`, `openai/gpt-oss-120b`): entre 0,2 i 1,7 s per text.
+  6. **Els esdeveniments ja comprovats no es tornen a comprovar** fins que s'editen.
+- **Opcions:** només diccionari (`TEXT_MODERATION=lexical`); comprovar en segon pla per no allargar `POST`/`PUT /events`; tornar a comprovar-ho tot posant `TextCheckedAt = NULL`.
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-069)` a `ai_checker.go`).
+- **Qui decideix:** backend + moderadors
+- **Resolució:**
+
+### DP-070 · Idioma i format de l'horari generat dels esdeveniments no oficials (#390)
 - **Estat:** resolta (2026-12-15)
 - **Obert per:** 2026-12-15 · Antigravity (Gemini 4 Neon) · Taiga #390
 - **Context:** `internal/services/event_service/event_service.go` (`CreateUnofficialEvent`, `UpdateUnofficialEvent`, `creatorLanguage`, `formatUnofficialSchedule`), `api/openapi.yaml`. Relacionada amb DP-043 i DP-060.
 - **Dubte:** `Events` no té columna d'idioma d'origen i `TranslationService` assumeix que tots els textos originals dels esdeveniments són en català (`language_model.Default = "ca"`): per a `?lang=ca` no tradueix mai i per a `?lang=es`/`?lang=en` tradueix amb `source = "ca"`. Quan el client envia `schedule` no buit (p. ex. hora + nota «Més sobre l'horari»), el servidor el conserva tal qual; quan `schedule` arriba buit o omès, el servidor genera un horari per defecte a partir de `start-date`/`end-date` sense repetir l'hora si coincideixen o manca `end-date`. Cal decidir en quin format/idioma s'ha de desar aquest horari per defecte i com ha d'interaccionar amb les traduccions.
 - **Opcions:** A) formatar l'horari per defecte en l'idioma de `Settings.Language` del creador (`ca`/`es`/`en`, amb fallback a `ca`), sabent que un lector en català veurà l'horari en `es`/`en` fins que els esdeveniments desin el seu idioma d'origen · B) usar un format numèric neutre d'idioma (`19:00`, `19:00–21:00`, `10/06/2027 18:00 – 12/06/2027 22:00`) · C) afegir `Events.Language` a la BD perquè `TranslationService` tradueixi des de l'idioma real de cada esdeveniment.
-- **Provisionalment:** A (`TODO(DP-069)` a `event_service.go`). Quan el client envia `schedule` no buit es desa tal qual (normalitzat i validat); només quan arriba buit es genera el fallback en l'idioma de `Settings.Language` del creador (o `ca` si no es pot llegir).
+- **Provisionalment:** A (`TODO(DP-070)` a `event_service.go`). Quan el client envia `schedule` no buit es desa tal qual (normalitzat i validat); només quan arriba buit es genera el fallback en l'idioma de `Settings.Language` del creador (o `ca` si no es pot llegir).
 - **Qui decideix:** backend + frontend
 - **Resolució:** Opció A confirmada per l'equip: es mantenen els horaris de fallback localitzats segons l'idioma del creador.
 
