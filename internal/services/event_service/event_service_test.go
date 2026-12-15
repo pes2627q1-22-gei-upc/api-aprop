@@ -314,7 +314,8 @@ func TestCreateUnofficialEvent(t *testing.T) {
 			event: event_model.Event{
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
 				Schedule:  "  19.00 h · Obertura de portes a les 18.30 h  ",
-				StartDate: ptr(day(futureStart).Add(18 * time.Hour), EndDate: day(futureStart).Add(20*time.Hour + 30*time.Minute)),
+				StartDate: ptr(day(futureStart).Add(18 * time.Hour)),
+				EndDate: ptr(day(futureStart).Add(20*time.Hour + 30*time.Minute)),
 			},
 		},
 		{
