@@ -369,6 +369,10 @@ func createdEventToModel(row sqlc.ListUserCreatedEventsRow) event_model.Event {
 		State:        sqlc.NullUnofficialeventstate{Valid: true, Unofficialeventstate: row.State},
 		Creator:      row.Creator,
 		Datecreated:  row.Datecreated,
+
+		CreatorName:        row.CreatorName,
+		CreatorUsername:    row.CreatorUsername,
+		CreatorReliability: row.CreatorReliability,
 	}, []string{})
 }
 

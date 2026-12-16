@@ -64,8 +64,8 @@ func TestExportToGoogle(t *testing.T) {
 	repo := &fakeSignups{
 		skipped: 3,
 		pending: []event_model.Event{
-			{ID: 1, Title: "Concert", Description: "A la fresca", Place: "Sala", Address: "Carrer 1", Municipality: "Barcelona", StartDate: start, EndDate: end},
-			{ID: 2, Title: "Taller", StartDate: start},
+			{ID: 1, Title: "Concert", Description: "A la fresca", Place: "Sala", Address: "Carrer 1", Municipality: "Barcelona", StartDate: &start, EndDate: &end},
+			{ID: 2, Title: "Taller", StartDate: &start},
 		},
 	}
 	fake := &google_calendar_client.Fake{}
@@ -94,7 +94,7 @@ func TestExportToGoogle(t *testing.T) {
 
 func TestExportStopsWhenGoogleFails(t *testing.T) {
 	day := time.Date(2027, 1, 19, 0, 0, 0, 0, time.UTC)
-	repo := &fakeSignups{pending: []event_model.Event{{ID: 1, Title: "A", StartDate: day}, {ID: 2, Title: "B", StartDate: day}}}
+	repo := &fakeSignups{pending: []event_model.Event{{ID: 1, Title: "A", StartDate: &day}, {ID: 2, Title: "B", StartDate: &day}}}
 	fake := &google_calendar_client.Fake{FailAfter: 2, Err: errors.New("google down")}
 	service := New(repo, fake)
 	service.now = func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
@@ -115,7 +115,7 @@ func TestExportStopsWhenGoogleFails(t *testing.T) {
 
 func TestExportFirstGoogleFailureReturnsError(t *testing.T) {
 	day := time.Date(2027, 1, 19, 0, 0, 0, 0, time.UTC)
-	repo := &fakeSignups{pending: []event_model.Event{{ID: 1, StartDate: day}}}
+	repo := &fakeSignups{pending: []event_model.Event{{ID: 1, StartDate: &day}}}
 	fake := &google_calendar_client.Fake{Err: errors.New("google down")}
 	service := New(repo, fake)
 	service.now = func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
@@ -154,7 +154,7 @@ func TestExportInvalidUser(t *testing.T) {
 
 func TestExportMarkFailureIsNotAGoogleError(t *testing.T) {
 	day := time.Date(2027, 1, 19, 0, 0, 0, 0, time.UTC)
-	repo := &fakeSignups{pending: []event_model.Event{{ID: 7, Title: "A", StartDate: day}}, markErr: errors.New("db down")}
+	repo := &fakeSignups{pending: []event_model.Event{{ID: 7, Title: "A", StartDate: &day}}, markErr: errors.New("db down")}
 	fake := &google_calendar_client.Fake{}
 	_, err := New(repo, fake).ExportToGoogle(context.Background(), validUserID, "tok")
 	if err == nil || errors.Is(err, ErrGoogleCalendar) {
@@ -167,7 +167,8 @@ func TestExportMarkFailureIsNotAGoogleError(t *testing.T) {
 
 func TestExportSkipsMissingAndExpiredDates(t *testing.T) {
 	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	repo := &fakeSignups{pending: []event_model.Event{{ID: 1}, {ID: 2, StartDate: day}, {ID: 3, StartDate: day, EndDate: day.AddDate(0, 0, 1)}}}
+	dayplus1 := day.AddDate(0, 0, 1)
+	repo := &fakeSignups{pending: []event_model.Event{{ID: 1}, {ID: 2, StartDate: &day}, {ID: 3, StartDate: &day, EndDate: &dayplus1}}}
 	fake := &google_calendar_client.Fake{}
 	service := New(repo, fake)
 	service.now = func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
@@ -182,7 +183,7 @@ func TestExportSkipsMissingAndExpiredDates(t *testing.T) {
 
 func TestExportTreatsGoogleConflictAsSkipped(t *testing.T) {
 	day := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	repo := &fakeSignups{pending: []event_model.Event{{ID: 7, StartDate: day}}}
+	repo := &fakeSignups{pending: []event_model.Event{{ID: 7, StartDate: &day}}}
 	fake := &google_calendar_client.Fake{Err: google_calendar_client.ErrAlreadyExists}
 	service := New(repo, fake)
 	service.now = func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }

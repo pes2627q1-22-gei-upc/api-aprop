@@ -25,8 +25,8 @@ func TestEventRepository_Search_Integration(t *testing.T) {
 			Description:  desc,
 			Place:        place,
 			Municipality: municipality,
-			StartDate:    futureStart,
-			EndDate:      futureEnd,
+			StartDate:    &futureStart,
+			EndDate:      &futureEnd,
 			Code:         code,
 		}, true, nil)
 		if err != nil {

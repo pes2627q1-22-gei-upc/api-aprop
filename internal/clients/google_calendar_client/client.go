@@ -102,21 +102,24 @@ func (c *CalendarClient) CreateEvent(ctx context.Context, accessToken string, ev
 	return nil
 }
 
-func dateOnly(t time.Time) time.Time {
-	if t.IsZero() {
+func dateOnly(t *time.Time) *time.Time {
+	if t == nil {
 		return t
 	}
 	year, month, day := t.UTC().Date()
-	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	ret := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	return &ret
 }
 
 // exclusiveEnd is the Google all-day end: the day after the inclusive EndDate.
 // A zero or earlier end means the event lasts only the start day.
-func exclusiveEnd(start, end time.Time) time.Time {
+func exclusiveEnd(start, end *time.Time) *time.Time {
 	start = dateOnly(start)
 	end = dateOnly(end)
-	if end.IsZero() || end.Before(start) {
-		return start.AddDate(0, 0, 1)
+	if end == nil || end.Before(*start) {
+		ret := start.AddDate(0, 0, 1)
+		return &ret
 	}
-	return end.AddDate(0, 0, 1)
+	ret := end.AddDate(0, 0, 1)
+	return &ret
 }

@@ -52,6 +52,7 @@ func (r *EventRepository) Create(e event_model.Event, official bool, award *xp_m
 			awardValue := *award
 			awardValue.EntityID = &entityID
 			uid := e.Creator
+			// DateCreated cannot be nil here, so this should never cause nil pointer issues
 			if _, err := awardXPTx(ctx, tx, uid, awardValue, eventAwardDate(e.DateCreated, r.location)); err != nil {
 				return fmt.Errorf("award event creation XP: %w", err)
 			}
@@ -70,9 +71,9 @@ func (r *EventRepository) Create(e event_model.Event, official bool, award *xp_m
 	return res, nil
 }
 
-func eventAwardDate(at time.Time, location *time.Location) time.Time {
-	if at.IsZero() {
-		at = time.Now()
+func eventAwardDate(at *time.Time, location *time.Location) time.Time {
+	if at == nil {
+		return time.Now()
 	}
 	return at.In(location)
 }
@@ -129,13 +130,14 @@ func createEvent(ctx context.Context, q *sqlc.Queries, e event_model.Event, offi
 	}
 
 	dateCreated := e.DateCreated
-	if dateCreated.IsZero() {
-		dateCreated = time.Now().UTC()
+	if dateCreated == nil {
+		now := time.Now().UTC()
+		dateCreated = &now
 	}
 	_, err = q.CreateUnofficialEvent(ctx, sqlc.CreateUnofficialEventParams{
 		ID:          row.ID,
 		Creator:     e.Creator,
-		Datecreated: pgtype.Timestamp{Time: dateCreated, Valid: true},
+		Datecreated: pgtype.Timestamp{Time: *dateCreated, Valid: true},
 	})
 	if err != nil {
 		return sqlc.Event{}, fmt.Errorf("create unofficial event: %w", err)
@@ -532,10 +534,10 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 		}
 	}
 
-	var startBefore time.Time
-	var startAfter time.Time
-	var endBefore time.Time
-	var endAfter time.Time
+	var startBefore *time.Time
+	var startAfter *time.Time
+	var endBefore *time.Time
+	var endAfter *time.Time
 	var filterPermanent pgtype.Bool
 	var filterFree pgtype.Bool
 	var filterOfficial pgtype.Bool
@@ -543,7 +545,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 
 	startBeforeTmp, _ := params["startBefore"].(string)
 	if startBeforeTmp == "" {
-		startBefore = time.Time{}
+		startBefore = nil
 	} else {
 		startBefore, err = parseListFilterTime(startBeforeTmp, true)
 		if err != nil {
@@ -552,7 +554,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	}
 	startAfterTmp, _ := params["startAfter"].(string)
 	if startAfterTmp == "" {
-		startAfter = time.Time{}
+		startAfter = nil
 	} else {
 		startAfter, err = parseListFilterTime(startAfterTmp, false)
 		if err != nil {
@@ -561,7 +563,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	}
 	endBeforeTmp, _ := params["endBefore"].(string)
 	if endBeforeTmp == "" {
-		endBefore = time.Time{}
+		endBefore = nil
 	} else {
 		endBefore, err = parseListFilterTime(endBeforeTmp, true)
 		if err != nil {
@@ -570,7 +572,7 @@ func (r *EventRepository) List(params map[string]any) ([]event_model.Event, erro
 	}
 	endAfterTmp, _ := params["endAfter"].(string)
 	if endAfterTmp == "" {
-		endAfter = time.Time{}
+		endAfter = nil
 	} else {
 		endAfter, err = parseListFilterTime(endAfterTmp, false)
 		if err != nil {
@@ -694,6 +696,10 @@ func toGetEventRow(r sqlc.SearchEventsWithRelevanceRow) sqlc.GetEventRow {
 		Category:     r.Category,
 		Rating:       r.Rating,
 		State:        r.State,
+
+		CreatorName:        r.CreatorName,
+		CreatorUsername:    r.CreatorUsername,
+		CreatorReliability: r.CreatorReliability,
 	}
 }
 
@@ -862,6 +868,10 @@ func getPopularToGetEventRow(row sqlc.GetPopularEventsRow) sqlc.GetEventRow {
 		Datecreated:  row.Datecreated,
 		Category:     row.Category,
 		State:        row.State,
+
+		CreatorName:        row.CreatorName,
+		CreatorUsername:    row.CreatorUsername,
+		CreatorReliability: row.CreatorReliability,
 	}
 }
 
@@ -936,6 +946,10 @@ func recommendedRowToGetEventRow(row sqlc.ListRecommendedEventsRow) sqlc.GetEven
 		Datecreated:  row.Datecreated,
 		Category:     row.Category,
 		State:        row.State,
+
+		CreatorName:        row.CreatorName,
+		CreatorUsername:    row.CreatorUsername,
+		CreatorReliability: row.CreatorReliability,
 	}
 }
 
@@ -1090,10 +1104,27 @@ func toModelExtended(row sqlc.GetEventRow, cats []string) event_model.Event {
 		state = &s
 	}
 
+	var datecreated *time.Time
+	if row.Datecreated.Valid {
+		dc := row.Datecreated.Time
+		datecreated = &dc
+	}
+
+	isOfficial := (row.Code.Valid && row.Code.Int64 > 0) || !row.Creator.Valid
+	var creatorName *string
+	var creatorReliability *float32
+	if !isOfficial {
+		creatorName = creatorDisplayName(row.CreatorName, row.CreatorUsername)
+		if row.CreatorReliability.Valid {
+			cr := row.CreatorReliability.Float32
+			creatorReliability = &cr
+		}
+	}
+
 	return event_model.Event{
 		ID:           int(row.ID),
 		Code:         row.Code.Int64,
-		IsOfficial:   (row.Code.Valid && row.Code.Int64 > 0) || !row.Creator.Valid,
+		IsOfficial:   isOfficial,
 		Title:        row.Title,
 		Subtitle:     row.Subtitle.String,
 		Schedule:     row.Schedule.String,
@@ -1121,11 +1152,28 @@ func toModelExtended(row sqlc.GetEventRow, cats []string) event_model.Event {
 		StartDate:    fromTimestamptz(row.Startdate),
 		EndDate:      fromTimestamptz(row.Enddate),
 		Creator:      row.Creator,
-		DateCreated:  row.Datecreated.Time,
+		DateCreated:  datecreated,
 		Categories:   cats,
 		Rating:       rating,
 		State:        state,
+
+		CreatorName:        creatorName,
+		CreatorReliability: creatorReliability,
 	}
+}
+
+// creatorDisplayName is the visible name of the creator of an unofficial event: the name, or the username when the
+// name is empty. It is nil when the creator row is missing (LEFT JOIN Users), so the client shows its fallback.
+func creatorDisplayName(name, username pgtype.Text) *string {
+	if name.Valid && strings.TrimSpace(name.String) != "" {
+		n := name.String
+		return &n
+	}
+	if username.Valid && username.String != "" {
+		u := username.String
+		return &u
+	}
+	return nil
 }
 
 // toText stores empty strings as NULL.
@@ -1139,38 +1187,41 @@ func toDate(t time.Time) pgtype.Date {
 }
 
 // toNullableTimestamptz stores the zero time as NULL and normalizes non-zero timestamps to UTC.
-func toNullableTimestamptz(t time.Time) pgtype.Timestamptz {
-	if t.IsZero() {
+func toNullableTimestamptz(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
 		return pgtype.Timestamptz{}
 	}
 	return pgtype.Timestamptz{Time: t.UTC(), Valid: true}
 }
 
 // fromTimestamptz converts a nullable database timestamp into a UTC time.Time (or zero time when NULL).
-func fromTimestamptz(ts pgtype.Timestamptz) time.Time {
+func fromTimestamptz(ts pgtype.Timestamptz) *time.Time {
 	if !ts.Valid {
-		return time.Time{}
+		return nil
 	}
-	return ts.Time.UTC()
+	ret := ts.Time.UTC()
+	return &ret
 }
 
 // parseListFilterTime accepts both RFC3339 timestamps and the legacy zone-less millisecond layout.
 // When inclusiveEndOfDay is true and the caller sent a legacy zone-less midnight value
 // (e.g. "2027-01-15T00:00:00.000"), the bound extends to 23:59:59.999999Z so timed events
 // on that day remain included.
-func parseListFilterTime(s string, inclusiveEndOfDay bool) (time.Time, error) {
+func parseListFilterTime(s string, inclusiveEndOfDay bool) (*time.Time, error) {
 	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return t.UTC(), nil
+		ret := t.UTC()
+		return &ret, nil
 	}
 	t, err := time.Parse("2006-01-02T15:04:05.000", s)
 	if err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
 	u := t.UTC()
 	if inclusiveEndOfDay && u.Hour() == 0 && u.Minute() == 0 && u.Second() == 0 && u.Nanosecond() == 0 {
-		return u.Add(24*time.Hour - time.Microsecond), nil
+		ret := u.Add(24*time.Hour - time.Microsecond)
+		return &ret, nil
 	}
-	return u, nil
+	return &u, nil
 }
 
 func toPGXFloat(f float32) pgtype.Float4 {

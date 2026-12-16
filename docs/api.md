@@ -12,6 +12,7 @@
 - Els serveis treballen amb l'UUID de l'usuari; on s'indica, `{id}` també accepta UID de Firebase o nom d'usuari.
 - Paginació: `pageNum` des de 0 i `pageSize` (el màxim varia per endpoint, vegeu els handlers).
 - `?lang=ca|es|en` als endpoints que retornen esdeveniments (vegeu «Idioma»).
+- Límit de peticions (issue #290, DP-071): qualsevol endpoint pot respondre `429` + `Retry-After` (segons). Per usuari: 20 de cop i 120/min; `POST /assistant/messages` 3 de cop i 6/min; `POST /auth/sync` 5 i 5/min; `POST /events` i `PUT /events/{id}` junts 5 i 6/min. Per IP, abans del token: 100 de cop i 300/min.
 - Errors: codis HTTP estàndard (`400`, `401`, `403`, `404`, `409`, `422`, `429`, `502`, `503`) amb el cos
   d'`internal/handlers/response`.
 
@@ -48,7 +49,7 @@ Les rutes són les registrades als handlers. Els detalls de cada cos i resposta 
 | `GET /events/search?q=` | Cerca amb rellevància, paginada. |
 | `GET /events/popular`, `GET /events/recommended` | Populars; recomanats per a l'usuari (puntuació i paginació a SQL). |
 | `GET /events/map`, `GET /event/map` | Esdeveniments amb coordenades per al mapa (dues rutes). |
-| `GET /events/{id}` | Detall; inclou `creator-name` i `creator-reliability` en els no oficials. |
+| `GET /events/{id}` | Detall; inclou `creator-name` i `creator-reliability` en els no oficials (també als llistats d'esdeveniments, issue #391). |
 | `POST /events` | Crea un esdeveniment **no oficial** (R5: l'inici no pot ser anterior a la creació). Dona XP. |
 | `PUT /events/{id}` | Edita un no oficial: només el creador (`403`) i només si és `Active` (`409`). |
 | `DELETE /events/{id}` | Esborra un no oficial i el que en depèn (només el creador). |

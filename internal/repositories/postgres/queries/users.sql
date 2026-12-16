@@ -51,9 +51,11 @@ ORDER BY ur.RatingDate DESC, ur.Event DESC;
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state
+e.region, e.address, e.rating, ue.creator, ue.datecreated, ue.state,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability
 FROM events e
 JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 WHERE ue.creator = sqlc.arg(creator)::uuid
 and ue.state = 'Active'::unofficialeventstate
 ORDER BY e.startdate DESC NULLS LAST, e.id DESC;

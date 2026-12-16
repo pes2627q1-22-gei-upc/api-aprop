@@ -26,12 +26,14 @@ SELECT EXISTS (
 -- name: ListUserSignedUpEvents :many
 -- Events the user is signed up to that overlap the optional [from_date, to_date] range.
 -- EXISTS returns each event once even if SignUp contains duplicated rows.
-SELECT
-    e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
-    e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
-    e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
-    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state
-FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
+e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
+e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category
+FROM Events e join eventcategories ec on e.id=ec.event left join categories c on c.id=ec.category
+left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+left join users cu on cu.id = ue.creator
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid
@@ -43,12 +45,14 @@ ORDER BY e.StartDate ASC, e.id ASC;
 -- name: ListUserAttendedEvents :many
 -- Events the user is signed up to that overlap the optional [from_date, to_date] range.
 -- EXISTS returns each event once even if SignUp contains duplicated rows.
-SELECT
-    e.id, e.title, e.subtitle, e.description, e.schedule, e.url, e.tickets, e.ticketsurl,
-    e.free, e.permanent, e.modality, e.images, e.videos, e.email, e.place, e.latitude,
-    e.longitude, e.postalcode, e.municipality, e.region, e.address, e.phone, e.activityurl,
-    e.startdate, e.enddate, e.relatedurls, e.urlnames, e.rating, oe.code, ue.creator, ue.datecreated, ue.state
-FROM Events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
+e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
+e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category
+FROM Events e join eventcategories ec on e.id=ec.event left join categories c on ec.category=c.id
+left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+left join users cu on cu.id = ue.creator
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = sqlc.arg(user_id)::uuid AND s.attendance=true

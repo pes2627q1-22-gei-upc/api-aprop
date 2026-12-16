@@ -62,10 +62,16 @@ func mapEvent(val map[string]any) (string, event_model.Event) {
 
 	e.Title, _ = val["nom"].(string)
 	if tmp, ok := val["inici"].(string); ok && tmp != "" {
-		e.StartDate, _ = parseTalaiaTime(tmp)
+		date, err := parseTalaiaTime(tmp)
+		if err == nil {
+			e.StartDate = &date
+		}
 	}
 	if tmp, ok := val["fi"].(string); ok && tmp != "" {
-		e.EndDate, _ = parseTalaiaTime(tmp)
+		date, err := parseTalaiaTime(tmp)
+		if err == nil {
+			e.EndDate = &date
+		}
 	}
 	e.Description, _ = val["descripcio"].(string)
 
@@ -81,8 +87,10 @@ func mapEvent(val map[string]any) (string, event_model.Event) {
 
 	tmp, ok := val["maxim"].(string)
 	if ok && tmp != "" {
-		maxim, _ := parseTalaiaTime(tmp)
-		e.Schedule = fmt.Sprintf("Moment màxim: %d de %s %d, %s UTC", maxim.Day(), toMonth(int(maxim.Month())), maxim.Year(), toTime(maxim.Hour(), maxim.Minute()))
+		maxim, err := parseTalaiaTime(tmp)
+		if err == nil {
+			e.Schedule = fmt.Sprintf("Moment màxim: %d de %s %d, %s UTC", maxim.Day(), toMonth(int(maxim.Month())), maxim.Year(), toTime(maxim.Hour(), maxim.Minute()))
+		}
 	}
 
 	return id, e

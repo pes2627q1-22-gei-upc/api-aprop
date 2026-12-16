@@ -24,6 +24,7 @@
 | `DB_SSLMODE` | `disable` | — (`require`, `verify-ca`, `verify-full`) |
 | `DB_POOL_SIZE` | el de `pgxpool` | Ha de ser un enter positiu. |
 | `CORS_ALLOWED_ORIGINS`, `CORS_ADMIN_ORIGINS` | buit | Cap navegador pot cridar l'API; el comodí `*` s'ignora. L'app mòbil no envia `Origin` i no es veu afectada. |
+| `RATE_LIMIT`, `RATE_LIMIT_TRUST_PROXY` | actiu | `RATE_LIMIT=off` desactiva el límit de peticions (issue #290, DP-071). Darrere d'un proxy invers cal `RATE_LIMIT_TRUST_PROXY=true` (la IP és l'última entrada de `X-Forwarded-For`). Comptadors en memòria per instància. |
 | `TEXT_MODERATION` | `ai` | `ai`, `lexical` o `off`; un altre valor atura l'arrencada. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | — | Sense clau no hi ha model de reserva (ADR-0007). El model per defecte del codi és `gemini-3.8-flash` (DP-027). |
 | `FIREBASE_WEB_API_KEY` | — | `POST /auth/password-reset` respon `503`. |

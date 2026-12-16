@@ -111,8 +111,8 @@ func wordSet(words ...string) map[string]struct{} {
 }
 
 // formatHumanDate formats a date unambiguously with a spelled-out English month name, e.g. "30 December 2026".
-func formatHumanDate(t time.Time) string {
-	if t.IsZero() {
+func formatHumanDate(t *time.Time) string {
+	if t == nil {
 		return ""
 	}
 	return fmt.Sprintf("%d %s %d", t.Day(), t.Month().String(), t.Year())
@@ -120,19 +120,19 @@ func formatHumanDate(t time.Time) string {
 
 // formatEventDates formats an event's start/end dates and permanence into an unambiguous
 // human-readable string for tool results so the model does not need to assemble numeric ranges.
-func formatEventDates(start, end time.Time, permanent bool) string {
+func formatEventDates(start, end *time.Time, permanent bool) string {
 	switch {
-	case start.IsZero() && end.IsZero():
+	case start == nil && end == nil:
 		if permanent {
 			return "permanent"
 		}
 		return ""
-	case !start.IsZero() && end.IsZero():
+	case start != nil && end == nil:
 		if permanent {
 			return fmt.Sprintf("permanent (from %s)", formatHumanDate(start))
 		}
 		return formatHumanDate(start)
-	case start.IsZero() && !end.IsZero():
+	case start == nil && end != nil:
 		return fmt.Sprintf("until %s", formatHumanDate(end))
 	}
 

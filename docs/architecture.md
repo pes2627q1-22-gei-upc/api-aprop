@@ -70,6 +70,7 @@ flowchart TD
 | `internal/middleware/admin_middleware/` | `RequireAdmin`: només deixa passar usuaris amb `Users.IsAdmin` i compte `Active` (`401`/`403`, també a rutes `/admin/*` inexistents). |
 | `internal/middleware/cors_middleware/` | CORS: només els orígens de `CORS_ALLOWED_ORIGINS` i `CORS_ADMIN_ORIGINS`; el comodí `*` s'ignora (DP-063). Embolcalla l'autenticació perquè el *preflight* no porta token. |
 | `internal/middleware/security_headers_middleware/` | Capçaleres de seguretat a **totes** les respostes (`nosniff`, `Cache-Control: no-store`, CSP restrictiva, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; DP-062). |
+| `internal/middleware/rate_limit_middleware/` | Límit de peticions (issue #290, DP-071): *token bucket* en memòria; `429` + `Retry-After` sense arribar al handler. Per IP a tot el servidor (abans del token) i a `POST /auth/password-reset`; per usuari dins el router, amb límits propis per a `POST /assistant/messages`, `POST /auth/sync` i `POST`/`PUT /events`. Límits i `RATE_LIMIT*` a [configuration.md](configuration.md) i `api/openapi.yaml`. |
 | `internal/middleware/apikey_middleware/` | Autenticació per `X-API-Key` per a l'endpoint de Mobilicat (fora del router i de Firebase). |
 | `internal/handlers/requester/` | `requester.ID` tradueix el UID de Firebase a l'UUID de la BD (`401` si no hi ha identitat o l'usuari no ha fet `POST /auth/sync`). Els serveis reben sempre l'UUID. |
 | `internal/handlers/<x>_handler/` | Parsegen i validen la petició, criden el servei i responen amb `handlers/response`. |
@@ -99,7 +100,7 @@ Es llancen des de `main.go` (vegeu [configuration.md](configuration.md) per als 
 ## Flux d'una petició
 
 ```text
-HTTP → security_headers → cors → auth (Firebase) → http.ServeMux → handler
+HTTP → security_headers → límit per IP → cors → auth (Firebase) → límit per usuari → http.ServeMux → handler
      → requester.ID (UUID) → service → repository (sqlc/pgx) → PostgreSQL
 ```
 

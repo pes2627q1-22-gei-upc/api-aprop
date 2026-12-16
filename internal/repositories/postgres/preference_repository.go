@@ -286,7 +286,7 @@ func (r *PreferenceRepository) SaveTestAndPreferences(
 			}
 		}
 		if award != nil {
-			if _, err := awardXPTx(ctx, tx, uid, *award, eventAwardDate(dateTaken, r.location)); err != nil {
+			if _, err := awardXPTx(ctx, tx, uid, *award, eventAwardDate(&dateTaken, r.location)); err != nil {
 				return fmt.Errorf("award interest test XP: %w", err)
 			}
 		}

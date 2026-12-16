@@ -903,6 +903,34 @@ Si la resolució és d'arquitectura, crea un ADR a [decisions/](decisions/); si 
 - **Qui decideix:** backend + moderadors
 - **Resolució:**
 
+### DP-070 · Idioma i format de l'horari generat dels esdeveniments no oficials (#390)
+- **Estat:** resolta (2026-12-15)
+- **Obert per:** 2026-12-15 · Antigravity (Gemini 4 Neon) · Taiga #390
+- **Context:** `internal/services/event_service/event_service.go` (`CreateUnofficialEvent`, `UpdateUnofficialEvent`, `creatorLanguage`, `formatUnofficialSchedule`), `api/openapi.yaml`. Relacionada amb DP-043 i DP-060.
+- **Dubte:** `Events` no té columna d'idioma d'origen i `TranslationService` assumeix que tots els textos originals dels esdeveniments són en català (`language_model.Default = "ca"`): per a `?lang=ca` no tradueix mai i per a `?lang=es`/`?lang=en` tradueix amb `source = "ca"`. Quan el client envia `schedule` no buit (p. ex. hora + nota «Més sobre l'horari»), el servidor el conserva tal qual; quan `schedule` arriba buit o omès, el servidor genera un horari per defecte a partir de `start-date`/`end-date` sense repetir l'hora si coincideixen o manca `end-date`. Cal decidir en quin format/idioma s'ha de desar aquest horari per defecte i com ha d'interaccionar amb les traduccions.
+- **Opcions:** A) formatar l'horari per defecte en l'idioma de `Settings.Language` del creador (`ca`/`es`/`en`, amb fallback a `ca`), sabent que un lector en català veurà l'horari en `es`/`en` fins que els esdeveniments desin el seu idioma d'origen · B) usar un format numèric neutre d'idioma (`19:00`, `19:00–21:00`, `10/06/2027 18:00 – 12/06/2027 22:00`) · C) afegir `Events.Language` a la BD perquè `TranslationService` tradueixi des de l'idioma real de cada esdeveniment.
+- **Provisionalment:** A (`TODO(DP-070)` a `event_service.go`). Quan el client envia `schedule` no buit es desa tal qual (normalitzat i validat); només quan arriba buit es genera el fallback en l'idioma de `Settings.Language` del creador (o `ca` si no es pot llegir).
+- **Qui decideix:** backend + frontend
+- **Resolució:** Opció A confirmada per l'equip: es mantenen els horaris de fallback localitzats segons l'idioma del creador.
+
+### DP-071 · Límit de peticions de l'API: valors, IP del client i comptadors en memòria (#290)
+- **Estat:** oberta
+- **Obert per:** 2026-12-11 · Claude Code (Opus 5.5) · branca `feature/rate-limiting-290` (Taiga issue #290)
+- **Context:** `internal/middleware/rate_limit_middleware`, `internal/router/router.go`, `cmd/app/main.go` (`rateLimits`), `cors_middleware` (`Retry-After` exposada), `.env.example`, `api/openapi.yaml`. Cap endpoint no tenia límit HTTP: 30 `GET /events` concurrents responien 30 × `200` i 10 `POST /assistant/messages` concurrents (cada un crida Groq) responien 9 × `201`, perquè l'únic límit era el del servei de l'assistent (20 per minut per usuari).
+- **Canvi:** *token bucket* per clau (`golang.org/x/time/rate`, que ja era una dependència indirecta). En exhaurir-lo es respon `429` amb `Retry-After` en segons i `{"error": "too many requests, try again later"}`, sense arribar al handler ni a Groq. Les peticions rebutjades no es registren al log (una inundació no ha d'inundar també els logs).
+- **Dubte / supòsits:**
+  1. **Valors provisionals** (no mesurats amb el trànsit real de l'app i la webapp): per usuari 20 de cop i 120/min; `POST /assistant/messages` 3 de cop i 6/min; `POST /auth/sync` (el «login» del backend; l'inici de sessió el fa Firebase) 5 de cop i 5/min; `POST /events` i `PUT /events/{id}` junts (cada un revisa el text amb Groq, US #306 i DP-069) 5 de cop i 6/min; per IP a totes les peticions, abans de validar el token, 100 de cop i 300/min; `POST /auth/password-reset` per IP 5 de cop i 1/min. Si l'app en fa més de 20 de cop en obrir una pantalla, cal pujar el *burst* per usuari. El límit del servei de l'assistent (20/min) es manté.
+  2. **IP del client:** per defecte la de la connexió TCP. Si l'API va darrere d'un proxy invers (Render, un balancejador o nginx a EC2) cal `RATE_LIMIT_TRUST_PROXY=true`, que agafa l'última entrada de `X-Forwarded-For` (només és fiable amb exactament un proxy i si l'API no és accessible sense passar-hi). **Sense aquesta variable darrere d'un proxy, tots els clients compartirien el límit per IP del proxy (300/min en total).** Les IPv6 s'agrupen per prefix /64.
+  3. **Memòria:** els comptadors són en memòria de cada instància: es reinicien en reiniciar i, amb més d'una instància, cada una compta per separat. Els clients inactius s'esborren cada minut. Si l'API escala horitzontalment caldrà un magatzem compartit (p. ex. Redis).
+  4. **Usuaris darrere d'un mateix NAT** (eduroam, operadors mòbils) comparteixen el límit per IP; per això és generós. El límit per usuari va pel UID de Firebase i no l'afecta.
+  5. **429 del límit per IP sense CORS:** el límit per IP és fora del router, així que el seu `429` no porta `Access-Control-Allow-Origin` i el navegador el veu com un error de xarxa. El per usuari sí que el porta, amb `Access-Control-Expose-Headers: Retry-After`.
+  6. **Desactivar:** `RATE_LIMIT=off` (proves de càrrega o emergència).
+  7. **Quota de Groq compartida:** la clau de Groq provada admet 10 peticions per minut (DP-069) per a tot el servidor. Els límits per usuari no la protegeixen davant de molts usuaris alhora; quan s'esgota, l'assistent passa a Gemini (si està configurat) o respon `502`, i la moderació deixa l'activitat sense comprovar.
+- **Opcions:** A) en memòria per instància (ara) · B) magatzem compartit (Redis) · C) límit al proxy o WAF del desplegament.
+- **Provisionalment:** A, amb els valors del punt 1. `TODO(DP-071)` a `rate_limit_middleware/limiter.go`, `rate_limit_middleware.go` i `cmd/app/main.go`.
+- **Qui decideix:** backend + desplegament (topologia de proxy a EC2/Render) + frontend (gestió del `429`)
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

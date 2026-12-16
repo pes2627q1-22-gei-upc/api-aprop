@@ -47,7 +47,7 @@ func (s *SignUpService) SignUp(ctx context.Context, userID string, eventID int) 
 	if err != nil {
 		return signup_model.SignUp{}, err
 	}
-	if (!event.Permanent.Valid || !event.Permanent.Bool) && event.EndDate.Before(time.Now()) {
+	if (!event.Permanent.Valid || !event.Permanent.Bool) && event.EndDate != nil && event.EndDate.Before(time.Now()) {
 		return signup_model.SignUp{}, fmt.Errorf("sign up to event %d: %w", eventID, ErrEventExpired)
 	}
 
@@ -129,7 +129,7 @@ func (s *SignUpService) SetAttendance(ctx context.Context, userID string, eventI
 		if err != nil {
 			return signup_model.Attendance{}, err
 		}
-		if !event.StartDate.IsZero() && !event.StartDate.Before(s.now()) {
+		if event.StartDate != nil && !event.StartDate.Before(s.now()) {
 			return signup_model.Attendance{}, fmt.Errorf("set attendance for event %d: %w", eventID, ErrEventNotStarted)
 		}
 	}

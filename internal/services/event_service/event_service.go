@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"api-aprop/internal/clients/gencat_client"
 	"api-aprop/internal/clients/s3_client"
 	"api-aprop/internal/clients/talaia_client"
@@ -60,7 +62,7 @@ func NewEventService(eventRepository event_repository.Repository, preferenceRepo
 	}
 }
 
-// WithUserRepository sets the user repository used to enrich event detail responses with creator info.
+// WithUserRepository sets the user repository used to resolve the creator's language for schedules.
 func (s *EventService) WithUserRepository(r user_repository.Repository) *EventService {
 	s.userRepository = r
 	return s
@@ -130,29 +132,10 @@ func (s *EventService) GetReceivedRatings(id int) ([]event_model.ReceivedRating,
 	return ratings, nil
 }
 
+// GetEvent returns the event detail. The repository already fills creator-name and creator-reliability
+// (LEFT JOIN Users) for unofficial events, as in every event listing (issue #391).
 func (s *EventService) GetEvent(id int) (event_model.Event, error) {
-	e, err := s.getEvent(id)
-	if err != nil {
-		return event_model.Event{}, err
-	}
-	if !e.IsOfficial && e.Creator.Valid && s.userRepository != nil {
-		ctx := context.Background()
-		// The creator info is decoration: a failed lookup is logged and leaves the fields null.
-		u, uErr := s.userRepository.GetByID(ctx, e.Creator)
-		if uErr != nil {
-			log.Printf("event %d: creator lookup failed: %v", id, uErr)
-		} else {
-			displayName := u.Name
-			if displayName == "" {
-				displayName = u.Username
-			}
-			if displayName != "" {
-				e.CreatorName = &displayName
-			}
-		}
-		e.CreatorReliability = u.Rating
-	}
-	return e, nil
+	return s.getEvent(id)
 }
 
 // GetRecommendedEvents returns a paginated slice of active events ranked in SQL for userID using
@@ -244,7 +227,7 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 
 	now := time.Now().UTC()
 	normalizeUnofficialEvent(&e)
-	if err := validateUnofficialEvent(e, now); err != nil {
+	if err := validateUnofficialEvent(e, &now); err != nil {
 		return event_model.Event{}, err
 	}
 
@@ -252,8 +235,10 @@ func (s *EventService) CreateUnofficialEvent(ctx context.Context, userID string,
 	e.Code = 0
 	e.IsOfficial = false
 	e.Creator = creatorUUID
-	e.DateCreated = now
-	e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate)
+	e.DateCreated = &now
+	if e.Schedule == "" {
+		e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate, s.creatorLanguage(ctx, creatorUUID))
+	}
 
 	award := &xp_model.Award{Action: "event_created", Points: xp_model.PointsEventCreated}
 	ret, err := s.eventRepository.Create(e, false, award)
@@ -303,7 +288,9 @@ func (s *EventService) UpdateUnofficialEvent(ctx context.Context, id int, e even
 	e.IsOfficial = false
 	e.Creator = stored.Creator
 	e.DateCreated = stored.DateCreated
-	e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate)
+	if e.Schedule == "" {
+		e.Schedule = formatUnofficialSchedule(e.StartDate, e.EndDate, s.creatorLanguage(ctx, stored.Creator))
+	}
 	// The image is uploaded with POST /events/{id}/image, so a body without it keeps the current one
 	// TODO(DP-026): there is no way to remove the image of an event.
 	if e.Images == "" {
@@ -386,11 +373,15 @@ func (s *EventService) CancelUnofficialEvent(ctx context.Context, id int) (event
 // eventFinished reports whether the last day of the event (its end date, or its start date when it has none) is
 // before today. Dates are compared by calendar day in UTC.
 func eventFinished(e event_model.Event, now time.Time) bool {
+	if e.Permanent.Valid && e.Permanent.Bool {
+		return false
+	}
+
 	last := e.EndDate
-	if last.IsZero() {
+	if last == nil {
 		last = e.StartDate
 	}
-	return !last.IsZero() && day(last.UTC()).Before(day(now.UTC()))
+	return last != nil && day(last.UTC()).Before(day(now.UTC()))
 }
 
 // UploadEventImage uploads an event poster to the public bucket of Supabase Storage and stores its URL in the event.
@@ -517,7 +508,7 @@ func normalizeUnofficialEvent(e *event_model.Event) {
 // TODO(DP-060): subtitle, municipality, tickets, url, tickets-url, related-urls, url-names,
 // email, phone, postal-code, region, images and videos have no maxLength on that form, so they
 // are not capped here. Place uses the directions limit because the client shows it in that field.
-func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
+func validateUnofficialEvent(e event_model.Event, createdAt *time.Time) error {
 	if e.Title == "" {
 		return ErrInvalidEventTitle
 	}
@@ -555,11 +546,11 @@ func validateUnofficialEvent(e event_model.Event, createdAt time.Time) error {
 
 	// R5: dataInici >= dataCreacio. Compared by UTC calendar day so legacy date-only
 	// events created for today (00:00:00Z) remain valid and editable.
-	if e.StartDate.IsZero() || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
+	if e.StartDate == nil || day(e.StartDate.UTC()).Before(day(createdAt.UTC())) {
 		return fmt.Errorf("%w: start date must not be before the creation date", ErrInvalidEventDates)
 	}
 	// R5: dataFi >= dataInici. Full timestamp comparison matches PostgreSQL CHECK (EndDate >= StartDate).
-	if !e.EndDate.IsZero() && e.EndDate.Before(e.StartDate) {
+	if e.EndDate != nil && e.EndDate.Before(*e.StartDate) {
 		return fmt.Errorf("%w: end date must not be before start date", ErrInvalidEventDates)
 	}
 
@@ -615,30 +606,101 @@ func madridLocation() *time.Location {
 	return madridLoc
 }
 
-// formatUnofficialSchedule builds the human-readable Catalan schedule string for an
-// unofficial event from its start and end timestamps, formatted in Europe/Madrid time.
-func formatUnofficialSchedule(start, end time.Time) string {
-	if start.IsZero() {
+// creatorLanguage resolves the creator's preferred language from Settings, falling back to
+// language_model.Default when the user repository is not wired or the lookup fails.
+// TODO(DP-070): events have no source language column; fallback schedules use the creator's
+// settings language while TranslationService still assumes Catalan as the source language.
+func (s *EventService) creatorLanguage(ctx context.Context, creatorUUID pgtype.UUID) string {
+	if s.userRepository == nil || !creatorUUID.Valid {
+		return language_model.Default
+	}
+	u, err := s.userRepository.GetByID(ctx, creatorUUID)
+	if err != nil {
+		log.Printf("resolve creator language: get user %s: %v", creatorUUID, err)
+		return language_model.Default
+	}
+	if u.Settings <= 0 {
+		return language_model.Default
+	}
+	settings, err := s.userRepository.GetSettings(ctx, u.Settings)
+	if err != nil {
+		log.Printf("resolve creator language: get settings %d: %v", u.Settings, err)
+		return language_model.Default
+	}
+	if !language_model.Valid(settings.Language) {
+		return language_model.Default
+	}
+	return settings.Language
+}
+
+// formatUnofficialSchedule builds a human-readable fallback schedule string for an
+// unofficial event when the client does not provide one, formatted in Europe/Madrid time
+// using the given language (ca, es or en; defaulting to Catalan). Equal start/end timestamps
+// (or timestamps in the same local minute) are formatted as a single start time rather than
+// a degenerate "De X a X" range.
+// TODO(DP-070): confirm whether fallback schedules should be localized using the creator's
+// settings language, kept language-neutral (numeric), or stored alongside an explicit event
+// source language.
+func formatUnofficialSchedule(start, end *time.Time, lang string) string {
+	if start == nil {
 		return ""
 	}
 	loc := madridLocation()
 	startLocal := start.In(loc)
-	if end.IsZero() {
-		return fmt.Sprintf("A les %s", startLocal.Format("15:04"))
+	startTime := startLocal.Format("15:04")
+	if end == nil || !end.After(*start) {
+		return formatSingleTimeSchedule(startTime, lang)
 	}
 	endLocal := end.In(loc)
 	sy, sm, sd := startLocal.Date()
 	ey, em, ed := endLocal.Date()
+	endTime := endLocal.Format("15:04")
 	if sy == ey && sm == em && sd == ed {
-		return fmt.Sprintf("De %s a %s", startLocal.Format("15:04"), endLocal.Format("15:04"))
+		if startTime == endTime {
+			return formatSingleTimeSchedule(startTime, lang)
+		}
+		return formatSameDaySchedule(startTime, endTime, lang)
 	}
-	return fmt.Sprintf(
-		"Des del dia %s a les %s fins el %s a les %s",
+	return formatMultiDaySchedule(
 		startLocal.Format("02/01/2006"),
-		startLocal.Format("15:04"),
+		startTime,
 		endLocal.Format("02/01/2006"),
-		endLocal.Format("15:04"),
+		endTime,
+		lang,
 	)
+}
+
+func formatSingleTimeSchedule(startTime, lang string) string {
+	switch lang {
+	case language_model.Spanish:
+		return fmt.Sprintf("A las %s", startTime)
+	case language_model.English:
+		return fmt.Sprintf("At %s", startTime)
+	default:
+		return fmt.Sprintf("A les %s", startTime)
+	}
+}
+
+func formatSameDaySchedule(startTime, endTime, lang string) string {
+	switch lang {
+	case language_model.Spanish:
+		return fmt.Sprintf("De %s a %s", startTime, endTime)
+	case language_model.English:
+		return fmt.Sprintf("From %s to %s", startTime, endTime)
+	default:
+		return fmt.Sprintf("De %s a %s", startTime, endTime)
+	}
+}
+
+func formatMultiDaySchedule(startDate, startTime, endDate, endTime, lang string) string {
+	switch lang {
+	case language_model.Spanish:
+		return fmt.Sprintf("Desde el %s a las %s hasta el %s a las %s", startDate, startTime, endDate, endTime)
+	case language_model.English:
+		return fmt.Sprintf("From %s at %s to %s at %s", startDate, startTime, endDate, endTime)
+	default:
+		return fmt.Sprintf("Des del dia %s a les %s fins el %s a les %s", startDate, startTime, endDate, endTime)
+	}
 }
 
 func validateBoundingBox(minLat, maxLat, minLng, maxLng float32) error {

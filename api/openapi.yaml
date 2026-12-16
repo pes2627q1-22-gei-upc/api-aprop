@@ -17,6 +17,13 @@ info:
       ID de base de dades (UUID). Si l'usuari encara no s'ha sincronitzat amb `POST /auth/sync`,
       els endpoints que necessiten el seu ID responen `401 user not registered`.
     - Els errors tenen sempre el format `{"error": "<missatge>"}`.
+    - **Límit de peticions** (issue #290): qualsevol endpoint pot respondre `429` amb la capçalera
+      `Retry-After` (segons que cal esperar) i `{"error": "too many requests, try again later"}`.
+      Es compta per usuari (UID de Firebase): 20 peticions de cop i després 120 per minut;
+      `POST /assistant/messages` (crida Groq) en té un de propi de 3 de cop i 6 per minut, i
+      `POST /auth/sync`, de 5 de cop i 5 per minut. `POST /events` i `PUT /events/{id}` (revisen el
+      text amb Groq) en comparteixen un de 5 de cop i 6 per minut. A més, totes les peticions es compten per IP
+      abans de validar el token (100 de cop i 300 per minut). Valors provisionals (DP-071).
 servers:
   - url: http://localhost:8080
     description: Local (variable d'entorn `PORT`)
@@ -98,6 +105,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: 'invalid username: must be 3-30 characters, start and end with a letter or digit, and contain only letters, digits, underscores, hyphens and dots without consecutive dots'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -186,6 +195,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/AccountDeactivated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -217,6 +228,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/AccountDeactivated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -490,6 +503,8 @@ paths:
           $ref: '#/components/responses/NotCreator'
         '404':
           $ref: '#/components/responses/EventNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -2486,13 +2501,23 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '429':
-          description: Massa missatges (màxim 20 per minut per usuari); es pot reintentar passat un minut
+          description: |
+            Massa missatges. El middleware en deixa enviar 3 de cop i després 6 per minut per usuari i respon
+            amb `Retry-After` (issue #290); el servei, a més, en limita 20 per minut per usuari.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: too many messages, wait a minute and try again
+              examples:
+                middleware:
+                  value:
+                    error: too many requests, try again later
+                service:
+                  value:
+                    error: too many messages, wait a minute and try again
         '502':
           description: Groq AI (i Gemini, si està configurat) no responen correctament
           content:
@@ -3449,7 +3474,27 @@ components:
         type: string
         format: uuid
 
+  headers:
+    RetryAfter:
+      description: Segons que cal esperar abans de tornar-ho a provar
+      schema:
+        type: integer
+        minimum: 1
+      example: 10
   responses:
+    TooManyRequests:
+      description: |
+        Massa peticions (issue #290): es pot tornar a provar passats els segons de `Retry-After`.
+        Qualsevol endpoint ho pot respondre; vegeu els límits a la descripció de l'API.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: too many requests, try again later
     BadRequest:
       description: Petició invàlida
       content:
@@ -4134,7 +4179,7 @@ components:
         schedule:
           type: string
           maxLength: 140
-          description: Horari en text lliure. En els esdeveniments no oficials el servidor el genera automàticament a partir de `start-date` i `end-date` (en hora de `Europe/Madrid`) i sobreescriu qualsevol valor enviat pel client.
+          description: Horari en text lliure (p. ex. hora i nota «Més sobre l'horari»). Si el client n'envia un de no buit, el servidor el conserva; si arriba buit o omès en un esdeveniment no oficial, el servidor el genera a partir de `start-date` i `end-date` (en hora de `Europe/Madrid` i en l'idioma de configuració del creador, o català per defecte), sense rang duplicat quan l'inici i el final coincideixen o no hi ha `end-date`.
         tickets:
           type: string
           description: Informació sobre les entrades en text lliure
@@ -4209,6 +4254,7 @@ components:
           type: string
           format: date-time
           description: No pot ser anterior a la data d'inici (R5)
+          nullable: true
         categories:
           type: array
           minItems: 1
@@ -4245,13 +4291,17 @@ components:
               type: string
               nullable: true
               readOnly: true
-              description: Nom visible del creador (`GET /events/{id}`). `null` als esdeveniments oficials.
+              description: >-
+                Nom visible del creador (`Users.Name`, o `Users.Username` si no té nom). S'omple al detall i a tots els
+                llistats d'esdeveniments (`GET /events`, `/events/popular`, `/events/recommended`, `/events/search`,
+                `/users/{userId}/signups`, `/users/{userId}/attended`, `/users/{id}/created-events`). `null` als
+                esdeveniments oficials.
             creator-reliability:
               type: number
               format: float
               nullable: true
               readOnly: true
-              description: Fiabilitat de l'organitzador (`GET /events/{id}`, valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger). `null` als oficials o quan no té valoracions.
+              description: Fiabilitat de l'organitzador (valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger), al detall i als mateixos llistats que `creator-name`. `null` als oficials o quan no té valoracions.
             rating:
               type: number
               format: float
@@ -4262,7 +4312,8 @@ components:
               type: string
               format: date-time
               readOnly: true
-              description: Data de creació (als oficials és `0001-01-01T00:00:00Z`)
+              nullable: true
+              description: Data de creació (als oficials és `null`)
         - $ref: '#/components/schemas/EventInput'
 
     MapEvent:
