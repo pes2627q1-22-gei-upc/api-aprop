@@ -60,7 +60,7 @@ func (s *ExportService) ExportToGoogle(ctx context.Context, userID, accessToken 
 	y, m, d := today.Date()
 	today = time.Date(y, m, d, 0, 0, 0, 0, loc)
 	for i, event := range pending {
-		if event.StartDate.IsZero() || !eventIsCurrentOrFuture(event, today) {
+		if event.StartDate == nil || !eventIsCurrentOrFuture(event, today) {
 			skipped++
 			continue
 		}
@@ -98,7 +98,7 @@ func deterministicEventID(userID string, eventID int) string {
 
 func eventIsCurrentOrFuture(event event_model.Event, today time.Time) bool {
 	end := event.EndDate
-	if end.IsZero() {
+	if end == nil {
 		end = event.StartDate
 	}
 	y, m, d := end.UTC().Date()

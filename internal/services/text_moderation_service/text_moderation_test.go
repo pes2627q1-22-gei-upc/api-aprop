@@ -37,6 +37,10 @@ func TestLexicalCheckerWarnings(t *testing.T) {
 		{"spam", "Oportunitat", "Inversió garantida, guanya diners des de casa", "estafa o spam"},
 		{"english", "Party", "fuck the police", "insults"},
 		{"repeated x", "Festa XXXX", "", "contingut sexual"},
+		{"threat in singular", "Avís", "Et mataré", "violència o odi"},
+		{"spanish insult", "Reunión", "Eres un pendejo hijueputa", "insults"},
+		{"english insult", "Party", "You are a stupid cunt", "insults"},
+		{"catalan scam", "Oportunitat", "Dobla els teus estalvis en una setmana", "estafa o spam"},
 		{"weapon with a space", "Venc", "un AK 47", "armes"},
 	}
 	for _, c := range cases {
@@ -60,6 +64,11 @@ func TestLexicalCheckerHarmlessTexts(t *testing.T) {
 		{"Xerrada", "Un crack de la cuina ens ensenya receptes"},
 		{"Sopar de germanor", "Amb la col·laboració de l'Ajuntament"},
 		{"Excursió", "Visitarem Matarò i Calella"},
+		{"Fiesta de Fin de Año", "Taller de jota aragonesa con María"},
+		{"Concert de fagot", "Amb retard d'una hora. Desgraciadament no hi ha aparcament."},
+		{"Paintball", "Ens matarem de riure"},
+		{"Memòria històrica", "Exposició sobre les víctimes del nazisme"},
+		{"Caga tió", "Porteu el tió i la manta. Pinche de cocina y hierbas aromáticas."},
 		{"Sala X", "Promoció 3 x 2 en entrades"},
 		{"", ""},
 	}
@@ -185,5 +194,34 @@ func TestBackfillChecksEveryUncheckedEvent(t *testing.T) {
 	}
 	if store.lists != 2 {
 		t.Fatalf("listed %d times, want 2 batches", store.lists)
+	}
+}
+
+type failingChecker struct{ failures map[string]bool }
+
+func (f failingChecker) Check(_ context.Context, title, _ string) (Result, error) {
+	if f.failures[title] || f.failures["*"] {
+		return Result{}, errors.New("model down")
+	}
+	return Result{}, nil
+}
+
+func TestBackfillSkipsFailuresAndStopsWhenTheCheckerIsDown(t *testing.T) {
+	newStore := func() *fakeStore {
+		store := &fakeStore{}
+		for i := 1; i <= BackfillBatchSize+3; i++ {
+			store.unchecked = append(store.unchecked, moderation_model.EventText{ID: i, Title: fmt.Sprint(i)})
+		}
+		return store
+	}
+	store := newStore()
+	checked, err := NewModerator(failingChecker{map[string]bool{"1": true}}, store).Backfill(context.Background())
+	if err == nil || checked != BackfillBatchSize-1 || store.lists != 1 || store.unchecked[0].ID != 1 {
+		t.Fatalf("Backfill = %d, %v with %d lists; want the rest of the batch checked and event 1 left", checked, err, store.lists)
+	}
+	store = newStore()
+	checked, err = NewModerator(failingChecker{map[string]bool{"*": true}}, store).Backfill(context.Background())
+	if err == nil || checked != 0 || strings.Count(err.Error(), "model down") != maxBackfillFailures {
+		t.Fatalf("Backfill = %d, %v; want it to stop after %d failures", checked, err, maxBackfillFailures)
 	}
 }

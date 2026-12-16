@@ -25,11 +25,18 @@ WHERE PushedAt IS NULL AND NotificationDate < now() - sqlc.arg(max_age)::interva
 
 -- name: ClaimPendingPushes :many
 -- Locks a batch of pending pushes until the transaction ends; SKIP LOCKED lets several instances share the outbox.
-SELECT n.ID, n.UserID, n.Event, n.Friend, n.Text, nt.Name AS TypeName, s.PushEnabled
+-- The language of the user, the event title and schedule and the friend username let the push be written in the
+-- language of the user (Taiga #395), like the inbox.
+SELECT n.ID, n.UserID, n.Event, n.Friend, n.Text, n.RequestDate, nt.Name AS TypeName, s.PushEnabled, s.Language,
+       COALESCE(e.Title, '')::varchar AS EventTitle,
+       COALESCE(e.Schedule, '')::varchar AS EventSchedule,
+       COALESCE(fu.Username, '')::varchar AS FriendUsername
 FROM Notifications n
 JOIN NotificationTypes nt ON nt.ID = n.Type
 JOIN Users u ON u.ID = n.UserID
 JOIN Settings s ON s.ID = u.Settings
+LEFT JOIN Events e ON e.ID = n.Event
+LEFT JOIN Users fu ON fu.ID = n.Friend
 WHERE n.PushedAt IS NULL
 ORDER BY n.ID
 LIMIT sqlc.arg(batch_size)::integer

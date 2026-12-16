@@ -134,11 +134,16 @@ func (r *PushRepository) ProcessPending(ctx context.Context, limit int, send pus
 
 func toPendingPush(row sqlc.ClaimPendingPushesRow) push_model.PendingPush {
 	p := push_model.PendingPush{
-		ID:          int(row.ID),
-		UserID:      row.Userid.String(),
-		Type:        row.Typename,
-		Text:        row.Text,
-		PushEnabled: row.Pushenabled,
+		ID:             int(row.ID),
+		UserID:         row.Userid.String(),
+		Type:           row.Typename,
+		Text:           row.Text,
+		PushEnabled:    row.Pushenabled,
+		Language:       row.Language,
+		EventTitle:     row.Eventtitle,
+		EventSchedule:  row.Eventschedule,
+		FriendUsername: row.Friendusername,
+		FriendRequest:  row.Requestdate.Valid,
 	}
 	if row.Event.Valid {
 		eventID := int(row.Event.Int32)

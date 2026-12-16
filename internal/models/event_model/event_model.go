@@ -53,15 +53,15 @@ type Event struct {
 	Address            string      `json:"address"`
 	Phone              string      `json:"phone"`
 	ActivityURL        string      `json:"activity-url"` // URL where the activity is held (for online events)
-	StartDate          time.Time   `json:"start-date"`
-	EndDate            time.Time   `json:"end-date"`
+	StartDate          *time.Time  `json:"start-date"`
+	EndDate            *time.Time  `json:"end-date"`
 	Categories         []string    `json:"categories"`
 	Creator            pgtype.UUID `json:"creator"`
 	CreatorName        *string     `json:"creator-name"`
 	CreatorReliability *float32    `json:"creator-reliability"`
 	State              *string     `json:"state"`
 	Rating             *float32    `json:"rating"`
-	DateCreated        time.Time   `json:"date-created"`
+	DateCreated        *time.Time  `json:"date-created"`
 }
 
 // ParseEventTime parses an event timestamp from either RFC3339/RFC3339Nano
@@ -78,12 +78,12 @@ func ParseEventTime(s string) (time.Time, error) {
 }
 
 type eventTime struct {
-	time.Time
+	*time.Time
 }
 
 func (et *eventTime) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(data, []byte("null")) {
-		et.Time = time.Time{}
+		et.Time = nil
 		return nil
 	}
 	var s string
@@ -94,7 +94,7 @@ func (et *eventTime) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	et.Time = t
+	et.Time = &t
 	return nil
 }
 
@@ -117,6 +117,24 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 	e.StartDate = aux.StartDate.Time
 	e.EndDate = aux.EndDate.Time
 	return nil
+}
+
+// MarshalJSON encodes an unset (zero) EndDate as null instead of Go's zero
+// timestamp ("0001-01-01T00:00:00Z").
+func (e Event) MarshalJSON() ([]byte, error) {
+	type alias Event
+	var endDate *time.Time
+	if e.EndDate != nil {
+		t := e.EndDate
+		endDate = t
+	}
+	return json.Marshal(struct {
+		alias
+		EndDate *time.Time `json:"end-date"`
+	}{
+		alias:   alias(e),
+		EndDate: endDate,
+	})
 }
 
 type Category struct {
@@ -160,6 +178,28 @@ func (m *MapEvent) UnmarshalJSON(data []byte) error {
 		m.HasFriends = *extra.HasFriends
 	}
 	return nil
+}
+
+// MarshalJSON encodes embedded Event fields (with nullable end-date) together
+// with MapEvent's own flags, preventing Event.MarshalJSON from shadowing them.
+func (m MapEvent) MarshalJSON() ([]byte, error) {
+	type eventAlias Event
+	var endDate *time.Time
+	if m.EndDate != nil {
+		t := m.EndDate
+		endDate = t
+	}
+	return json.Marshal(struct {
+		eventAlias
+		EndDate    *time.Time `json:"end-date"`
+		IsOfficial bool       `json:"is-official"`
+		HasFriends bool       `json:"has-friends"`
+	}{
+		eventAlias: eventAlias(m.Event),
+		EndDate:    endDate,
+		IsOfficial: m.IsOfficial,
+		HasFriends: m.HasFriends,
+	})
 }
 
 // SearchResult represents the result of an event search query with total count.

@@ -8,7 +8,7 @@ paths:
 
 # Pantalla Flutter
 
-Llegeix abans `docs/architecture.md` (regles de dependència) i la fila de la pantalla a `docs/ai/50-ui-mockups.md`.
+Llegeix abans `docs/architecture.md` (regles de dependència).
 No afegeixis paquets (ni Riverpod, ni go_router, ni Dio): el projecte fa servir `ChangeNotifier` i
 `Navigator`. Plantilles completes: `references/plantilles.md`.
 

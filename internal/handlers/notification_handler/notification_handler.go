@@ -17,7 +17,7 @@ import (
 type NotificationHandler struct {
 	notificationService notification_service.Service
 	resolver            requester.Resolver
-	translator          translation_service.Service // optional: without it event titles and moderation notices stay in Catalan
+	translator          translation_service.Service // optional: without it the notifications keep their stored Catalan text
 }
 
 func NewNotificationHandler(notificationService notification_service.Service) *NotificationHandler {
@@ -30,7 +30,8 @@ func (h *NotificationHandler) WithResolver(r requester.Resolver) *NotificationHa
 	return h
 }
 
-// WithTranslator sets the service that translates notification event-title fields and Administracio texts when ?lang= or user language requests it.
+// WithTranslator sets the service that writes the notifications in the language of ?lang= or of the user: it translates
+// event-title, event-schedule and the Administracio texts and writes the fixed texts in that language (Taiga #395).
 func (h *NotificationHandler) WithTranslator(t translation_service.Service) *NotificationHandler {
 	h.translator = t
 	return h

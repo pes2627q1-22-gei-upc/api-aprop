@@ -11,7 +11,7 @@ metadata:
 Entrades (demana les que faltin): capacitat de l'equip en hores (o hores per persona), històries prioritzades a
 Taiga (ordre), històries arrossegades de l'sprint anterior i dependències amb Talaia i Mobilicat.
 
-1. Llegeix `docs/ai/10-requisits.md` (SP; 1 SP ≈ 2 h) i `docs/ai/estat.md`.
+1. Llegeix docs/requirements.md i el backlog de Taiga (les estimacions d'hores són a Taiga).
 2. Omple la capacitat seguint l'ordre del backlog, deixant un **20 % de marge** per a revisions, bugs i
    documentació. No partiu una història entre sprints; si no hi cap, proposa partir-la en històries més petites.
 3. Comprova les dependències: el frontend d'una història sense endpoint ha d'anar amb el seu backend al
@@ -29,4 +29,3 @@ Riscos: …
 Recordatori: enviar la planificació al professor avui.
 ```
 
-Al final, actualitza «Sprint» i «Propers passos» a `docs/ai/estat.md`.

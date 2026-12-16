@@ -11,9 +11,8 @@ import (
 	"api-aprop/internal/handlers/assistant_handler"
 	"api-aprop/internal/handlers/event_handler"
 	"api-aprop/internal/handlers/signup_handler"
+	"api-aprop/internal/middleware/cors_middleware"
 	"api-aprop/internal/models/event_model"
-
-	"github.com/rs/cors"
 )
 
 type stubEventService struct {
@@ -36,7 +35,7 @@ func (s *stubEventService) GetRecommendedEvents(_ context.Context, _ string, _ i
 	return []event_model.Event{}, nil
 }
 
-func (s *stubEventService) GetPopularEvents(_ int, _ int) ([]event_model.Event, error) {
+func (s *stubEventService) GetPopularEvents(_ int, _ int, _ ...int) ([]event_model.Event, error) {
 	return []event_model.Event{}, nil
 }
 
@@ -80,7 +79,7 @@ func (s *stubEventService) GetCategory(_ int) (event_model.Category, error) {
 	return event_model.Category{}, nil
 }
 
-func (s *stubEventService) SearchEvents(_ context.Context, query string, pageNum, pageSize int) (event_model.SearchResult, error) {
+func (s *stubEventService) SearchEvents(_ context.Context, query, lang string, pageNum, pageSize int) (event_model.SearchResult, error) {
 	return event_model.SearchResult{}, nil
 }
 
@@ -103,6 +102,8 @@ var noopAuth = func(next http.Handler) http.Handler { return next }
 
 var noopCORS = func(next http.Handler) http.Handler { return next }
 
+var noopRateLimit = func(next http.Handler) http.Handler { return next }
+
 func TestRouter_MapRoutesAndEventDetailRoute(t *testing.T) {
 	for _, path := range []string{"/event/map", "/events/map"} {
 		t.Run("GET "+path, func(t *testing.T) {
@@ -110,6 +111,7 @@ func TestRouter_MapRoutesAndEventDetailRoute(t *testing.T) {
 			mux := NewRouter(
 				noopCORS,
 				noopAuth,
+				noopRateLimit,
 				event_handler.NewEventHandler(svc, svc),
 				assistant_handler.NewAssistantHandler(nil, nil),
 				signup_handler.NewSignUpHandler(nil, nil),
@@ -140,6 +142,7 @@ func TestRouter_MapRoutesAndEventDetailRoute(t *testing.T) {
 		mux := NewRouter(
 			noopCORS,
 			noopAuth,
+			noopRateLimit,
 			event_handler.NewEventHandler(svc, svc),
 			assistant_handler.NewAssistantHandler(nil, nil),
 			signup_handler.NewSignUpHandler(nil, nil),
@@ -166,8 +169,9 @@ func TestRouter_CORSPreflightSkipsAuth(t *testing.T) {
 		})
 	}
 	mux := NewRouter(
-		cors.AllowAll().Handler,
+		cors_middleware.New([]string{"https://admin.aprop.cat"}),
 		rejectAuth,
+		noopRateLimit,
 		event_handler.NewEventHandler(&stubEventService{}, &stubEventService{}),
 	)
 
@@ -180,8 +184,8 @@ func TestRouter_CORSPreflightSkipsAuth(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("preflight status = %d, want 204", rec.Code)
 	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, "*")
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://admin.aprop.cat" {
+		t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, "https://admin.aprop.cat")
 	}
 
 	// Real requests still go through the auth middleware, with the CORS header so the browser can read the 401
@@ -193,7 +197,7 @@ func TestRouter_CORSPreflightSkipsAuth(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("request status = %d, want 401 from the auth middleware", rec.Code)
 	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Errorf("Access-Control-Allow-Origin = %q on the 401, want %q", got, "*")
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://admin.aprop.cat" {
+		t.Errorf("Access-Control-Allow-Origin = %q on the 401, want %q", got, "https://admin.aprop.cat")
 	}
 }

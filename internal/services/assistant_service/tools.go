@@ -47,8 +47,10 @@ type EventSummary struct {
 	Place        string `json:"place,omitempty"`
 	StartDate    string `json:"start-date,omitempty"`
 	EndDate      string `json:"end-date,omitempty"`
+	Dates        string `json:"dates,omitempty"`
 	Schedule     string `json:"schedule,omitempty"`
 	Free         bool   `json:"free"`
+	Permanent    bool   `json:"permanent,omitempty"`
 	Description  string `json:"description,omitempty"`
 }
 
@@ -233,14 +235,16 @@ func toSummary(e event_model.Event) EventSummary {
 		Place:        e.Place,
 		StartDate:    formatDate(e.StartDate),
 		EndDate:      formatDate(e.EndDate),
+		Dates:        formatEventDates(e.StartDate, e.EndDate, e.Permanent.Bool),
 		Schedule:     e.Schedule,
 		Free:         e.Free.Bool,
+		Permanent:    e.Permanent.Bool,
 		Description:  truncate(e.Description, maxDescriptionRune),
 	}
 }
 
-func formatDate(t time.Time) string {
-	if t.IsZero() {
+func formatDate(t *time.Time) string {
+	if t == nil {
 		return ""
 	}
 	return t.Format(DateLayout)

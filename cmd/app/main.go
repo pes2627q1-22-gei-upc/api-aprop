@@ -42,6 +42,8 @@ import (
 	"api-aprop/internal/middleware/apikey_middleware"
 	"api-aprop/internal/middleware/auth_middleware"
 	"api-aprop/internal/middleware/cors_middleware"
+	"api-aprop/internal/middleware/rate_limit_middleware"
+	"api-aprop/internal/middleware/security_headers_middleware"
 	postgres_repository "api-aprop/internal/repositories/postgres"
 	"api-aprop/internal/router"
 	"api-aprop/internal/services/admin_service"
@@ -83,10 +85,10 @@ const (
 	dbEnvPoolSize  = "DB_POOL_SIZE" // optional, defaults to the pgxpool default
 	defaultSslMode = "disable"
 
-	// CORS environment variable: comma separated origins that can call the API from a browser
-	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS" // optional, defaults to defaultCORSOrigins
-	defaultCORSOrigins    = "*"                    // any origin
-	// Origins of the admin webapp (US #332), added to the allowed ones. Only needed when CORS_ALLOWED_ORIGINS is not *
+	// CORS environment variable: comma separated origins (frontend domains) that can call the API from a browser.
+	// Optional: without it no browser origin is allowed. The wildcard * is ignored.
+	corsEnvAllowedOrigins = "CORS_ALLOWED_ORIGINS"
+	// Origins of the admin webapp (US #332), added to the allowed ones
 	corsEnvAdminOrigins = "CORS_ADMIN_ORIGINS" // optional
 
 	// Mobilicat environment variables
@@ -104,8 +106,14 @@ const (
 	pushEnvDispatchInterval     = "PUSH_DISPATCH_INTERVAL" // optional, a Go duration, defaults to defaultPushDispatchInterval
 	defaultPushDispatchInterval = 30 * time.Second
 
-	// Automatic check of the text of the unofficial events (US #306): "lexical" (default) or "off"
+	// Automatic check of the text of the unofficial events (US #306): "ai" (default, lexicon + language model),
+	// "lexical" or "off"
 	textModerationEnv = "TEXT_MODERATION" // optional
+
+	// Rate limit of the requests (issue #290): "on" (default) or "off"
+	rateLimitEnv = "RATE_LIMIT" // optional
+	// "true" when the API is only reachable through one reverse proxy that sets X-Forwarded-For
+	rateLimitEnvTrustProxy = "RATE_LIMIT_TRUST_PROXY" // optional, defaults to false
 )
 
 func runDaily(task func()) {
@@ -247,29 +255,34 @@ func main() {
 		}
 		chatClient = groq_client.NewFallbackClient(chatClient, groq_client.NewGroqClient(httpClient, groq_client.GeminiBaseURL, geminiKey, geminiModel))
 	}
+	// Supabase Storage: profile pictures in a private bucket served with signed URLs (#247) and event posters in a
+	// public bucket (#360)
 	s3Client := s3_client.NewS3Client(httpClient, s3_client.S3Config{
-		Bucket:    os.Getenv("S3_BUCKET"),
-		Region:    os.Getenv("S3_REGION"),
-		Endpoint:  os.Getenv("S3_ENDPOINT"),
-		PublicURL: os.Getenv("S3_PUBLIC_URL"),
-		// #247: profile pictures in a private bucket, served with signed URLs
-		SupabaseURL:  os.Getenv("SUPABASE_URL"),
-		SecretKey:    os.Getenv("SUPABASE_SECRET_KEY"),
-		AvatarBucket: os.Getenv("S3_AVATAR_BUCKET"),
+		SupabaseURL:      os.Getenv("SUPABASE_URL"),
+		SecretKey:        os.Getenv("SUPABASE_SECRET_KEY"),
+		AvatarBucket:     os.Getenv("S3_AVATAR_BUCKET"),
+		EventImageBucket: os.Getenv("S3_EVENT_IMAGE_BUCKET"),
 	})
 	if os.Getenv("SUPABASE_URL") == "" || os.Getenv("SUPABASE_SECRET_KEY") == "" {
-		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar uploads answer 503 and stored avatars are hidden")
+		slog.Warn("SUPABASE_URL or SUPABASE_SECRET_KEY not set; avatar and event image uploads answer 503 and stored avatars are hidden")
 	}
 	talaiaClient := talaia_client.NewTalaiaClient(httpClient, talaiaEventsURL, talaiaAPIKey)
 	calendarClient := google_calendar_client.New(httpClient, "")
 
 	// CORS: it wraps the auth middleware (see router.NewRouter) because browsers send the preflight without the token.
 	// Requests without an Origin header (mobile app, curl) are not affected.
-	corsOrigins := os.Getenv(corsEnvAllowedOrigins)
-	if corsOrigins == "" {
-		corsOrigins = defaultCORSOrigins
+	// TODO(DP-063): the production frontend domains are set on the deploy (Render), not here.
+	corsOrigins, corsWildcardIgnored := cors_middleware.ParseOrigins(os.Getenv(corsEnvAllowedOrigins), os.Getenv(corsEnvAdminOrigins))
+	if corsWildcardIgnored {
+		slog.Warn("CORS wildcard * ignored: list the frontend origins in " + corsEnvAllowedOrigins + " or " + corsEnvAdminOrigins)
 	}
-	corsMiddleware := cors_middleware.New(cors_middleware.ParseOrigins(corsOrigins, os.Getenv(corsEnvAdminOrigins)))
+	if len(corsOrigins) == 0 {
+		slog.Warn("no CORS origins set (" + corsEnvAllowedOrigins + ", " + corsEnvAdminOrigins + "): browsers cannot call the API")
+	} else {
+		slog.Info("CORS origins allowed", "origins", corsOrigins)
+	}
+	corsMiddleware := cors_middleware.New(corsOrigins)
+	ipRateLimit, userRateLimit, passwordResetRateLimit := rateLimits()
 
 	var authMiddleware func(http.Handler) http.Handler
 	var accountDeleter firebase_client.AccountDeleter   // nil without Firebase: accounts are only deleted from the database
@@ -327,14 +340,15 @@ func main() {
 	passwordResetService := password_reset_service.NewPasswordResetService(userRepository, passwordResetSender(), time.Now)
 
 	translationService := translation_service.NewTranslationService(translationRepository, translateClient())
-	pushService := push_service.NewPushService(pushRepository, pushSender)
+	eventService.WithTranslationWarmer(translationService)
+	pushService := push_service.NewPushService(pushRepository, pushSender).WithTranslator(translationService)
 	adminService := admin_service.NewAdminService(adminRepository).WithAvatarSigner(s3Client)
 	reportService := report_service.NewReportService(reportRepository).WithAvatarSigner(s3Client)
 	moderationService := moderation_service.NewModerationService(moderationRepository, reportService).WithAvatarSigner(s3Client)
 	if accountDisabler != nil {
 		moderationService.WithAccountDisabler(accountDisabler)
 	}
-	textModerator := newTextModerator(moderationRepository)
+	textModerator := newTextModerator(moderationRepository, chatClient)
 	if textModerator != nil {
 		eventService.WithTextModerator(textModerator)
 	}
@@ -425,8 +439,8 @@ func main() {
 	}
 	mux.Handle(congestion_handler.EstimatePattern, apikey_middleware.New(mobilicatAPIKey)(http.HandlerFunc(congestionHandler.Estimate)))
 	// Public endpoint: whoever forgot the password has no Firebase token. The CORS preflight goes through the router
-	mux.Handle(password_reset_handler.ResetPattern, corsMiddleware(http.HandlerFunc(passwordResetHandler.Reset)))
-	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, eventHandler, assistantHandler, signUpHandler, agendaHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, reportHandler, adminGroup))
+	mux.Handle(password_reset_handler.ResetPattern, corsMiddleware(passwordResetRateLimit(http.HandlerFunc(passwordResetHandler.Reset))))
+	mux.Handle("/", router.NewRouter(corsMiddleware, authMiddleware, userRateLimit, eventHandler, assistantHandler, signUpHandler, agendaHandler, ratingHandler, messageHandler, authHandler, notificationHandler, userHandler, preferenceHandler, pushHandler, reportHandler, adminGroup))
 
 	// Server: HTTP/1.1 and HTTP/2 without TLS (h2c)
 	protocols := new(http.Protocols)
@@ -434,8 +448,10 @@ func main() {
 	protocols.SetUnencryptedHTTP2(true)
 
 	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           mux,
+		Addr: ":" + port,
+		// Every response has the security headers, also the ones outside the router, and every request is counted by
+		// client IP before the auth middleware (issue #290)
+		Handler:           security_headers_middleware.New()(ipRateLimit(mux)),
 		Protocols:         protocols,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -450,17 +466,53 @@ func main() {
 }
 
 // newTextModerator returns the automatic check of the text of the unofficial events, or nil when TEXT_MODERATION=off.
-func newTextModerator(store text_moderation_service.Store) *text_moderation_service.Moderator {
+func newTextModerator(store text_moderation_service.Store, chatClient groq_client.Client) *text_moderation_service.Moderator {
 	switch mode := os.Getenv(textModerationEnv); mode {
-	case "", "lexical":
+	case "", "ai":
+		return text_moderation_service.NewModerator(text_moderation_service.NewAIChecker(chatClient), store)
+	case "lexical":
 		return text_moderation_service.NewModerator(text_moderation_service.NewLexicalChecker(), store)
 	case "off":
 		log.Printf("%s=off: the text of the unofficial events is not checked", textModerationEnv)
 		return nil
 	default:
-		log.Fatalf("invalid %s %q: use lexical or off", textModerationEnv, mode)
+		log.Fatalf("invalid %s %q: use ai, lexical or off", textModerationEnv, mode)
 		return nil
 	}
+}
+
+// rateLimits returns the rate limit middlewares (issue #290): per client IP for every request (outside the router, so
+// it also counts invalid tokens, Mobilicat and the 404s), per user inside the router (after the auth middleware), with
+// limits of their own for the endpoints that call Groq (assistant, creating and editing events) and the login, and per
+// IP for the public password reset.
+// With RATE_LIMIT=off they let every request through.
+// TODO(DP-071): in memory, so each instance counts on its own; behind a reverse proxy set RATE_LIMIT_TRUST_PROXY=true.
+func rateLimits() (ip, user, passwordReset func(http.Handler) http.Handler) {
+	switch mode := os.Getenv(rateLimitEnv); mode {
+	case "", "on":
+	case "off":
+		slog.Warn(rateLimitEnv + "=off: requests are not rate limited")
+		noop := func(next http.Handler) http.Handler { return next }
+		return noop, noop, noop
+	default:
+		log.Fatalf("invalid %s %q: use on or off", rateLimitEnv, mode)
+	}
+
+	trustProxy := false
+	if value := os.Getenv(rateLimitEnvTrustProxy); value != "" {
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			log.Fatalf("invalid %s %q: use true or false", rateLimitEnvTrustProxy, value)
+		}
+		trustProxy = parsed
+	}
+	slog.Info("Rate limit on", "trust-proxy", trustProxy)
+
+	clientIP := rate_limit_middleware.ClientIP(trustProxy)
+	ip = rate_limit_middleware.New(rate_limit_middleware.NewLimiter(rate_limit_middleware.IPPolicy, time.Now), clientIP)
+	user = rate_limit_middleware.UserLimits(clientIP, time.Now)
+	passwordReset = rate_limit_middleware.New(rate_limit_middleware.NewLimiter(rate_limit_middleware.PasswordResetPolicy, time.Now), clientIP)
+	return ip, user, passwordReset
 }
 
 // congestionK reads the optional constant of the congestion formula; invalid values use the default.

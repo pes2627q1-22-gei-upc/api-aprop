@@ -17,9 +17,13 @@ info:
       ID de base de dades (UUID). Si l'usuari encara no s'ha sincronitzat amb `POST /auth/sync`,
       els endpoints que necessiten el seu ID responen `401 user not registered`.
     - Els errors tenen sempre el format `{"error": "<missatge>"}`.
-
-    Fora d'abast: el servidor MCP del catàleg (`cmd/mcp`, `POST /mcp`) és un altre binari que parla
-    el protocol MCP (JSON-RPC sobre Streamable HTTP) i només el fa servir l'API per al xatbot.
+    - **Límit de peticions** (issue #290): qualsevol endpoint pot respondre `429` amb la capçalera
+      `Retry-After` (segons que cal esperar) i `{"error": "too many requests, try again later"}`.
+      Es compta per usuari (UID de Firebase): 20 peticions de cop i després 120 per minut;
+      `POST /assistant/messages` (crida Groq) en té un de propi de 3 de cop i 6 per minut, i
+      `POST /auth/sync`, de 5 de cop i 5 per minut. `POST /events` i `PUT /events/{id}` (revisen el
+      text amb Groq) en comparteixen un de 5 de cop i 6 per minut. A més, totes les peticions es compten per IP
+      abans de validar el token (100 de cop i 300 per minut). Valors provisionals (DP-071).
 servers:
   - url: http://localhost:8080
     description: Local (variable d'entorn `PORT`)
@@ -41,7 +45,7 @@ tags:
   - name: preferences
     description: Test d'interessos i preferències per categoria
   - name: assistant
-    description: Xatbot que recomana esdeveniments del catàleg (Groq AI + servidor MCP)
+    description: Xatbot que recomana esdeveniments del catàleg (Groq AI amb tool calling i Gemini de reserva)
   - name: admin
     description: |
       Webapp d'administració (moderadors, US #332). Tots els endpoints `/admin/*` passen pel middleware
@@ -101,6 +105,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: 'invalid username: must be 3-30 characters, start and end with a letter or digit, and contain only letters, digits, underscores, hyphens and dots without consecutive dots'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -189,6 +195,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/AccountDeactivated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -220,6 +228,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/AccountDeactivated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -228,7 +238,7 @@ paths:
       tags: [events]
       operationId: searchEvents
       summary: Cerca ponderada per paraules clau
-      description: Cerca al títol, l'espai, el municipi i la descripció. Amb una cerca buida es retorna un resultat buit.
+      description: Cerca al títol, l'espai, el municipi i la descripció (sense distingir accents ni majúscules, incloent-hi el títol i la descripció traduïts per a `lang` quan no és `ca`). Amb una cerca buida es retorna un resultat buit.
       parameters:
         - $ref: '#/components/parameters/Lang'
         - name: q
@@ -273,7 +283,7 @@ paths:
       tags: [events]
       operationId: getPopularEvents
       summary: Llista d'esdeveniments populars
-      description: Esdeveniments ordenats per popularitat, paginats. Admet `lang` com la resta de llistes d'esdeveniments.
+      description: Esdeveniments ordenats per popularitat (`num-signups` es calcula per la seu triada, no sumant totes les seus del mateix `code`), paginats. Admet `lang` com la resta de llistes d'esdeveniments.
       parameters:
         - $ref: '#/components/parameters/Lang'
         - name: pageSize
@@ -292,6 +302,13 @@ paths:
             type: integer
             minimum: 0
           example: 0
+        - name: excludeIds
+          in: query
+          required: false
+          description: Llista opcional d'IDs d'esdeveniments (enters positius de 32 bits) separats per comes, o bé repetint el paràmetre (`excludeIds=1&excludeIds=2`), (màx. 100 en total) a excloure abans de paginar (p. ex. els ja mostrats a «Per a tu»); també exclou altres seus oficials amb el mateix `code`.
+          schema:
+            type: string
+          example: "970,971"
       responses:
         '200':
           description: Llista paginada d'esdeveniments populars (pot ser buida)
@@ -302,7 +319,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/Event'
         '400':
-          description: "`pageSize`, `pageNum` o `lang` invàlids"
+          description: "`pageSize`, `pageNum`, `excludeIds` o `lang` invàlids"
           content:
             application/json:
               schema:
@@ -486,6 +503,8 @@ paths:
           $ref: '#/components/responses/NotCreator'
         '404':
           $ref: '#/components/responses/EventNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -549,7 +568,7 @@ paths:
       tags: [events]
       operationId: uploadEventImage
       summary: Puja la imatge d'un esdeveniment no oficial
-      description: Només el creador. Es desa a S3 i substitueix el camp `images` de l'esdeveniment. Màxim 5 MB.
+      description: Només el creador. Es desa al bucket públic `event-images` de Supabase Storage i el camp `images` de l'esdeveniment passa a ser la URL pública del cartell. JPEG, PNG o WebP; màxim 5 MB.
       requestBody:
         required: true
         content:
@@ -596,6 +615,22 @@ paths:
           $ref: '#/components/responses/EventNotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '502':
+          description: Supabase Storage ha respost amb un error (p. ex. el bucket no existeix)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: image storage unavailable
+        '503':
+          description: L'emmagatzematge d'imatges no està configurat (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: image storage is not configured
 
   /events/{id}/signup:
     parameters:
@@ -2466,13 +2501,23 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '429':
-          description: Massa missatges (màxim 20 per minut per usuari); es pot reintentar passat un minut
+          description: |
+            Massa missatges. El middleware en deixa enviar 3 de cop i després 6 per minut per usuari i respon
+            amb `Retry-After` (issue #290); el servei, a més, en limita 20 per minut per usuari.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error: too many messages, wait a minute and try again
+              examples:
+                middleware:
+                  value:
+                    error: too many requests, try again later
+                service:
+                  value:
+                    error: too many messages, wait a minute and try again
         '502':
           description: Groq AI (i Gemini, si està configurat) no responen correctament
           content:
@@ -3429,7 +3474,27 @@ components:
         type: string
         format: uuid
 
+  headers:
+    RetryAfter:
+      description: Segons que cal esperar abans de tornar-ho a provar
+      schema:
+        type: integer
+        minimum: 1
+      example: 10
   responses:
+    TooManyRequests:
+      description: |
+        Massa peticions (issue #290): es pot tornar a provar passats els segons de `Retry-After`.
+        Qualsevol endpoint ho pot respondre; vegeu els límits a la descripció de l'API.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: too many requests, try again later
     BadRequest:
       description: Petició invàlida
       content:
@@ -3539,6 +3604,14 @@ components:
             length:
               value:
                 error: 'event field exceeds the maximum length: title cannot exceed 80 characters'
+            markup:
+              summary: HTML, caràcters de control o UTF-8 invàlid en un camp de text (#299)
+              value:
+                error: 'event field contains forbidden content: title cannot contain HTML markup'
+            link:
+              summary: Enllaç que no és http/https (url, tickets-url, related-urls, images, videos)
+              value:
+                error: 'invalid event link: tickets-url must be an http or https url'
             description:
               value:
                 error: description is required
@@ -3868,10 +3941,10 @@ components:
           type: integer
         text-warning:
           type: boolean
-          description: El títol o la descripció contenen termes de contingut il·lícit (US #306)
+          description: El diccionari o el model d'IA han trobat contingut il·lícit al títol o la descripció (US #306)
         text-warning-reason:
           type: string
-          description: "Categories i fragments trobats, p. ex. `drogues: «cocain»`"
+          description: "Categories i fragments trobats, p. ex. `drogues: «cocain»`; amb el prefix `IA: ` si els ha trobat el model"
         text-risk-score:
           type: number
           minimum: 0
@@ -4106,7 +4179,7 @@ components:
         schedule:
           type: string
           maxLength: 140
-          description: Horari en text lliure. En els esdeveniments no oficials el servidor el genera automàticament a partir de `start-date` i `end-date` (en hora de `Europe/Madrid`) i sobreescriu qualsevol valor enviat pel client.
+          description: Horari en text lliure (p. ex. hora i nota «Més sobre l'horari»). Si el client n'envia un de no buit, el servidor el conserva; si arriba buit o omès en un esdeveniment no oficial, el servidor el genera a partir de `start-date` i `end-date` (en hora de `Europe/Madrid` i en l'idioma de configuració del creador, o català per defecte), sense rang duplicat quan l'inici i el final coincideixen o no hi ha `end-date`.
         tickets:
           type: string
           description: Informació sobre les entrades en text lliure
@@ -4181,6 +4254,7 @@ components:
           type: string
           format: date-time
           description: No pot ser anterior a la data d'inici (R5)
+          nullable: true
         categories:
           type: array
           minItems: 1
@@ -4217,13 +4291,17 @@ components:
               type: string
               nullable: true
               readOnly: true
-              description: Nom visible del creador (`GET /events/{id}`). `null` als esdeveniments oficials.
+              description: >-
+                Nom visible del creador (`Users.Name`, o `Users.Username` si no té nom). S'omple al detall i a tots els
+                llistats d'esdeveniments (`GET /events`, `/events/popular`, `/events/recommended`, `/events/search`,
+                `/users/{userId}/signups`, `/users/{userId}/attended`, `/users/{id}/created-events`). `null` als
+                esdeveniments oficials.
             creator-reliability:
               type: number
               format: float
               nullable: true
               readOnly: true
-              description: Fiabilitat de l'organitzador (`GET /events/{id}`, valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger). `null` als oficials o quan no té valoracions.
+              description: Fiabilitat de l'organitzador (valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger), al detall i als mateixos llistats que `creator-name`. `null` als oficials o quan no té valoracions.
             rating:
               type: number
               format: float
@@ -4234,7 +4312,8 @@ components:
               type: string
               format: date-time
               readOnly: true
-              description: Data de creació (als oficials és `0001-01-01T00:00:00Z`)
+              nullable: true
+              description: Data de creació (als oficials és `null`)
         - $ref: '#/components/schemas/EventInput'
 
     MapEvent:
@@ -4769,14 +4848,21 @@ components:
         event-title:
           type: string
           description: Títol de l'esdeveniment relacionat (traduït segons `lang` o l'idioma de l'usuari amb retorn a l'original)
+        event-schedule:
+          type: string
+          description: >
+            Horari de l'esdeveniment relacionat, si en té (traduït segons `lang` o l'idioma de l'usuari amb retorn a
+            l'original). Issue #395.
         read:
           type: boolean
         text:
           type: string
           description: >
-            Text llegible conservat per retrocompatibilitat i notificacions push. En les notificacions de tipus
-            `Administracio` (que inclouen el motiu de moderació en text lliure) es tradueix segons `lang` o l'idioma
-            de l'usuari amb retorn a l'original; en la resta de tipus es manté en català.
+            Text llegible en l'idioma de `lang` o de l'usuari (`ca`/`es`/`en`), el mateix que s'envia com a push (issue
+            #395). Es redacta a partir d'`action` i dels camps estructurats (`event-title`, `event-schedule`,
+            `friend-username` i el nom del nivell); els recordatoris i les recomanacions hi afegeixen l'horari. Les
+            notificacions `Administracio` (motiu de moderació en text lliure) es tradueixen senceres. Sense els camps
+            necessaris, o si la traducció falla, es retorna el text desat en català o amb el títol original.
 
     CreateNotificationRequest:
       type: object

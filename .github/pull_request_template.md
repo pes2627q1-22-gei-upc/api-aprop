@@ -28,7 +28,7 @@ Tasca #<ID> <Títol> · Enllaç: https://tree.taiga.io/project/wenqiange-aprop/<
 - [ ] Criteris d'acceptació comprovats manualment
 - [ ] Proves escrites amb la funcionalitat i superades a la CI
 - [ ] Revisada per algú que no l'ha implementada
-- [ ] Documentació actualitzada (README, docs/architecture.md, docs/ai/*)
+- [ ] Documentació actualitzada (README, docs/*)
 - [ ] Sense secrets ni dades personals al diff
 - [ ] Estat i hores reals actualitzats a Taiga
 - [ ] Si s'ha fet amb IA: revisat i validat per una persona abans del commit

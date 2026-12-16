@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"api-aprop/internal/clients/firebase_client"
+	"api-aprop/internal/models/notification_model"
 	"api-aprop/internal/models/push_model"
 	"api-aprop/internal/repositories/push_repository"
 )
@@ -362,15 +363,18 @@ func TestBuildMessageTitlesAndBody(t *testing.T) {
 		"Recomanacio":      "Recomanació",
 		"Cancelacio":       "Esdeveniment cancel·lat",
 		"SolicitudAmistat": "Sol·licitud d'amistat",
-		"Nivell":           DefaultTitle,
+		"Valoracio":        "Valoració",
+		"Nivell":           "Nivell",
+		"Administracio":    "Administració",
+		"Desconegut":       DefaultTitle,
 	}
 	for typ, want := range cases {
-		if got := buildMessage(push_model.PendingPush{ID: 1, Type: typ}).Title; got != want {
+		if got := buildMessage(push_model.PendingPush{ID: 1, Type: typ}, "").Title; got != want {
 			t.Errorf("title of %s = %q, want %q", typ, got, want)
 		}
 	}
 
-	msg := buildMessage(push_model.PendingPush{ID: 9, Type: "Social", Text: strings.Repeat("à", MaxBodyLength+10)})
+	msg := buildMessage(push_model.PendingPush{ID: 9, Type: "Social", Text: strings.Repeat("à", MaxBodyLength+10)}, "")
 	if n := len([]rune(msg.Body)); n != MaxBodyLength || !strings.HasSuffix(msg.Body, "…") {
 		t.Errorf("body has %d characters, want %d ending with an ellipsis", n, MaxBodyLength)
 	}
@@ -411,5 +415,99 @@ func TestDispatchPending_SolicitudAmistat(t *testing.T) {
 	}
 	if !reflect.DeepEqual(sender.sent[0].msg, wantMsg) {
 		t.Errorf("message = %+v, want %+v", sender.sent[0].msg, wantMsg)
+	}
+}
+
+// fakeTranslator prefixes the event titles and schedules with the language (except Catalan, the original one), like
+// the translation server fake, and records the languages it was called with.
+type fakeTranslator struct {
+	langs []string
+}
+
+func (f *fakeTranslator) TranslateNotificationsForPush(_ context.Context, lang string, notifications []notification_model.Notification) []notification_model.Notification {
+	f.langs = append(f.langs, lang)
+	out := make([]notification_model.Notification, len(notifications))
+	for i, n := range notifications {
+		if lang == "ca" {
+			out[i] = notification_model.Localize(lang, n)
+			continue
+		}
+		if n.EventTitle != "" {
+			n.EventTitle = "[" + lang + "] " + n.EventTitle
+		}
+		if n.EventSchedule != "" {
+			n.EventSchedule = "[" + lang + "] " + n.EventSchedule
+		}
+		out[i] = notification_model.Localize(lang, n)
+	}
+	return out
+}
+
+// Taiga #395: each push is written in the language of its user, with the translated title and schedule of the event.
+func TestDispatchPendingWritesEachPushInTheLanguageOfTheUser(t *testing.T) {
+	repo := newFakeRepo()
+	repo.devices[userA] = []string{"fid:a1"}
+	repo.devices[userB] = []string{"fid:b1"}
+	repo.pending = []push_model.PendingPush{
+		{
+			ID: 1, UserID: userA, Type: "Recordatori", Language: "es", PushEnabled: true, EventID: intPtr(7),
+			EventTitle: "Concert de Jazz", EventSchedule: "Dissabte, de 18 a 20 h", Text: "Concert de Jazz comença aviat. No hi faltis!",
+		},
+		{
+			ID: 2, UserID: userB, Type: "SolicitudAmistat", Language: "en", PushEnabled: true, FriendID: strPtr(userA),
+			FriendUsername: "anna", FriendRequest: true, Text: "anna t'ha enviat una sol·licitud d'amistat.",
+		},
+		{
+			ID: 3, UserID: userB, Type: "Cancelacio", Language: "ca", PushEnabled: true, EventID: intPtr(8),
+			EventTitle: "Taller", Text: "Taller s'ha cancel·lat.",
+		},
+		{ID: 4, UserID: userA, Type: "Recomanacio", Language: "en", PushEnabled: false, EventID: intPtr(9), EventTitle: "Fira"},
+	}
+	sender := &fakeSender{}
+	translator := &fakeTranslator{}
+
+	if _, err := NewPushService(repo, sender).WithTranslator(translator).DispatchPending(context.Background()); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if len(sender.sent) != 3 {
+		t.Fatalf("sent %d pushes, want 3", len(sender.sent))
+	}
+	want := []struct{ title, body string }{
+		{"Recordatorio", "[es] Concert de Jazz empieza pronto. ¡No te lo pierdas! Horario: [es] Dissabte, de 18 a 20 h"},
+		{"Friend request", "anna sent you a friend request."},
+		{"Esdeveniment cancel·lat", "Taller s'ha cancel·lat."},
+	}
+	for i, w := range want {
+		if got := sender.sent[i].msg; got.Title != w.title || got.Body != w.body {
+			t.Errorf("push %d = %q / %q, want %q / %q", i, got.Title, got.Body, w.title, w.body)
+		}
+	}
+	// One call per language, and none for the push that is not sent.
+	if !reflect.DeepEqual(translator.langs, []string{"es", "en", "ca"}) {
+		t.Errorf("translated languages = %v, want [es en ca]", translator.langs)
+	}
+}
+
+// Without the translator the fixed texts are still in the language of the user; an unknown language uses Catalan.
+func TestDispatchPendingLocalizesWithoutTranslator(t *testing.T) {
+	repo := newFakeRepo()
+	repo.devices[userA] = []string{"fid:a1"}
+	repo.pending = []push_model.PendingPush{
+		{ID: 1, UserID: userA, Type: "Valoracio", Language: "en", PushEnabled: true, EventID: intPtr(7), EventTitle: "Festa Major", Text: "No t'oblidis de valorar l'esdeveniment Festa Major!"},
+		{ID: 2, UserID: userA, Type: "Recordatori", Language: "fr", PushEnabled: true, EventID: intPtr(8), EventTitle: "Concert", Text: "Concert comença aviat. No hi faltis!"},
+	}
+	sender := &fakeSender{}
+
+	if _, err := NewPushService(repo, sender).DispatchPending(context.Background()); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if len(sender.sent) != 2 {
+		t.Fatalf("sent %d pushes, want 2", len(sender.sent))
+	}
+	if got := sender.sent[0].msg; got.Title != "Rating" || got.Body != "Don't forget to rate the event Festa Major!" {
+		t.Errorf("push = %q / %q", got.Title, got.Body)
+	}
+	if got := sender.sent[1].msg; got.Title != "Recordatori" || got.Body != "Concert comença aviat. No hi faltis!" {
+		t.Errorf("push in an unknown language = %q / %q, want Catalan", got.Title, got.Body)
 	}
 }

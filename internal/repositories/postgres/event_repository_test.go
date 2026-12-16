@@ -44,8 +44,8 @@ func TestMapEventRowToModel(t *testing.T) {
 		Address:      toText("Plaça de la Vila, 1"),
 		Phone:        toText("930000000"),
 		Activityurl:  toText("https://example.cat/activity"),
-		Startdate:    toNullableTimestamptz(start),
-		Enddate:      toNullableTimestamptz(end),
+		Startdate:    toNullableTimestamptz(&start),
+		Enddate:      toNullableTimestamptz(&end),
 		IsOfficial:   true,
 		HasFriends:   true,
 	}
@@ -124,6 +124,12 @@ func TestGetPopular_NegativePage(t *testing.T) {
 	if _, err := r.GetPopular(-1, 0); !errors.Is(err, event_repository.ErrInvalidFilter) {
 		t.Fatalf("error = %v, want %v", err, event_repository.ErrInvalidFilter)
 	}
+	if _, err := r.GetPopular(10, 0, 0); !errors.Is(err, event_repository.ErrInvalidFilter) {
+		t.Fatalf("zero excludeID error = %v, want %v", err, event_repository.ErrInvalidFilter)
+	}
+	if _, err := r.GetPopular(10, 0, -5); !errors.Is(err, event_repository.ErrInvalidFilter) {
+		t.Fatalf("negative excludeID error = %v, want %v", err, event_repository.ErrInvalidFilter)
+	}
 }
 
 func TestAppendCategory_SkipsNull(t *testing.T) {
@@ -175,11 +181,11 @@ func TestToModel_PreservesTimestamp(t *testing.T) {
 	start := time.Date(2027, 1, 15, 19, 0, 0, 0, cet) // 18:00:00Z
 	end := time.Date(2027, 1, 15, 21, 30, 0, 0, time.UTC)
 
-	tsStart := toNullableTimestamptz(start)
+	tsStart := toNullableTimestamptz(&start)
 	if !tsStart.Valid || !tsStart.Time.Equal(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)) {
 		t.Fatalf("toNullableTimestamptz(start) = %+v, want 2027-01-15T18:00:00Z", tsStart)
 	}
-	if zero := toNullableTimestamptz(time.Time{}); zero.Valid {
+	if zero := toNullableTimestamptz(nil); zero.Valid {
 		t.Fatalf("toNullableTimestamptz(zero) Valid = true, want false")
 	}
 
@@ -187,7 +193,7 @@ func TestToModel_PreservesTimestamp(t *testing.T) {
 		ID:        10,
 		Title:     "Concert",
 		Startdate: tsStart,
-		Enddate:   toNullableTimestamptz(end),
+		Enddate:   toNullableTimestamptz(&end),
 	}, 0)
 
 	if got.StartDate.Format(time.RFC3339) != "2027-01-15T18:00:00Z" {
@@ -198,7 +204,7 @@ func TestToModel_PreservesTimestamp(t *testing.T) {
 	}
 
 	gotNull := toModel(sqlc.Event{ID: 11, Title: "Sense data"}, 0)
-	if !gotNull.StartDate.IsZero() || !gotNull.EndDate.IsZero() {
+	if gotNull.StartDate != nil || gotNull.EndDate != nil {
 		t.Errorf("expected zero times for NULL dates, got start=%v end=%v", gotNull.StartDate, gotNull.EndDate)
 	}
 }
@@ -214,7 +220,7 @@ func TestParseListFilterTime_SingleDayAndRFC3339(t *testing.T) {
 		t.Fatalf("parseListFilterTime(startBefore): %v", err)
 	}
 	timedEvent := time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)
-	if timedEvent.Before(after) || timedEvent.After(before) {
+	if timedEvent.Before(*after) || timedEvent.After(*before) {
 		t.Errorf("timed event %v should fall within [%v, %v]", timedEvent, after, before)
 	}
 

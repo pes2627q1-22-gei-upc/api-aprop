@@ -30,7 +30,7 @@ type signedURL struct {
 // UploadAvatar uploads the avatar to the private bucket with the Supabase Storage API and returns its object path
 // (<user id>/avatar-<unix ms>.<ext>), the value to store in Users.ProfilePicture.
 func (c *S3Client) UploadAvatar(ctx context.Context, userID string, _ string, contentType string, reader io.Reader) (string, error) {
-	ext, ok := avatarExtension(contentType)
+	ext, ok := imageExtension(contentType)
 	if !ok {
 		return "", ErrInvalidContentType
 	}
@@ -39,24 +39,11 @@ func (c *S3Client) UploadAvatar(ctx context.Context, userID string, _ string, co
 	if !avatarPathRegex.MatchString(path) {
 		return "", fmt.Errorf("%w: invalid user id %q", ErrUploadFailed, userID)
 	}
-	if !c.avatarsConfigured() {
+	if !c.storageConfigured() {
 		return "", ErrStorageNotConfigured
 	}
-
-	req, err := c.storageRequest(ctx, http.MethodPost, "/object/"+c.config.AvatarBucket+"/"+path, reader)
-	if err != nil {
-		return "", fmt.Errorf("create avatar upload request: %w", err)
-	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("x-upsert", "false")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrUploadFailed, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("%w: storage responded with status %d: %s", ErrUploadFailed, resp.StatusCode, readSnippet(resp.Body))
+	if err := c.uploadObject(ctx, c.config.AvatarBucket, path, contentType, reader); err != nil {
+		return "", err
 	}
 	return path, nil
 }
@@ -64,7 +51,7 @@ func (c *S3Client) UploadAvatar(ctx context.Context, userID string, _ string, co
 // DeleteAvatar deletes the avatar of userID from the private bucket. It is idempotent: deleting a missing
 // object succeeds. Values that are not an avatar path of that user are ignored.
 func (c *S3Client) DeleteAvatar(ctx context.Context, userID string, stored string) error {
-	if !isAvatarOf(stored, userID) || !c.avatarsConfigured() {
+	if !isAvatarOf(stored, userID) || !c.storageConfigured() {
 		return nil
 	}
 
@@ -124,7 +111,7 @@ func (c *S3Client) AvatarURLs(ctx context.Context, avatars []AvatarRef) ([]strin
 	if len(missing) == 0 {
 		return urls, nil
 	}
-	if !c.avatarsConfigured() {
+	if !c.storageConfigured() {
 		return urls, ErrStorageNotConfigured
 	}
 
@@ -212,7 +199,7 @@ func (c *S3Client) storageRequest(ctx context.Context, method, path string, body
 	return req, nil
 }
 
-func (c *S3Client) avatarsConfigured() bool {
+func (c *S3Client) storageConfigured() bool {
 	return c.config.SupabaseURL != "" && c.config.SecretKey != ""
 }
 
@@ -226,19 +213,6 @@ func IsExternalPicture(picture string) bool {
 func isAvatarOf(stored, userID string) bool {
 	m := avatarPathRegex.FindStringSubmatch(stored)
 	return m != nil && userID != "" && m[1] == strings.ToLower(userID)
-}
-
-func avatarExtension(contentType string) (string, bool) {
-	switch contentType {
-	case "image/jpeg":
-		return ".jpg", true
-	case "image/png":
-		return ".png", true
-	case "image/webp":
-		return ".webp", true
-	default:
-		return "", false
-	}
 }
 
 // readSnippet returns the start of an error body for the logs. The body never contains the secret key.

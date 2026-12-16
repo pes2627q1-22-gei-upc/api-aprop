@@ -23,7 +23,7 @@ func TestUnofficialEventFieldLimits(t *testing.T) {
 		Title:       "Títol",
 		Description: "Descripció",
 		Categories:  []string{"Música"},
-		StartDate:   future,
+		StartDate:   &future,
 	}
 	with := func(change func(*event_model.Event)) event_model.Event {
 		e := base
@@ -76,7 +76,8 @@ func TestUnofficialEventFieldLimits(t *testing.T) {
 	if err := creator.Scan(validUserID); err != nil {
 		t.Fatal(err)
 	}
-	stored := event_model.Event{ID: 7, Creator: creator, DateCreated: time.Now().UTC()}
+	now := time.Now().UTC()
+	stored := event_model.Event{ID: 7, Creator: creator, DateCreated: &now}
 
 	for _, tt := range tests {
 		t.Run("create/"+tt.name, func(t *testing.T) {
