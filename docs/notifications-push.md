@@ -56,8 +56,9 @@ credencials de Firebase no s'envia res i les notificacions només arriben a la b
 | `PUT /users/me/devices` | Cos `{"token", "platform": "android"\|"ios"\|"web"}`. L'app el crida en iniciar sessió i quan FCM renova el token. Un token ja registrat passa a l'usuari actual. `204`; `400` si el cos, el token (buit o > 4096 caràcters) o la plataforma són invàlids. |
 | `DELETE /users/me/devices/{token}` | Oblida el dispositiu en tancar la sessió. Idempotent: `204` encara que no existís. |
 
-- **Contingut:** títol segons el tipus, cos = `text` de la notificació (màx. 1000 caràcters) i `data` (cadenes) amb
+- **Contingut:** títol segons el tipus i cos = `text` de la notificació (màx. 1000 caràcters), tots dos en l'idioma de `Settings.Language` del destinatari (issue #395), i `data` (cadenes) amb
   `notification-id`, `type` i, quan n'hi ha, `event-id` i `friend-id`, perquè l'app obri la fitxa o Avisos.
+- **Idioma dels avisos (issue #395, DP-072):** la bústia i el push redacten el `text` en `ca`/`es`/`en` a partir d'`action` i dels camps estructurats (`notification_model.Localize`). El títol i l'horari (`event-schedule`) de l'esdeveniment es tradueixen amb la cau `EventTranslations`: `TranslationService.TranslateNotifications` (límit de 2 s) per a la bústia i `TranslateNotificationsForPush` (límit de 10 s) per al push. Els recordatoris i les recomanacions hi afegeixen l'horari. Els textos es continuen desant en català.
 - **Preferència:** `push-enabled` (per defecte `true`) es llegeix a `GET /users/me` i es canvia amb `PATCH /users/me`.
   Desactivat, les notificacions continuen arribant a la bústia sense push.
 - **Neteja:** els tokens que FCM rebutja definitivament (`UNREGISTERED`, `INVALID_ARGUMENT`, `SENDER_ID_MISMATCH`)

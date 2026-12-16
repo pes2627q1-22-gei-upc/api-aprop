@@ -931,6 +931,23 @@ Si la resolució és d'arquitectura, crea un ADR a [decisions/](decisions/); si 
 - **Qui decideix:** backend + desplegament (topologia de proxy a EC2/Render) + frontend (gestió del `429`)
 - **Resolució:**
 
+### DP-072 · Avisos en castellà i anglès: textos fixos, horari i traducció del push (#395)
+- **Estat:** oberta
+- **Obert per:** 2026-12-15 · Claude Code (Opus 5.5) · branca `feature/avisos-idioma-395` (Taiga issue #395)
+- **Context:** `internal/models/notification_model/localize.go`, `internal/services/translation_service/translation_service.go` (`TranslateNotifications`, `TranslateNotificationsForPush`), `internal/services/push_service/push_service.go`, `push_notifications.sql` (`ClaimPendingPushes`) i `notifications.sql`. Relacionada amb DP-047, DP-050, DP-061 i DP-068.
+- **Dubte / supòsits:**
+  1. **Textos fixos en castellà i anglès i títols del push** (`localizedPhrases` i `titles`): els ha proposat el backend; cal que l'equip els revisi i que coincideixin amb els de l'app (`notifMessage*`).
+  2. **El text es redacta en llegir o en enviar el push i es continua desant en català** (no hi ha migració). Així també es tradueixen els avisos que ja existeixen, i `DeriveAction` continua deduint l'acció del text desat. El català redactat és idèntic al desat, excepte que els recordatoris i les recomanacions hi afegeixen `Horari: …`.
+  3. **L'horari només s'afegeix als recordatoris i a les recomanacions**, i el camp `event-schedule` es retorna a tots els avisos amb esdeveniment. L'app pinta el missatge a partir d'`action` i `event-title`: per mostrar-hi l'horari ha de fer servir `event-schedule` o `text`.
+  4. **El nom del nivell** (`Nivell`) es manté en català i entre cometes: l'app el llegeix d'aquest text per saber el nivell.
+  5. **Límit de traducció del push:** 10 s per lot (`pushTranslateTimeout`) i fins a 100 esdeveniments, dins la transacció que reclama el lot. Si el traductor no respon, el push surt amb el text fix traduït i el títol i l'horari originals; no es reintenta.
+  6. **La bústia manté el límit de 2 s** (DP-068). Normalment la troba feta: Gencat es pre-escalfa a la ingesta i el push deixa la traducció a la cau. Si no hi és, només s'encua en segon pla un esdeveniment sense cap fila a la cau. Si n'hi ha alguna, se n'omple el títol o l'horari que falti sense tocar-ne la resta ni el `SourceHash`.
+  7. **El títol i l'horari de la cau no es comproven contra el `SourceHash`** quan l'esdeveniment canvia (com ja passava amb el títol, DP-047).
+- **Opcions:** desar el text ja traduït en crear l'avís (una columna per idioma o l'idioma del destinatari); reintentar el push uns minuts si el traductor falla; mostrar l'horari també en altres tipus d'avís.
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-072)` a `localize.go`, `translation_service.go` i `push_service.go`).
+- **Qui decideix:** backend + frontend
+- **Resolució:**
+
 ## Resoltes
 
 (cap)

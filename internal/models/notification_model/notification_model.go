@@ -37,6 +37,7 @@ type Notification struct {
 	FriendUsername   string           `json:"friend-username,omitempty"`
 	FriendName       string           `json:"friend-name,omitempty"`
 	EventTitle       string           `json:"event-title,omitempty"`
+	EventSchedule    string           `json:"event-schedule,omitempty"`
 	Read             bool             `json:"read"`
 	Text             string           `json:"text"`
 }

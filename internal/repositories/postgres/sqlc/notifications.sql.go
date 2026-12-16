@@ -223,7 +223,8 @@ SELECT
     COALESCE(nt.name, '')::varchar AS type_name,
     COALESCE(fu.username, '')::varchar AS friend_username,
     COALESCE(fu.name, '')::varchar AS friend_name,
-    COALESCE(e.title, '')::varchar AS event_title
+    COALESCE(e.title, '')::varchar AS event_title,
+    COALESCE(e.schedule, '')::varchar AS event_schedule
 FROM notifications n
 LEFT JOIN notificationtypes nt ON nt.id = n.type
 LEFT JOIN users fu ON fu.id = n.friend
@@ -246,6 +247,7 @@ type GetNotificationRow struct {
 	FriendUsername   string
 	FriendName       string
 	EventTitle       string
+	EventSchedule    string
 }
 
 func (q *Queries) GetNotification(ctx context.Context, id int32) (GetNotificationRow, error) {
@@ -266,6 +268,7 @@ func (q *Queries) GetNotification(ctx context.Context, id int32) (GetNotificatio
 		&i.FriendUsername,
 		&i.FriendName,
 		&i.EventTitle,
+		&i.EventSchedule,
 	)
 	return i, err
 }
@@ -320,7 +323,8 @@ SELECT
     COALESCE(nt.name, '')::varchar AS type_name,
     COALESCE(fu.username, '')::varchar AS friend_username,
     COALESCE(fu.name, '')::varchar AS friend_name,
-    COALESCE(e.title, '')::varchar AS event_title
+    COALESCE(e.title, '')::varchar AS event_title,
+    COALESCE(e.schedule, '')::varchar AS event_schedule
 FROM notifications n
 LEFT JOIN notificationtypes nt ON nt.id = n.type
 LEFT JOIN users fu ON fu.id = n.friend
@@ -350,6 +354,7 @@ type GetUserNotificationsRow struct {
 	FriendUsername   string
 	FriendName       string
 	EventTitle       string
+	EventSchedule    string
 }
 
 func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificationsParams) ([]GetUserNotificationsRow, error) {
@@ -376,6 +381,7 @@ func (q *Queries) GetUserNotifications(ctx context.Context, arg GetUserNotificat
 			&i.FriendUsername,
 			&i.FriendName,
 			&i.EventTitle,
+			&i.EventSchedule,
 		); err != nil {
 			return nil, err
 		}

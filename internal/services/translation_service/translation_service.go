@@ -24,8 +24,12 @@ const (
 	// for background translation so one large map response cannot starve other users' requests.
 	maxEnqueuePerRequest = 50
 
-	// maxNotificationMisses bounds how many distinct notification event titles or moderation texts are translated per request.
+	// maxNotificationMisses bounds how many distinct notification events or moderation texts are translated per request.
 	maxNotificationMisses = 25
+
+	// maxPushNotificationMisses bounds how many distinct notification events or moderation texts are translated per
+	// push batch (push_service.BatchSize notifications).
+	maxPushNotificationMisses = 100
 
 	// maxTextCacheEntries bounds the in-memory translation cache for free-text moderation notification texts.
 	maxTextCacheEntries = 512
@@ -37,7 +41,7 @@ const (
 	// questionBatchSize batches uncached interest-test questions (at most 2 texts per question).
 	questionBatchSize = 5
 
-	// notificationBatchSize batches uncached notification event titles (1 text per event).
+	// notificationBatchSize batches uncached notification events (title and schedule, up to 2 texts per event).
 	notificationBatchSize = 10
 
 	// maxConcurrentBatches limits how many batches run in parallel for a single synchronous call.
@@ -73,6 +77,10 @@ var translateTimeout = 2 * time.Second
 
 // bgTranslateTimeout bounds each asynchronous background batch translation and cache write.
 var bgTranslateTimeout = 30 * time.Second
+
+// pushTranslateTimeout bounds the translation of a batch of notifications before they are pushed (TODO(DP-072)): the
+// push is sent in the background, so it can wait longer than a request, but the batch is claimed in a transaction.
+var pushTranslateTimeout = 10 * time.Second
 
 // TODO(DP-061): in-memory cache of the translated Administracio notification texts (lost on restart, emptied at 512 entries).
 type textCacheKey struct {
@@ -164,9 +172,8 @@ func (s *TranslationService) TranslateEvent(ctx context.Context, lang string, e 
 			applyFullTranslation(&e, t)
 			return e
 		}
-		if t.SourceHash == questionSourceHash(e.Title, e.Description) || t.SourceHash == titleSourceHash(e.Title) {
-			tCopy := t
-			partial = &tCopy
+		if p, ok := cachedPartial(&e, t); ok {
+			partial = &p
 		}
 	}
 
@@ -356,11 +363,17 @@ func (s *TranslationService) translateQuestionBatch(tctx, saveCtx context.Contex
 	return nil
 }
 
-type notificationTitleMiss struct {
-	eventID    int
-	title      string
-	translated string
-	hasRow     bool
+type notificationEventMiss struct {
+	eventID int
+	// title and schedule are the original texts; needTitle and needSchedule say which ones have no cached translation.
+	title        string
+	schedule     string
+	needTitle    bool
+	needSchedule bool
+	// translatedTitle and translatedSchedule hold the cached or new translations ("" while unknown).
+	translatedTitle    string
+	translatedSchedule string
+	hasRow             bool
 }
 
 type notificationTextMiss struct {
@@ -369,36 +382,72 @@ type notificationTextMiss struct {
 	translated string
 }
 
-// TranslateNotifications translates the event-title of event-linked notifications (via EventTranslations)
-// and the full text of Administracio moderation notifications (which contain free-text moderator reasons,
-// cached in memory by language and source hash). Other notification types (Social, SolicitudAmistat, Nivell,
-// Recordatori, Valoracio, Recomanacio, Cancelacio) keep their original Catalan text and rely on structured
-// fields for client localization. Falls back to the original Catalan text on any error.
+// notificationOptions bounds how long and how much a notification translation waits for the upstream translator.
+type notificationOptions struct {
+	timeout   time.Duration
+	maxMisses int
+	// enqueueOnTimeout fills the cache in the background with the events that could not be translated in time.
+	enqueueOnTimeout bool
+}
+
+// TranslateNotifications localizes the notifications of the inbox into lang (Taiga #355, #395): it translates the
+// event-title and event-schedule of event-linked notifications (via EventTranslations) and the full text of the
+// Administracio moderation notices (free-text reasons, cached in memory by language and source hash), and then writes
+// the text of the rest in lang from their action and structured fields (notification_model.Localize). Untranslated
+// fields fall back to the original Catalan text. It waits at most translateTimeout for the translator (DP-068) and
+// fills in the background the events that did not make it in time.
 func (s *TranslationService) TranslateNotifications(ctx context.Context, lang string, notifications []notification_model.Notification) []notification_model.Notification {
-	if !needsTranslation(lang) || len(notifications) == 0 {
+	return s.localizeNotifications(ctx, lang, notifications, notificationOptions{
+		timeout:          translateTimeout,
+		maxMisses:        maxNotificationMisses,
+		enqueueOnTimeout: true,
+	})
+}
+
+// TranslateNotificationsForPush localizes the notifications like TranslateNotifications before they are pushed. A push
+// is sent in the background, so it waits up to pushTranslateTimeout for every event of the batch, and the translations
+// it caches are then read by the inbox (TODO(DP-072)).
+func (s *TranslationService) TranslateNotificationsForPush(ctx context.Context, lang string, notifications []notification_model.Notification) []notification_model.Notification {
+	return s.localizeNotifications(ctx, lang, notifications, notificationOptions{
+		timeout:   pushTranslateTimeout,
+		maxMisses: maxPushNotificationMisses,
+	})
+}
+
+func (s *TranslationService) localizeNotifications(ctx context.Context, lang string, notifications []notification_model.Notification, opts notificationOptions) []notification_model.Notification {
+	if len(notifications) == 0 {
 		return notifications
+	}
+	if !language_model.Valid(lang) {
+		lang = language_model.Default
 	}
 	out := make([]notification_model.Notification, len(notifications))
 	copy(out, notifications)
 
-	tctx, cancel := context.WithTimeout(ctx, translateTimeout)
-	defer cancel()
-
-	s.translateNotificationEventTitles(ctx, tctx, lang, out)
-	s.translateAdminNotificationTexts(tctx, lang, out)
+	if needsTranslation(lang) {
+		tctx, cancel := context.WithTimeout(ctx, opts.timeout)
+		s.translateNotificationEvents(ctx, tctx, lang, out, opts)
+		s.translateAdminNotificationTexts(tctx, lang, out, opts)
+		cancel()
+	}
+	for i := range out {
+		out[i] = notification_model.Localize(lang, out[i])
+	}
 	return out
 }
 
-func (s *TranslationService) translateNotificationEventTitles(saveCtx, tctx context.Context, lang string, out []notification_model.Notification) {
-	seen := make(map[int]string)
+// translateNotificationEvents translates the title and the schedule of the events of the notifications, reusing the
+// cached EventTranslations row of each event (a full event translation, or a partial one cached by a notification).
+func (s *TranslationService) translateNotificationEvents(saveCtx, tctx context.Context, lang string, out []notification_model.Notification, opts notificationOptions) {
+	seen := make(map[int]*notificationEventMiss)
 	var ids []int
 	for _, n := range out {
-		if !n.Event.Valid || strings.TrimSpace(n.EventTitle) == "" {
+		if !n.Event.Valid || (strings.TrimSpace(n.EventTitle) == "" && strings.TrimSpace(n.EventSchedule) == "") {
 			continue
 		}
 		eventID := int(n.Event.Int32)
 		if _, ok := seen[eventID]; !ok {
-			seen[eventID] = n.EventTitle
+			seen[eventID] = &notificationEventMiss{eventID: eventID, title: n.EventTitle, schedule: n.EventSchedule}
 			ids = append(ids, eventID)
 		}
 	}
@@ -413,55 +462,64 @@ func (s *TranslationService) translateNotificationEventTitles(saveCtx, tctx cont
 		cached = nil
 	}
 
-	resolved := make(map[int]string, len(ids))
-	var misses []notificationTitleMiss
+	var misses []*notificationEventMiss
 	for _, eventID := range ids {
-		origTitle := seen[eventID]
+		m := seen[eventID]
 		t, hasRow := cached[eventID]
-		// TODO(DP-047): reuses cached title without checking SourceHash on event rename.
-		if hasRow && strings.TrimSpace(t.Title) != "" {
-			resolved[eventID] = t.Title
-			continue
+		m.hasRow = hasRow || !cacheReadOK
+		// TODO(DP-047): reuses the cached title and schedule without checking SourceHash on event changes.
+		if strings.TrimSpace(t.Title) != "" {
+			m.translatedTitle = t.Title
 		}
-		misses = append(misses, notificationTitleMiss{
-			eventID: eventID,
-			title:   origTitle,
-			hasRow:  hasRow || !cacheReadOK,
-		})
+		if strings.TrimSpace(t.Schedule) != "" {
+			m.translatedSchedule = t.Schedule
+		}
+		m.needTitle = strings.TrimSpace(m.title) != "" && m.translatedTitle == ""
+		m.needSchedule = strings.TrimSpace(m.schedule) != "" && m.translatedSchedule == ""
+		if m.needTitle || m.needSchedule {
+			misses = append(misses, m)
+		}
 	}
 
-	if len(misses) > maxNotificationMisses {
-		misses = misses[:maxNotificationMisses]
+	if len(misses) > opts.maxMisses {
+		misses = misses[:opts.maxMisses]
 	}
 	if len(misses) > 0 {
-		runTranslationBatches(tctx, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
-			s.translateNotificationTitleBatch(batchCtx, saveCtx, lang, misses[start:end])
+		runTranslationBatches(tctx, opts.timeout, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
+			s.translateNotificationEventBatch(batchCtx, saveCtx, lang, misses[start:end], cacheReadOK)
 		})
 		var pending []event_model.Event
 		for _, m := range misses {
-			if strings.TrimSpace(m.translated) != "" {
-				resolved[m.eventID] = m.translated
-			} else if timedOut(tctx) {
-				pending = append(pending, event_model.Event{ID: m.eventID, Title: m.title})
+			// Only an event without any cached row is enqueued: the background job saves a row with just these
+			// fields, which must not replace a fuller one.
+			if (m.needTitle || m.needSchedule) && !m.hasRow && timedOut(tctx) {
+				pending = append(pending, event_model.Event{ID: m.eventID, Title: m.title, Schedule: m.schedule})
 			}
 		}
 		// Timed out: fill the cache in the background so the next request is a hit.
-		if saveCtx.Err() == nil {
+		if opts.enqueueOnTimeout && saveCtx.Err() == nil {
 			s.enqueueEvents(lang, pending, true)
 		}
 	}
 
 	for i := range out {
-		if !out[i].Event.Valid || strings.TrimSpace(out[i].EventTitle) == "" {
+		if !out[i].Event.Valid {
 			continue
 		}
-		if title, ok := resolved[int(out[i].Event.Int32)]; ok {
-			out[i].EventTitle = title
+		m, ok := seen[int(out[i].Event.Int32)]
+		if !ok {
+			continue
+		}
+		if strings.TrimSpace(out[i].EventTitle) != "" && m.translatedTitle != "" {
+			out[i].EventTitle = m.translatedTitle
+		}
+		if strings.TrimSpace(out[i].EventSchedule) != "" && m.translatedSchedule != "" {
+			out[i].EventSchedule = m.translatedSchedule
 		}
 	}
 }
 
-func (s *TranslationService) translateAdminNotificationTexts(tctx context.Context, lang string, out []notification_model.Notification) {
+func (s *TranslationService) translateAdminNotificationTexts(tctx context.Context, lang string, out []notification_model.Notification, opts notificationOptions) {
 	seen := make(map[string]struct{})
 	var uniqueTexts []string
 	for _, n := range out {
@@ -492,11 +550,11 @@ func (s *TranslationService) translateAdminNotificationTexts(tctx context.Contex
 		misses = append(misses, notificationTextMiss{text: text, hash: hash})
 	}
 
-	if len(misses) > maxNotificationMisses {
-		misses = misses[:maxNotificationMisses]
+	if len(misses) > opts.maxMisses {
+		misses = misses[:opts.maxMisses]
 	}
 	if len(misses) > 0 {
-		runTranslationBatches(tctx, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
+		runTranslationBatches(tctx, opts.timeout, len(misses), notificationBatchSize, func(batchCtx context.Context, start, end int) {
 			s.translateNotificationTextBatch(batchCtx, lang, misses[start:end])
 		})
 		for _, m := range misses {
@@ -566,35 +624,79 @@ func (s *TranslationService) putCachedText(lang, hash, translated string) {
 	s.textCache[key] = translated
 }
 
-func (s *TranslationService) translateNotificationTitleBatch(tctx, saveCtx context.Context, lang string, batch []notificationTitleMiss) {
+func (s *TranslationService) translateNotificationEventBatch(tctx, saveCtx context.Context, lang string, batch []*notificationEventMiss, cacheReadOK bool) {
 	texts := newTextBatch()
 	for _, m := range batch {
-		texts.add(m.title)
+		if m.needTitle {
+			texts.add(m.title)
+		}
+		if m.needSchedule {
+			texts.add(m.schedule)
+		}
 	}
-	lookup, _ := s.translateTexts(tctx, lang, texts, "notification event titles", "events", len(batch))
+	lookup, _ := s.translateTexts(tctx, lang, texts, "notification event titles and schedules", "events", len(batch))
 	if lookup == nil {
 		return
 	}
 
-	for i := range batch {
-		m := &batch[i]
-		translated, ok := lookup(m.title)
-		if !ok {
-			slog.Warn("upstream translator returned blank text for notification event title; skipping cache", "event", m.eventID, "lang", lang)
+	for _, m := range batch {
+		var title, schedule string
+		okTitle, okSchedule := true, true
+		if m.needTitle {
+			title, okTitle = lookup(m.title)
+		}
+		if m.needSchedule {
+			schedule, okSchedule = lookup(m.schedule)
+		}
+		if okTitle && m.needTitle {
+			m.translatedTitle, m.needTitle = title, false
+		}
+		if okSchedule && m.needSchedule {
+			m.translatedSchedule, m.needSchedule = schedule, false
+		}
+		if !okTitle || !okSchedule {
+			slog.Warn("upstream translator returned blank text for a notification event; skipping cache", "event", m.eventID, "lang", lang)
 			continue
 		}
-		m.translated = translated
-		// Only cache a title-only row when no cached row exists yet so fuller event translations are never overwritten.
-		if m.hasRow {
+		// Without a reliable read of the cache, writing could replace a fuller translation.
+		if !cacheReadOK {
 			continue
 		}
-		if err := s.saveTranslation(saveCtx, lang, m.eventID, translation_repository.Translation{
-			Title:      translated,
-			SourceHash: titleSourceHash(m.title),
-		}, true); err != nil {
-			slog.Warn("could not cache the translation of the notification event title", "event", m.eventID, "lang", lang, "error", err)
+		if err := s.saveNotificationTranslation(saveCtx, lang, m); err != nil {
+			slog.Warn("could not cache the translation of the notification event", "event", m.eventID, "lang", lang, "error", err)
 		}
 	}
+}
+
+// saveNotificationTranslation caches the translated title and schedule of a notification event. A new row has only
+// these two fields (notificationSourceHash); an existing row only gets the fields it lacks, so a fuller translation is
+// never replaced and its SourceHash keeps describing the fields it was translated from.
+func (s *TranslationService) saveNotificationTranslation(ctx context.Context, lang string, m *notificationEventMiss) error {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	fresh, err := s.repository.GetTranslations(ctx, lang, []int{m.eventID})
+	if err != nil {
+		return err
+	}
+	row, ok := fresh[m.eventID]
+	if !ok {
+		return s.repository.SaveTranslation(ctx, lang, m.eventID, translation_repository.Translation{
+			Title:      m.translatedTitle,
+			Schedule:   m.translatedSchedule,
+			SourceHash: notificationSourceHash(m.title, m.schedule),
+		})
+	}
+	changed := false
+	if strings.TrimSpace(row.Title) == "" && strings.TrimSpace(m.translatedTitle) != "" {
+		row.Title, changed = m.translatedTitle, true
+	}
+	if strings.TrimSpace(row.Schedule) == "" && strings.TrimSpace(m.translatedSchedule) != "" {
+		row.Schedule, changed = m.translatedSchedule, true
+	}
+	if !changed {
+		return nil
+	}
+	return s.repository.SaveTranslation(ctx, lang, m.eventID, row)
 }
 
 // timedOut reports whether ctx's deadline has passed; a child timer can fire before ctx.Err() flips on the parent.
@@ -622,8 +724,8 @@ func (s *TranslationService) loadCachedTranslations(
 }
 
 // runTranslationBatches splits total uncached items into bounded concurrent batches under a shared timeout.
-func runTranslationBatches(ctx context.Context, total, size int, fn func(tctx context.Context, start, end int)) {
-	tctx, cancel := context.WithTimeout(ctx, translateTimeout)
+func runTranslationBatches(ctx context.Context, timeout time.Duration, total, size int, fn func(tctx context.Context, start, end int)) {
+	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	if total <= size {
@@ -736,8 +838,8 @@ func (s *TranslationService) translateCachedAndEnqueue(ctx context.Context, lang
 			if len(misses) < maxEnqueuePerRequest && hasTranslatableEventText(e) {
 				misses = append(misses, copyTranslatableEvent(e))
 			}
-			if t.SourceHash == questionSourceHash(e.Title, e.Description) || t.SourceHash == titleSourceHash(e.Title) {
-				applyPartialTranslation(e, t)
+			if p, ok := cachedPartial(e, t); ok {
+				applyPartialTranslation(e, p)
 			}
 			continue
 		}
@@ -767,6 +869,22 @@ func applyPartialTranslation(e *event_model.Event, t translation_repository.Tran
 	if strings.TrimSpace(e.Description) != "" && strings.TrimSpace(t.Description) != "" {
 		e.Description = t.Description
 	}
+	if strings.TrimSpace(e.Schedule) != "" && strings.TrimSpace(t.Schedule) != "" {
+		e.Schedule = t.Schedule
+	}
+}
+
+// cachedPartial returns the fields of a partial cached row (written by the interest test or by a notification) that
+// were translated from the current texts of e. Fields merged later into the row are left out: its SourceHash does not
+// cover them.
+func cachedPartial(e *event_model.Event, t translation_repository.Translation) (translation_repository.Translation, bool) {
+	switch t.SourceHash {
+	case questionSourceHash(e.Title, e.Description), titleSourceHash(e.Title):
+		return translation_repository.Translation{Title: t.Title, Description: t.Description, SourceHash: t.SourceHash}, true
+	case notificationSourceHash(e.Title, e.Schedule):
+		return translation_repository.Translation{Title: t.Title, Schedule: t.Schedule, SourceHash: t.SourceHash}, true
+	}
+	return translation_repository.Translation{}, false
 }
 
 func copyTranslatableEvent(e *event_model.Event) event_model.Event {
@@ -1179,6 +1297,11 @@ func titleSourceHash(title string) string {
 }
 
 // questionSourceHash identifies the 2 fields translated by TranslateTestQuestions.
+// notificationSourceHash identifies a row cached by a notification, with the title and the schedule of the event.
+func notificationSourceHash(title, schedule string) string {
+	return sourceHash(&event_model.Event{Title: title, Schedule: schedule})
+}
+
 func questionSourceHash(title, description string) string {
 	return sourceHash(&event_model.Event{Title: title, Description: description})
 }
