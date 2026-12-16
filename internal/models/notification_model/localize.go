@@ -26,7 +26,7 @@ type phrases struct {
 	schedule       string // event schedule, appended to the reminders and the recommendations
 }
 
-// TODO(DP-071): the Spanish and English texts are proposed by the backend. The Catalan ones are the texts the
+// TODO(DP-072): the Spanish and English texts are proposed by the backend. The Catalan ones are the texts the
 // notifications are stored with (notifications.sql, moderation.sql, user_service and xp_repository).
 var localizedPhrases = map[string]phrases{
 	language_model.Catalan: {

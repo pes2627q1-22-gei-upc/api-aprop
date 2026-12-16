@@ -315,7 +315,7 @@ func TestCreateUnofficialEvent(t *testing.T) {
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
 				Schedule:  "  19.00 h · Obertura de portes a les 18.30 h  ",
 				StartDate: ptr(day(futureStart).Add(18 * time.Hour)),
-				EndDate: ptr(day(futureStart).Add(20*time.Hour + 30*time.Minute)),
+				EndDate:   ptr(day(futureStart).Add(20*time.Hour + 30*time.Minute)),
 			},
 		},
 		{
@@ -325,7 +325,7 @@ func TestCreateUnofficialEvent(t *testing.T) {
 				Title: "Title", Description: "Desc", Categories: []string{"C"},
 				Schedule:  "   ",
 				StartDate: ptr(day(futureStart).Add(18 * time.Hour)),
-				EndDate: ptr(day(futureStart).Add(18 * time.Hour)),
+				EndDate:   ptr(day(futureStart).Add(18 * time.Hour)),
 			},
 		},
 		{
@@ -898,8 +898,6 @@ type fakeUserRepository struct {
 	settings    user_model.Settings
 	settingsErr error
 	getCalls    int
-	reliability *float32
-	relErr      error
 }
 
 func (f *fakeUserRepository) GetByID(_ context.Context, _ pgtype.UUID) (user_model.User, error) {
@@ -911,6 +909,8 @@ func (f *fakeUserRepository) GetSettings(_ context.Context, _ int) (user_model.S
 	return f.settings, f.settingsErr
 }
 
+// TestGetEvent_CreatorReliability checks that the detail returns the creator fields filled by the repository
+// (LEFT JOIN Users, issue #391) without a second lookup in the user repository.
 func TestGetEvent_CreatorReliability(t *testing.T) {
 	var creatorUUID pgtype.UUID
 	if err := creatorUUID.Scan(validUserID); err != nil {
@@ -918,12 +918,10 @@ func TestGetEvent_CreatorReliability(t *testing.T) {
 	}
 	rel := float32(4.2)
 	name := "Marc Vila"
-	username := "marcvila"
 
 	tests := []struct {
 		name            string
 		event           event_model.Event
-		userRepo        *fakeUserRepository
 		wantName        *string
 		wantReliability *float32
 	}{
@@ -935,64 +933,36 @@ func TestGetEvent_CreatorReliability(t *testing.T) {
 				IsOfficial: true,
 				Title:      "Festa Major",
 			},
-			userRepo: &fakeUserRepository{
-				user:        user_model.User{ID: creatorUUID, Name: name, Username: username},
-				reliability: &rel,
-			},
-			wantName:        nil,
-			wantReliability: nil,
 		},
 		{
-			name: "community event with rating returns creator-name and creator-reliability",
+			name: "community event returns the creator-name and creator-reliability of the repository",
 			event: event_model.Event{
-				ID:         2,
-				IsOfficial: false,
-				Title:      "Taller de Jazz",
-				Creator:    creatorUUID,
-			},
-			userRepo: &fakeUserRepository{
-				user:        user_model.User{ID: creatorUUID, Name: name, Username: username, Rating: &rel},
-				reliability: &rel,
+				ID:                 2,
+				Title:              "Taller de Jazz",
+				Creator:            creatorUUID,
+				CreatorName:        &name,
+				CreatorReliability: &rel,
 			},
 			wantName:        &name,
 			wantReliability: &rel,
 		},
 		{
-			name: "community event with no ratings returns creator-name (falls back to username) and null reliability",
+			name: "community event without ratings returns null creator-reliability",
 			event: event_model.Event{
-				ID:         3,
-				IsOfficial: false,
-				Title:      "Caminada Popular",
-				Creator:    creatorUUID,
+				ID:          3,
+				Title:       "Caminada Popular",
+				Creator:     creatorUUID,
+				CreatorName: &name,
 			},
-			userRepo: &fakeUserRepository{
-				user:        user_model.User{ID: creatorUUID, Name: "", Username: username},
-				reliability: nil,
-			},
-			wantName:        &username,
-			wantReliability: nil,
-		},
-		{
-			name: "creator lookup errors still return the event with null creator fields",
-			event: event_model.Event{
-				ID:         4,
-				IsOfficial: false,
-				Title:      "Cinema a la fresca",
-				Creator:    creatorUUID,
-			},
-			userRepo: &fakeUserRepository{
-				userErr: errors.New("db down"),
-				relErr:  errors.New("db down"),
-			},
-			wantName:        nil,
-			wantReliability: nil,
+			wantName: &name,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := fakeEventRepository{getEvent: tt.event}
-			svc := NewEventService(&repo, nil, nil, nil, nil).WithUserRepository(tt.userRepo)
+			userRepo := &fakeUserRepository{}
+			svc := NewEventService(&repo, nil, nil, nil, nil).WithUserRepository(userRepo)
 			got, err := svc.GetEvent(tt.event.ID)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -1002,6 +972,9 @@ func TestGetEvent_CreatorReliability(t *testing.T) {
 			}
 			if (got.CreatorReliability == nil) != (tt.wantReliability == nil) || (tt.wantReliability != nil && *got.CreatorReliability != *tt.wantReliability) {
 				t.Errorf("CreatorReliability = %v, want %v", got.CreatorReliability, tt.wantReliability)
+			}
+			if userRepo.getCalls != 0 {
+				t.Errorf("user repository GetByID calls = %d, want 0", userRepo.getCalls)
 			}
 		})
 	}
@@ -1091,123 +1064,123 @@ func TestFormatUnofficialSchedule(t *testing.T) {
 	}{
 		{
 			name:  "same day in winter CET (ca)",
-      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:30",
 		},
 		{
 			name:  "same day in winter CET (es)",
-      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "De 18:00 a 20:30",
 		},
 		{
 			name:  "same day in winter CET (en)",
-      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 19, 30, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "From 18:00 to 20:30",
 		},
 		{
 			name:  "same day in summer CEST (ca)",
-      start: ptr(time.Date(2027, 7, 15, 16, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 7, 15, 18, 45, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 7, 15, 16, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 7, 15, 18, 45, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:45",
 		},
 		{
 			name:  "multi-day event (ca)",
-      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "Des del dia 10/06/2027 a les 18:00 fins el 12/06/2027 a les 22:00",
 		},
 		{
 			name:  "multi-day event (es)",
-      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "Desde el 10/06/2027 a las 18:00 hasta el 12/06/2027 a las 22:00",
 		},
 		{
 			name:  "multi-day event (en)",
-      start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 6, 10, 16, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 6, 12, 20, 0, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "From 10/06/2027 at 18:00 to 12/06/2027 at 22:00",
 		},
 		{
 			name:  "same UTC day but crosses midnight in Madrid CET",
-      start: ptr(time.Date(2027, 1, 15, 22, 30, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 23, 30, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 22, 30, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 23, 30, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "Des del dia 15/01/2027 a les 23:30 fins el 16/01/2027 a les 00:30",
 		},
 		{
 			name:  "different UTC days but same local day in Madrid CEST",
-      start: ptr(time.Date(2027, 7, 15, 22, 30, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 7, 16, 0, 30, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 7, 15, 22, 30, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 7, 16, 0, 30, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "De 00:30 a 02:30",
 		},
 		{
 			name:  "no end date (ca)",
-      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "A les 18:00",
 		},
 		{
 			name:  "no end date (es)",
-      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "A las 18:00",
 		},
 		{
 			name:  "no end date (en)",
-      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "At 18:00",
 		},
 		{
 			name:  "equal start and end does not repeat time (ca)",
-      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "A les 19:00",
 		},
 		{
 			name:  "equal start and end does not repeat time (es)",
-      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 			lang:  language_model.Spanish,
 			want:  "A las 19:00",
 		},
 		{
 			name:  "equal start and end does not repeat time (en)",
-      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
 			lang:  language_model.English,
 			want:  "At 19:00",
 		},
 		{
 			name:  "same local minute with different seconds does not repeat time",
-      start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
-      end:   ptr(time.Date(2027, 1, 15, 18, 0, 45, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 18, 0, 0, 0, time.UTC)),
+			end:   ptr(time.Date(2027, 1, 15, 18, 0, 45, 0, time.UTC)),
 			lang:  language_model.Catalan,
 			want:  "A les 19:00",
 		},
 		{
 			name:  "non-UTC input timezone converted to Europe/Madrid",
-      start: ptr(time.Date(2027, 1, 15, 12, 0, 0, 0, minusFive)),
-      end:   ptr(time.Date(2027, 1, 15, 14, 30, 0, 0, minusFive)),
+			start: ptr(time.Date(2027, 1, 15, 12, 0, 0, 0, minusFive)),
+			end:   ptr(time.Date(2027, 1, 15, 14, 30, 0, 0, minusFive)),
 			lang:  language_model.Catalan,
 			want:  "De 18:00 a 20:30",
 		},
 		{
 			name:  "unknown language defaults to Catalan",
-      start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
+			start: ptr(time.Date(2027, 1, 15, 17, 0, 0, 0, time.UTC)),
 			lang:  "fr",
 			want:  "A les 18:00",
 		},

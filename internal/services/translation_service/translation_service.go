@@ -78,7 +78,7 @@ var translateTimeout = 2 * time.Second
 // bgTranslateTimeout bounds each asynchronous background batch translation and cache write.
 var bgTranslateTimeout = 30 * time.Second
 
-// pushTranslateTimeout bounds the translation of a batch of notifications before they are pushed (TODO(DP-071)): the
+// pushTranslateTimeout bounds the translation of a batch of notifications before they are pushed (TODO(DP-072)): the
 // push is sent in the background, so it can wait longer than a request, but the batch is claimed in a transaction.
 var pushTranslateTimeout = 10 * time.Second
 
@@ -406,7 +406,7 @@ func (s *TranslationService) TranslateNotifications(ctx context.Context, lang st
 
 // TranslateNotificationsForPush localizes the notifications like TranslateNotifications before they are pushed. A push
 // is sent in the background, so it waits up to pushTranslateTimeout for every event of the batch, and the translations
-// it caches are then read by the inbox (TODO(DP-071)).
+// it caches are then read by the inbox (TODO(DP-072)).
 func (s *TranslationService) TranslateNotificationsForPush(ctx context.Context, lang string, notifications []notification_model.Notification) []notification_model.Notification {
 	return s.localizeNotifications(ctx, lang, notifications, notificationOptions{
 		timeout:   pushTranslateTimeout,

@@ -40,11 +40,13 @@ SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
 e.region, e.address, e.rating, oe.code, ue.creator, ue.state, ue.datecreated,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability,
 p.relevance, c.name AS category
 FROM paged p
 JOIN events e ON e.id = p.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY p.relevance DESC, p.startdate ASC NULLS LAST, p.id ASC;

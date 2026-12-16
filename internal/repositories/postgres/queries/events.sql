@@ -25,7 +25,9 @@ SELECT EXISTS (SELECT 1 FROM events WHERE id = $1);
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category FROM events e left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+left join users cu on cu.id = ue.creator
 left join eventcategories ec on e.id = ec.event left join categories c on ec.category = c.id
 WHERE e.id = $1;
 
@@ -59,11 +61,13 @@ paged AS (
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category
 FROM paged p
 JOIN events e ON e.id = p.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY p.enddate ASC NULLS LAST, p.id ASC;
@@ -110,11 +114,13 @@ paged AS (
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, p.num_signups, c.name as category
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, p.num_signups, c.name as category
 FROM paged p
 JOIN events e ON e.id = p.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY p.num_signups DESC, p.enddate ASC NULLS LAST, p.id ASC;

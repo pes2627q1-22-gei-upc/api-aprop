@@ -31,7 +31,7 @@ const (
 )
 
 // titles is the title of the push of each notification type (NotificationTypes.Name) in each language (Taiga #395).
-// TODO(DP-071): the Spanish and English titles are proposed by the backend.
+// TODO(DP-072): the Spanish and English titles are proposed by the backend.
 var titles = map[string]map[string]string{
 	language_model.Catalan: {
 		"Social":                                 "Social",

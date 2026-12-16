@@ -93,11 +93,13 @@ SELECT
     e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
     e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
     e.region, e.address, oe.code, ue.creator, ue.datecreated, ue.state,
+    cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability,
     pe.num_signups, pe.score, c.name AS category
 FROM paged_events pe
 JOIN events e ON e.id = pe.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY pe.score DESC, pe.num_signups DESC, pe.enddate ASC NULLS LAST, pe.id ASC
@@ -110,40 +112,43 @@ type ListRecommendedEventsParams struct {
 }
 
 type ListRecommendedEventsRow struct {
-	ID           int32
-	Title        string
-	Subtitle     pgtype.Text
-	Description  pgtype.Text
-	Schedule     pgtype.Text
-	Url          pgtype.Text
-	Tickets      pgtype.Text
-	Ticketsurl   pgtype.Text
-	Free         pgtype.Bool
-	Permanent    pgtype.Bool
-	Modality     pgtype.Text
-	Relatedurls  pgtype.Text
-	Urlnames     pgtype.Text
-	Images       pgtype.Text
-	Videos       pgtype.Text
-	Email        pgtype.Text
-	Phone        pgtype.Text
-	Activityurl  pgtype.Text
-	Startdate    pgtype.Timestamptz
-	Enddate      pgtype.Timestamptz
-	Place        pgtype.Text
-	Latitude     pgtype.Float4
-	Longitude    pgtype.Float4
-	PostalCode   pgtype.Text
-	Municipality pgtype.Text
-	Region       pgtype.Text
-	Address      pgtype.Text
-	Code         pgtype.Int8
-	Creator      pgtype.UUID
-	Datecreated  pgtype.Timestamp
-	State        NullUnofficialeventstate
-	NumSignups   int64
-	Score        float64
-	Category     pgtype.Text
+	ID                 int32
+	Title              string
+	Subtitle           pgtype.Text
+	Description        pgtype.Text
+	Schedule           pgtype.Text
+	Url                pgtype.Text
+	Tickets            pgtype.Text
+	Ticketsurl         pgtype.Text
+	Free               pgtype.Bool
+	Permanent          pgtype.Bool
+	Modality           pgtype.Text
+	Relatedurls        pgtype.Text
+	Urlnames           pgtype.Text
+	Images             pgtype.Text
+	Videos             pgtype.Text
+	Email              pgtype.Text
+	Phone              pgtype.Text
+	Activityurl        pgtype.Text
+	Startdate          pgtype.Timestamptz
+	Enddate            pgtype.Timestamptz
+	Place              pgtype.Text
+	Latitude           pgtype.Float4
+	Longitude          pgtype.Float4
+	PostalCode         pgtype.Text
+	Municipality       pgtype.Text
+	Region             pgtype.Text
+	Address            pgtype.Text
+	Code               pgtype.Int8
+	Creator            pgtype.UUID
+	Datecreated        pgtype.Timestamp
+	State              NullUnofficialeventstate
+	CreatorName        pgtype.Text
+	CreatorUsername    pgtype.Text
+	CreatorReliability pgtype.Float4
+	NumSignups         int64
+	Score              float64
+	Category           pgtype.Text
 }
 
 // Active events not yet joined by the user, ranked globally in SQL by UserPreferences (Interes./pes),
@@ -190,6 +195,9 @@ func (q *Queries) ListRecommendedEvents(ctx context.Context, arg ListRecommended
 			&i.Creator,
 			&i.Datecreated,
 			&i.State,
+			&i.CreatorName,
+			&i.CreatorUsername,
+			&i.CreatorReliability,
 			&i.NumSignups,
 			&i.Score,
 			&i.Category,

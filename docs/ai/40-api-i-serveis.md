@@ -9,12 +9,20 @@
 
 Totes les respostes i cossos de petició utilitzen claus JSON en **kebab-case**.
 
+**Límit de peticions (issue #290, `rate_limit_middleware`, DP-071):** qualsevol endpoint pot respondre `429` amb
+`Retry-After` (segons) i `{"error": "too many requests, try again later"}`, sense arribar al handler. Per usuari (UID de
+Firebase): 20 peticions de cop i després 120/min; `POST /assistant/messages` 3 de cop i 6/min (cada missatge crida Groq);
+`POST /auth/sync` 5 de cop i 5/min; `POST /events` i `PUT /events/{id}` junts (revisen el text amb Groq) 5 de cop i
+6/min. Per IP, abans de validar el token: 100 de cop i 300/min a totes les peticions, i
+`POST /auth/password-reset` 5 de cop i 1/min. Comptadors en memòria per instància. `RATE_LIMIT=off` el desactiva;
+darrere d'un proxy invers cal `RATE_LIMIT_TRUST_PROXY=true`.
+
 ### Esdeveniments i Categories (`event_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
 |---|---|---|---|
 | `GET /events` | `EventHandler.ListEvents` | Llistat d'esdeveniments amb filtres per categoria, dates i cerca | Implementat |
 | `GET /events/recommended` | `EventHandler.GetRecommendedEvents` | Llistat paginat d'esdeveniments actius recomanats amb puntuació i paginació a SQL (`recommendations.sql`) | Implementat (DP-036) |
-| `GET /events/{id}` | `EventHandler.GetEvent` | Detall complet d'un esdeveniment per ID (inclou `creator-name` i `creator-reliability` per als no oficials, `null` als oficials o sense valoracions) | Implementat |
+| `GET /events/{id}` | `EventHandler.GetEvent` | Detall complet d'un esdeveniment per ID (inclou `creator-name` i `creator-reliability` per als no oficials, `null` als oficials o sense valoracions; els llistats d'esdeveniments també els inclouen, issue #391) | Implementat |
 | `POST /events` | `EventHandler.CreateEvent` | Creació d'esdeveniments no oficials | Implementat |
 | `PUT /events/{id}` | `EventHandler.UpdateEvent` | Modificació d'un esdeveniment no oficial: només el creador (`403` si no ho és o si és oficial), només si l'estat és `Active` (`409` si no, p. ex. `Withdrawn`) i complint R5 contra la data de creació (`400`) | Implementat (DP-038) |
 | `DELETE /events/{id}` | `EventHandler.DeleteEvent` | Esborrat d'un esdeveniment no oficial i de les dades que en depenen (només el creador; 204) | Implementat |
@@ -55,14 +63,14 @@ Totes les respostes i cossos de petició utilitzen claus JSON en **kebab-case**.
 ### Assistent Virtual i Xatbot (`assistant_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
 |---|---|---|---|
-| `POST /assistant/messages` | `AssistantHandler.SendMessage` | Envia un missatge a l'assistent; orquestra Groq AI i eines MCP per retornar resposta i recomanacions | Implementat |
+| `POST /assistant/messages` | `AssistantHandler.SendMessage` | Envia un missatge a l'assistent; orquestra Groq AI i eines MCP per retornar resposta i recomanacions. `429` + `Retry-After` a partir del 4t missatge de cop (després 6/min, issue #290); el servei a més en limita 20/min | Implementat |
 | `GET /assistant/conversation` | `AssistantHandler.GetConversation` | Recupera l'historial de la conversa activa de l'usuari | Implementat |
 
 ### Autenticació i Usuaris (`auth_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
 |---|---|---|---|
 | `POST /auth/sync` | `AuthHandler.Sync` | Sincronitza l'usuari autenticat amb Firebase a la taula d'usuaris de Supabase | Implementat |
-| `POST /auth/password-reset` | `PasswordResetHandler.Reset` | **Públic** (sense `Authorization`; fora del router). Cos `{"identifier": "<correu o nom d'usuari>"}`. Fa que Firebase enviï el correu de restabliment de contrasenya (en català). `204` tant si el compte existeix com si no; `400` identificador invàlid; `429` + `Retry-After` si es repeteix abans de 60 s; `502` si Firebase falla; `503` sense `FIREBASE_WEB_API_KEY` | Implementat (DP-039) |
+| `POST /auth/password-reset` | `PasswordResetHandler.Reset` | **Públic** (sense `Authorization`; fora del router). Cos `{"identifier": "<correu o nom d'usuari>"}`. Fa que Firebase enviï el correu de restabliment de contrasenya (en català). `204` tant si el compte existeix com si no; `400` identificador invàlid; `429` + `Retry-After` si es repeteix abans de 60 s o si la mateixa IP en fa més de 5 de cop (després 1/min, issue #290); `502` si Firebase falla; `503` sense `FIREBASE_WEB_API_KEY` | Implementat (DP-039) |
 
 ### Compte d'usuari (`user_handler`)
 | Mètode i ruta | Handler | Descripció | Estat |
@@ -104,7 +112,7 @@ més de 24 h es descarten sense enviar. Sense el fitxer de credencials de Fireba
 | `DELETE /users/me/devices/{token}` | `PushHandler.UnregisterDevice` | Oblida el dispositiu (en tancar la sessió). Idempotent: `204` encara que no existís; `401` sense identitat | Implementat (DP-050) |
 
 - **Contingut del push:** títol segons el tipus i cos = `text` de la notificació (màx. 1000 caràcters), tots dos en l'idioma de `Settings.Language` del destinatari (issue #395), i `data` (cadenes) amb `notification-id`, `type`, `event-id` i `friend-id` quan n'hi ha, perquè l'app obri la fitxa o Avisos.
-- **Idioma dels avisos (issue #395):** la bústia i el push redacten el `text` en `ca`/`es`/`en` a partir d'`action` i dels camps estructurats (`notification_model.Localize`); el títol i l'horari (`event-schedule`) de l'esdeveniment es tradueixen amb la cau `EventTranslations` (`TranslationService.TranslateNotifications`, límit de 2 s, per a la bústia; `TranslateNotificationsForPush`, límit de 10 s, per al push, que deixa la traducció a la cau). Els recordatoris i les recomanacions hi afegeixen l'horari. Els textos es continuen desant en català. DP-071.
+- **Idioma dels avisos (issue #395):** la bústia i el push redacten el `text` en `ca`/`es`/`en` a partir d'`action` i dels camps estructurats (`notification_model.Localize`); el títol i l'horari (`event-schedule`) de l'esdeveniment es tradueixen amb la cau `EventTranslations` (`TranslationService.TranslateNotifications`, límit de 2 s, per a la bústia; `TranslateNotificationsForPush`, límit de 10 s, per al push, que deixa la traducció a la cau). Els recordatoris i les recomanacions hi afegeixen l'horari. Els textos es continuen desant en català. DP-072.
 - **Preferència:** `push-enabled` (per defecte `true`) es llegeix a `GET /users/me` (només al perfil propi) i es canvia amb `PATCH /users/me`. Desactivat, les notificacions continuen arribant a la bústia però sense push.
 - Els tokens que FCM rebutja definitivament (`UNREGISTERED`, `INVALID_ARGUMENT`, `SENDER_ID_MISMATCH`) s'esborren; `DELETE /users/me` també esborra els dispositius (`ON DELETE CASCADE`).
 

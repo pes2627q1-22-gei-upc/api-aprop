@@ -102,6 +102,8 @@ var noopAuth = func(next http.Handler) http.Handler { return next }
 
 var noopCORS = func(next http.Handler) http.Handler { return next }
 
+var noopRateLimit = func(next http.Handler) http.Handler { return next }
+
 func TestRouter_MapRoutesAndEventDetailRoute(t *testing.T) {
 	for _, path := range []string{"/event/map", "/events/map"} {
 		t.Run("GET "+path, func(t *testing.T) {
@@ -109,6 +111,7 @@ func TestRouter_MapRoutesAndEventDetailRoute(t *testing.T) {
 			mux := NewRouter(
 				noopCORS,
 				noopAuth,
+				noopRateLimit,
 				event_handler.NewEventHandler(svc, svc),
 				assistant_handler.NewAssistantHandler(nil, nil),
 				signup_handler.NewSignUpHandler(nil, nil),
@@ -139,6 +142,7 @@ func TestRouter_MapRoutesAndEventDetailRoute(t *testing.T) {
 		mux := NewRouter(
 			noopCORS,
 			noopAuth,
+			noopRateLimit,
 			event_handler.NewEventHandler(svc, svc),
 			assistant_handler.NewAssistantHandler(nil, nil),
 			signup_handler.NewSignUpHandler(nil, nil),
@@ -167,6 +171,7 @@ func TestRouter_CORSPreflightSkipsAuth(t *testing.T) {
 	mux := NewRouter(
 		cors_middleware.New([]string{"https://admin.aprop.cat"}),
 		rejectAuth,
+		noopRateLimit,
 		event_handler.NewEventHandler(&stubEventService{}, &stubEventService{}),
 	)
 

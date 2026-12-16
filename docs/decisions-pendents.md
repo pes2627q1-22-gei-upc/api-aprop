@@ -910,7 +910,25 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
 - **Qui decideix:** backend + frontend
 - **Resolució:** Opció A confirmada per l'equip: es mantenen els horaris de fallback localitzats segons l'idioma del creador.
 
-### DP-071 · Avisos en castellà i anglès: textos fixos, horari i traducció del push (#395)
+### DP-071 · Límit de peticions de l'API: valors, IP del client i comptadors en memòria (#290)
+- **Estat:** oberta
+- **Obert per:** 2026-12-11 · Claude Code (Opus 5.5) · branca `feature/rate-limiting-290` (Taiga issue #290)
+- **Context:** `internal/middleware/rate_limit_middleware`, `internal/router/router.go`, `cmd/app/main.go` (`rateLimits`), `cors_middleware` (`Retry-After` exposada), `.env.example`, `api/openapi.yaml`. Cap endpoint no tenia límit HTTP: 30 `GET /events` concurrents responien 30 × `200` i 10 `POST /assistant/messages` concurrents (cada un crida Groq) responien 9 × `201`, perquè l'únic límit era el del servei de l'assistent (20 per minut per usuari).
+- **Canvi:** *token bucket* per clau (`golang.org/x/time/rate`, que ja era una dependència indirecta). En exhaurir-lo es respon `429` amb `Retry-After` en segons i `{"error": "too many requests, try again later"}`, sense arribar al handler ni a Groq. Les peticions rebutjades no es registren al log (una inundació no ha d'inundar també els logs).
+- **Dubte / supòsits:**
+  1. **Valors provisionals** (no mesurats amb el trànsit real de l'app i la webapp): per usuari 20 de cop i 120/min; `POST /assistant/messages` 3 de cop i 6/min; `POST /auth/sync` (el «login» del backend; l'inici de sessió el fa Firebase) 5 de cop i 5/min; `POST /events` i `PUT /events/{id}` junts (cada un revisa el text amb Groq, US #306 i DP-069) 5 de cop i 6/min; per IP a totes les peticions, abans de validar el token, 100 de cop i 300/min; `POST /auth/password-reset` per IP 5 de cop i 1/min. Si l'app en fa més de 20 de cop en obrir una pantalla, cal pujar el *burst* per usuari. El límit del servei de l'assistent (20/min) es manté.
+  2. **IP del client:** per defecte la de la connexió TCP. Si l'API va darrere d'un proxy invers (Render, un balancejador o nginx a EC2) cal `RATE_LIMIT_TRUST_PROXY=true`, que agafa l'última entrada de `X-Forwarded-For` (només és fiable amb exactament un proxy i si l'API no és accessible sense passar-hi). **Sense aquesta variable darrere d'un proxy, tots els clients compartirien el límit per IP del proxy (300/min en total).** Les IPv6 s'agrupen per prefix /64.
+  3. **Memòria:** els comptadors són en memòria de cada instància: es reinicien en reiniciar i, amb més d'una instància, cada una compta per separat. Els clients inactius s'esborren cada minut. Si l'API escala horitzontalment caldrà un magatzem compartit (p. ex. Redis).
+  4. **Usuaris darrere d'un mateix NAT** (eduroam, operadors mòbils) comparteixen el límit per IP; per això és generós. El límit per usuari va pel UID de Firebase i no l'afecta.
+  5. **429 del límit per IP sense CORS:** el límit per IP és fora del router, així que el seu `429` no porta `Access-Control-Allow-Origin` i el navegador el veu com un error de xarxa. El per usuari sí que el porta, amb `Access-Control-Expose-Headers: Retry-After`.
+  6. **Desactivar:** `RATE_LIMIT=off` (proves de càrrega o emergència).
+  7. **Quota de Groq compartida:** la clau de Groq provada admet 10 peticions per minut (DP-069) per a tot el servidor. Els límits per usuari no la protegeixen davant de molts usuaris alhora; quan s'esgota, l'assistent passa a Gemini (si està configurat) o respon `502`, i la moderació deixa l'activitat sense comprovar.
+- **Opcions:** A) en memòria per instància (ara) · B) magatzem compartit (Redis) · C) límit al proxy o WAF del desplegament.
+- **Provisionalment:** A, amb els valors del punt 1. `TODO(DP-071)` a `rate_limit_middleware/limiter.go`, `rate_limit_middleware.go` i `cmd/app/main.go`.
+- **Qui decideix:** backend + desplegament (topologia de proxy a EC2/Render) + frontend (gestió del `429`)
+- **Resolució:**
+
+### DP-072 · Avisos en castellà i anglès: textos fixos, horari i traducció del push (#395)
 - **Estat:** oberta
 - **Obert per:** 2026-12-15 · Claude Code (Opus 5.5) · branca `feature/avisos-idioma-395` (Taiga issue #395)
 - **Context:** `internal/models/notification_model/localize.go`, `internal/services/translation_service/translation_service.go` (`TranslateNotifications`, `TranslateNotificationsForPush`), `internal/services/push_service/push_service.go`, `push_notifications.sql` (`ClaimPendingPushes`) i `notifications.sql`. Relacionada amb DP-047, DP-050, DP-061 i DP-068.
@@ -923,7 +941,7 @@ resolució és d'arquitectura, crea un ADR; si és una convenció, afegeix-la a 
   6. **La bústia manté el límit de 2 s** (DP-068). Normalment la troba feta: Gencat es pre-escalfa a la ingesta i el push deixa la traducció a la cau. Si no hi és, només s'encua en segon pla un esdeveniment sense cap fila a la cau. Si n'hi ha alguna, se n'omple el títol o l'horari que falti sense tocar-ne la resta ni el `SourceHash`.
   7. **El títol i l'horari de la cau no es comproven contra el `SourceHash`** quan l'esdeveniment canvia (com ja passava amb el títol, DP-047).
 - **Opcions:** desar el text ja traduït en crear l'avís (una columna per idioma o l'idioma del destinatari); reintentar el push uns minuts si el traductor falla; mostrar l'horari també en altres tipus d'avís.
-- **Provisionalment:** els supòsits anteriors (`TODO(DP-071)` a `localize.go`, `translation_service.go` i `push_service.go`).
+- **Provisionalment:** els supòsits anteriors (`TODO(DP-072)` a `localize.go`, `translation_service.go` i `push_service.go`).
 - **Qui decideix:** backend + frontend
 - **Resolució:**
 
