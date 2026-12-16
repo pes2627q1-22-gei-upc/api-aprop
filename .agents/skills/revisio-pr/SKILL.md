@@ -7,8 +7,7 @@ metadata:
 
 # Revisió de PR
 
-Revisa-ho en un context **net**: si has implementat tu el canvi en aquesta sessió, delega la revisió al
-subagent `revisor` (o obre una sessió nova). La revisió humana continua sent obligatòria; aquesta en prepara la base.
+Revisa-ho en un context **net**: si has implementat tu el canvi en aquesta sessió, obre una sessió nova. La revisió humana continua sent obligatòria; aquesta en prepara la base.
 
 ## Entrada
 
@@ -33,7 +32,7 @@ subagent `revisor` (o obre una sessió nova). La revisió humana continua sent o
 8. **Qualitat:** noms segons el glossari, sense codi mort ni `print`, format i anàlisi nets.
 9. **Traçabilitat:** branca `feature/…`, missatges `Tasca #ID …`, documentació actualitzada.
 10. **Decisions pendents:** cada `TODO(DP-NNN)` del diff existeix a `docs/decisions-pendents.md`; cap supòsit
-    sense registrar; el canvi no contradiu cap DP oberta. Si hi ha dubtes, crida el subagent `vigilant-decisions`.
+    sense registrar; el canvi no contradiu cap DP oberta. Si hi ha dubtes.
 
 Executa (o demana els resultats de la CI):
 

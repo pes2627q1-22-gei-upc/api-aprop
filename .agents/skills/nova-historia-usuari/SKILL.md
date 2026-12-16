@@ -12,10 +12,10 @@ Entrada: ID de Taiga (`#<n>`) i, si en té, el títol. Si no tens els criteris d
 
 ## 1. Context mínim
 
-1. Llegeix `docs/ai/estat.md`.
-2. Busca la història a `docs/ai/10-requisits.md` (èpica i SP; 1 SP ≈ 2 h).
-3. Segons el tipus, carrega **només** el que calgui: UI → `50-ui-mockups.md`; dades o regles → `20-model-domini.md`;
-   API → `40-api-i-serveis.md`. Per a decisions prèvies, `memoria.md`.
+1. Llegeix `docs/README.md`.
+2. Busca la història a `docs/requirements.md`.
+3. Segons el tipus, carrega **només** el que calgui: UI → el client Flutter; dades o regles → `docs/data-model.md`;
+   API → `docs/api.md`. Per a decisions prèvies, `docs/decisions/`.
 
 ## 2. Abast
 
@@ -56,10 +56,9 @@ Taula per crear a Taiga (l'usuari les crea; tu no tens accés a Taiga):
 - [ ] Proves noves superades i suite completa en verd
 - [ ] `dart format`, `flutter analyze` (o `go test`, `golangci-lint`, `govulncheck`)
 - [ ] Revisió d'una persona que no l'ha implementada
-- [ ] Documentació afectada actualitzada (`README.md`, `docs/architecture.md`, `docs/ai/*`)
+- [ ] Documentació afectada actualitzada (`README.md`, `docs/architecture.md`)
 - [ ] Taiga: estat i hores reals
 
 ## 6. Tancament del pas
 
-Actualitza `docs/ai/estat.md` (fila «En curs»: Taiga, història, repo, branca, responsable, estat).
 Sortida a l'usuari: abast + taula de tasques + ordres de branca, en ≤ 40 línies.

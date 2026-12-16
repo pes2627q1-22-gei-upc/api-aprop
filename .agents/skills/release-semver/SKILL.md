@@ -8,7 +8,7 @@ metadata:
 
 # Release SemVer
 
-Criteris complets a `docs/ai/60-metodologia-i-qualitat.md` § Versionat. **Cap tag ni push sense confirmació.**
+Versionat semàntic (`vMAJOR.MINOR.PATCH`); la CI publica la imatge en una etiqueta `v*` (vegeu `docs/configuration.md`). **Cap tag ni push sense confirmació.**
 
 ## 1. Punt de partida
 
@@ -59,7 +59,7 @@ gh run list --branch master --limit 3          # a WSL
 gh run view <id> --log-failed                # només si falla
 ```
 
-Estat actual: el workflow `go.yml` és incomplet (`TODO`, subagent `devops-ci`).
+Estat actual: el workflow `go.yml` és incomplet (vegeu `TODO(DP-024)` per al desplegament).
 
 ## Sortida
 

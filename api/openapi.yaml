@@ -24,9 +24,6 @@ info:
       `POST /auth/sync`, de 5 de cop i 5 per minut. `POST /events` i `PUT /events/{id}` (revisen el
       text amb Groq) en comparteixen un de 5 de cop i 6 per minut. A més, totes les peticions es compten per IP
       abans de validar el token (100 de cop i 300 per minut). Valors provisionals (DP-071).
-
-    Fora d'abast: el servidor MCP del catàleg (`cmd/mcp`, `POST /mcp`) és un altre binari que parla
-    el protocol MCP (JSON-RPC sobre Streamable HTTP) i només el fa servir l'API per al xatbot.
 servers:
   - url: http://localhost:8080
     description: Local (variable d'entorn `PORT`)
@@ -48,7 +45,7 @@ tags:
   - name: preferences
     description: Test d'interessos i preferències per categoria
   - name: assistant
-    description: Xatbot que recomana esdeveniments del catàleg (Groq AI + servidor MCP)
+    description: Xatbot que recomana esdeveniments del catàleg (Groq AI amb tool calling i Gemini de reserva)
   - name: admin
     description: |
       Webapp d'administració (moderadors, US #332). Tots els endpoints `/admin/*` passen pel middleware

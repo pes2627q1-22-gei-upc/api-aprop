@@ -45,4 +45,4 @@ Velocitat: `SP completats / SP planificats`; inclou-la amb 1 decimal.
 
 ## 3. Coherència
 
-Comprova que l'informe no contradigui `docs/ai/estat.md` ni el backlog. Al final, actualitza «Fet recentment» a `estat.md`.
+Comprova que l'informe no contradigui el backlog.

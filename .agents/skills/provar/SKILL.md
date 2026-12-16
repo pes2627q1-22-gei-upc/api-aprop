@@ -8,11 +8,11 @@ metadata:
 
 # /provar
 
-Si l'eina permet subagents, delega-ho al subagent `tester` amb el camí o el diff com a context.
+Si l'eina permet agents, pots delegar-ho a un agent de proves amb el camí o el diff com a context.
 
 1. Àmbit: l'argument (fitxer o carpeta) o, si no n'hi ha, `git diff --name-only origin/develop...HEAD`.
 2. Per a cada comportament nou, comprova que hi hagi una prova (regla `tests`). Prioritza:
-   restriccions R1–R15 afectades (`docs/ai/20-model-domini.md`) → estats d'error i buit → camí feliç → casos límit.
+   restriccions R1–R15 afectades (`docs/data-model.md`) → estats d'error i buit → camí feliç → casos límit.
 3. Escriu les proves que faltin, seguint els *fakes* i noms existents.
 4. Executa:
 
