@@ -83,11 +83,13 @@ SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
 e.region, e.address, e.rating, oe.code, ue.creator, ue.state, ue.datecreated,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability,
 p.relevance, c.name AS category
 FROM paged p
 JOIN events e ON e.id = p.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY p.relevance DESC, p.startdate ASC NULLS LAST, p.id ASC
@@ -101,40 +103,43 @@ type SearchEventsWithRelevanceParams struct {
 }
 
 type SearchEventsWithRelevanceRow struct {
-	ID           int32
-	Title        string
-	Subtitle     pgtype.Text
-	Description  pgtype.Text
-	Schedule     pgtype.Text
-	Tickets      pgtype.Text
-	Url          pgtype.Text
-	Ticketsurl   pgtype.Text
-	Free         pgtype.Bool
-	Permanent    pgtype.Bool
-	Modality     pgtype.Text
-	Relatedurls  pgtype.Text
-	Urlnames     pgtype.Text
-	Images       pgtype.Text
-	Videos       pgtype.Text
-	Email        pgtype.Text
-	Phone        pgtype.Text
-	Activityurl  pgtype.Text
-	Startdate    pgtype.Timestamptz
-	Enddate      pgtype.Timestamptz
-	Place        pgtype.Text
-	Latitude     pgtype.Float4
-	Longitude    pgtype.Float4
-	PostalCode   pgtype.Text
-	Municipality pgtype.Text
-	Region       pgtype.Text
-	Address      pgtype.Text
-	Rating       pgtype.Float4
-	Code         pgtype.Int8
-	Creator      pgtype.UUID
-	State        NullUnofficialeventstate
-	Datecreated  pgtype.Timestamp
-	Relevance    int32
-	Category     pgtype.Text
+	ID                 int32
+	Title              string
+	Subtitle           pgtype.Text
+	Description        pgtype.Text
+	Schedule           pgtype.Text
+	Tickets            pgtype.Text
+	Url                pgtype.Text
+	Ticketsurl         pgtype.Text
+	Free               pgtype.Bool
+	Permanent          pgtype.Bool
+	Modality           pgtype.Text
+	Relatedurls        pgtype.Text
+	Urlnames           pgtype.Text
+	Images             pgtype.Text
+	Videos             pgtype.Text
+	Email              pgtype.Text
+	Phone              pgtype.Text
+	Activityurl        pgtype.Text
+	Startdate          pgtype.Timestamptz
+	Enddate            pgtype.Timestamptz
+	Place              pgtype.Text
+	Latitude           pgtype.Float4
+	Longitude          pgtype.Float4
+	PostalCode         pgtype.Text
+	Municipality       pgtype.Text
+	Region             pgtype.Text
+	Address            pgtype.Text
+	Rating             pgtype.Float4
+	Code               pgtype.Int8
+	Creator            pgtype.UUID
+	State              NullUnofficialeventstate
+	Datecreated        pgtype.Timestamp
+	CreatorName        pgtype.Text
+	CreatorUsername    pgtype.Text
+	CreatorReliability pgtype.Float4
+	Relevance          int32
+	Category           pgtype.Text
 }
 
 // TODO(DP-066): es/en only matches translated title/description when an EventTranslations
@@ -186,6 +191,9 @@ func (q *Queries) SearchEventsWithRelevance(ctx context.Context, arg SearchEvent
 			&i.Creator,
 			&i.State,
 			&i.Datecreated,
+			&i.CreatorName,
+			&i.CreatorUsername,
+			&i.CreatorReliability,
 			&i.Relevance,
 			&i.Category,
 		); err != nil {

@@ -219,9 +219,11 @@ const listUserAttendedEvents = `-- name: ListUserAttendedEvents :many
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category
 FROM Events e join eventcategories ec on e.id=ec.event left join categories c on ec.category=c.id
 left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+left join users cu on cu.id = ue.creator
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = $1::uuid AND s.attendance=true
@@ -238,39 +240,42 @@ type ListUserAttendedEventsParams struct {
 }
 
 type ListUserAttendedEventsRow struct {
-	ID           int32
-	Title        string
-	Subtitle     pgtype.Text
-	Description  pgtype.Text
-	Schedule     pgtype.Text
-	Tickets      pgtype.Text
-	Url          pgtype.Text
-	Ticketsurl   pgtype.Text
-	Free         pgtype.Bool
-	Permanent    pgtype.Bool
-	Modality     pgtype.Text
-	Relatedurls  pgtype.Text
-	Urlnames     pgtype.Text
-	Images       pgtype.Text
-	Videos       pgtype.Text
-	Email        pgtype.Text
-	Phone        pgtype.Text
-	Activityurl  pgtype.Text
-	Startdate    pgtype.Timestamptz
-	Enddate      pgtype.Timestamptz
-	Place        pgtype.Text
-	Latitude     pgtype.Float4
-	Longitude    pgtype.Float4
-	PostalCode   pgtype.Text
-	Municipality pgtype.Text
-	Region       pgtype.Text
-	Address      pgtype.Text
-	Code         pgtype.Int8
-	Creator      pgtype.UUID
-	State        NullUnofficialeventstate
-	Datecreated  pgtype.Timestamp
-	Rating       pgtype.Float4
-	Category     pgtype.Text
+	ID                 int32
+	Title              string
+	Subtitle           pgtype.Text
+	Description        pgtype.Text
+	Schedule           pgtype.Text
+	Tickets            pgtype.Text
+	Url                pgtype.Text
+	Ticketsurl         pgtype.Text
+	Free               pgtype.Bool
+	Permanent          pgtype.Bool
+	Modality           pgtype.Text
+	Relatedurls        pgtype.Text
+	Urlnames           pgtype.Text
+	Images             pgtype.Text
+	Videos             pgtype.Text
+	Email              pgtype.Text
+	Phone              pgtype.Text
+	Activityurl        pgtype.Text
+	Startdate          pgtype.Timestamptz
+	Enddate            pgtype.Timestamptz
+	Place              pgtype.Text
+	Latitude           pgtype.Float4
+	Longitude          pgtype.Float4
+	PostalCode         pgtype.Text
+	Municipality       pgtype.Text
+	Region             pgtype.Text
+	Address            pgtype.Text
+	Code               pgtype.Int8
+	Creator            pgtype.UUID
+	State              NullUnofficialeventstate
+	Datecreated        pgtype.Timestamp
+	Rating             pgtype.Float4
+	CreatorName        pgtype.Text
+	CreatorUsername    pgtype.Text
+	CreatorReliability pgtype.Float4
+	Category           pgtype.Text
 }
 
 // Events the user is signed up to that overlap the optional [from_date, to_date] range.
@@ -317,6 +322,9 @@ func (q *Queries) ListUserAttendedEvents(ctx context.Context, arg ListUserAttend
 			&i.State,
 			&i.Datecreated,
 			&i.Rating,
+			&i.CreatorName,
+			&i.CreatorUsername,
+			&i.CreatorReliability,
 			&i.Category,
 		); err != nil {
 			return nil, err
@@ -333,9 +341,11 @@ const listUserSignedUpEvents = `-- name: ListUserSignedUpEvents :many
 SELECT e.id, e.title, e.subtitle, e.description, e.schedule, e.tickets, e.url, e.ticketsurl,
 e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
 e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
-e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating, c.name as category
+e.region, e.address, oe.code, ue.creator, ue.state, ue.datecreated, e.rating,
+cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability, c.name as category
 FROM Events e join eventcategories ec on e.id=ec.event left join categories c on c.id=ec.category
 left join officialevents oe on e.id=oe.id left join unofficialevents ue on e.id=ue.id
+left join users cu on cu.id = ue.creator
 WHERE EXISTS (
     SELECT 1 FROM SignUp s
     WHERE s.Event = e.id AND s.UserID = $1::uuid
@@ -352,39 +362,42 @@ type ListUserSignedUpEventsParams struct {
 }
 
 type ListUserSignedUpEventsRow struct {
-	ID           int32
-	Title        string
-	Subtitle     pgtype.Text
-	Description  pgtype.Text
-	Schedule     pgtype.Text
-	Tickets      pgtype.Text
-	Url          pgtype.Text
-	Ticketsurl   pgtype.Text
-	Free         pgtype.Bool
-	Permanent    pgtype.Bool
-	Modality     pgtype.Text
-	Relatedurls  pgtype.Text
-	Urlnames     pgtype.Text
-	Images       pgtype.Text
-	Videos       pgtype.Text
-	Email        pgtype.Text
-	Phone        pgtype.Text
-	Activityurl  pgtype.Text
-	Startdate    pgtype.Timestamptz
-	Enddate      pgtype.Timestamptz
-	Place        pgtype.Text
-	Latitude     pgtype.Float4
-	Longitude    pgtype.Float4
-	PostalCode   pgtype.Text
-	Municipality pgtype.Text
-	Region       pgtype.Text
-	Address      pgtype.Text
-	Code         pgtype.Int8
-	Creator      pgtype.UUID
-	State        NullUnofficialeventstate
-	Datecreated  pgtype.Timestamp
-	Rating       pgtype.Float4
-	Category     pgtype.Text
+	ID                 int32
+	Title              string
+	Subtitle           pgtype.Text
+	Description        pgtype.Text
+	Schedule           pgtype.Text
+	Tickets            pgtype.Text
+	Url                pgtype.Text
+	Ticketsurl         pgtype.Text
+	Free               pgtype.Bool
+	Permanent          pgtype.Bool
+	Modality           pgtype.Text
+	Relatedurls        pgtype.Text
+	Urlnames           pgtype.Text
+	Images             pgtype.Text
+	Videos             pgtype.Text
+	Email              pgtype.Text
+	Phone              pgtype.Text
+	Activityurl        pgtype.Text
+	Startdate          pgtype.Timestamptz
+	Enddate            pgtype.Timestamptz
+	Place              pgtype.Text
+	Latitude           pgtype.Float4
+	Longitude          pgtype.Float4
+	PostalCode         pgtype.Text
+	Municipality       pgtype.Text
+	Region             pgtype.Text
+	Address            pgtype.Text
+	Code               pgtype.Int8
+	Creator            pgtype.UUID
+	State              NullUnofficialeventstate
+	Datecreated        pgtype.Timestamp
+	Rating             pgtype.Float4
+	CreatorName        pgtype.Text
+	CreatorUsername    pgtype.Text
+	CreatorReliability pgtype.Float4
+	Category           pgtype.Text
 }
 
 // Events the user is signed up to that overlap the optional [from_date, to_date] range.
@@ -431,6 +444,9 @@ func (q *Queries) ListUserSignedUpEvents(ctx context.Context, arg ListUserSigned
 			&i.State,
 			&i.Datecreated,
 			&i.Rating,
+			&i.CreatorName,
+			&i.CreatorUsername,
+			&i.CreatorReliability,
 			&i.Category,
 		); err != nil {
 			return nil, err

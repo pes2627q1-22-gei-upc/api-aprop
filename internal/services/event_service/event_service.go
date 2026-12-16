@@ -62,7 +62,7 @@ func NewEventService(eventRepository event_repository.Repository, preferenceRepo
 	}
 }
 
-// WithUserRepository sets the user repository used to enrich event detail responses with creator info.
+// WithUserRepository sets the user repository used to resolve the creator's language for schedules.
 func (s *EventService) WithUserRepository(r user_repository.Repository) *EventService {
 	s.userRepository = r
 	return s
@@ -132,29 +132,10 @@ func (s *EventService) GetReceivedRatings(id int) ([]event_model.ReceivedRating,
 	return ratings, nil
 }
 
+// GetEvent returns the event detail. The repository already fills creator-name and creator-reliability
+// (LEFT JOIN Users) for unofficial events, as in every event listing (issue #391).
 func (s *EventService) GetEvent(id int) (event_model.Event, error) {
-	e, err := s.getEvent(id)
-	if err != nil {
-		return event_model.Event{}, err
-	}
-	if !e.IsOfficial && e.Creator.Valid && s.userRepository != nil {
-		ctx := context.Background()
-		// The creator info is decoration: a failed lookup is logged and leaves the fields null.
-		u, uErr := s.userRepository.GetByID(ctx, e.Creator)
-		if uErr != nil {
-			log.Printf("event %d: creator lookup failed: %v", id, uErr)
-		} else {
-			displayName := u.Name
-			if displayName == "" {
-				displayName = u.Username
-			}
-			if displayName != "" {
-				e.CreatorName = &displayName
-			}
-		}
-		e.CreatorReliability = u.Rating
-	}
-	return e, nil
+	return s.getEvent(id)
 }
 
 // GetRecommendedEvents returns a paginated slice of active events ranked in SQL for userID using

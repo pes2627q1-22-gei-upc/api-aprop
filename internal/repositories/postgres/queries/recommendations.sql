@@ -83,11 +83,13 @@ SELECT
     e.free, e.permanent, e.modality, e.relatedurls, e.urlnames, e.images, e.videos, e.email, e.phone,
     e.activityurl, e.startdate, e.enddate, e.place, e.latitude, e.longitude, e.postalcode, e.municipality,
     e.region, e.address, oe.code, ue.creator, ue.datecreated, ue.state,
+    cu.name AS creator_name, cu.username AS creator_username, cu.rating AS creator_reliability,
     pe.num_signups, pe.score, c.name AS category
 FROM paged_events pe
 JOIN events e ON e.id = pe.id
 LEFT JOIN officialevents oe ON e.id = oe.id
 LEFT JOIN unofficialevents ue ON e.id = ue.id
+LEFT JOIN users cu ON cu.id = ue.creator
 LEFT JOIN eventcategories ec ON e.id = ec.event
 LEFT JOIN categories c ON ec.category = c.id
 ORDER BY pe.score DESC, pe.num_signups DESC, pe.enddate ASC NULLS LAST, pe.id ASC;

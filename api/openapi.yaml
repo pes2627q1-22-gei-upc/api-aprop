@@ -4249,13 +4249,17 @@ components:
               type: string
               nullable: true
               readOnly: true
-              description: Nom visible del creador (`GET /events/{id}`). `null` als esdeveniments oficials.
+              description: >-
+                Nom visible del creador (`Users.Name`, o `Users.Username` si no té nom). S'omple al detall i a tots els
+                llistats d'esdeveniments (`GET /events`, `/events/popular`, `/events/recommended`, `/events/search`,
+                `/users/{userId}/signups`, `/users/{userId}/attended`, `/users/{id}/created-events`). `null` als
+                esdeveniments oficials.
             creator-reliability:
               type: number
               format: float
               nullable: true
               readOnly: true
-              description: Fiabilitat de l'organitzador (`GET /events/{id}`, valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger). `null` als oficials o quan no té valoracions.
+              description: Fiabilitat de l'organitzador (valor de `Users.Rating`, mitjana de `UserRatings` dels seus esdeveniments no oficials mantinguda per trigger), al detall i als mateixos llistats que `creator-name`. `null` als oficials o quan no té valoracions.
             rating:
               type: number
               format: float
