@@ -795,11 +795,12 @@ func TestTranslateNotifications_AdministracioTranslatesFullTextAndCaches(t *test
 	if got[2].EventTitle != "" || got[2].Text != "[en] "+adminWithoutEvent {
 		t.Errorf("got[2] (admin without event) = %+v", got[2])
 	}
-	if got[3].Text != levelText {
-		t.Errorf("Nivell text should stay untranslated like other structured types, got %q", got[3].Text)
+	// The fixed texts are written in the language of the user without calling the translator (Taiga #395).
+	if want := `You reached the "Explorador/a" level. Congratulations!`; got[3].Text != want {
+		t.Errorf("Nivell text = %q, want %q", got[3].Text, want)
 	}
-	if got[4].Text != friendReqText {
-		t.Errorf("SolicitudAmistat text should stay untranslated like other structured types, got %q", got[4].Text)
+	if want := "anna sent you a friend request."; got[4].Text != want {
+		t.Errorf("SolicitudAmistat text = %q, want %q", got[4].Text, want)
 	}
 	if in[0].Text != adminWithEvent {
 		t.Error("input slice must not be modified")
@@ -1118,5 +1119,131 @@ func TestTranslateNotificationsTimeoutEnqueuesTitleFill(t *testing.T) {
 	}
 	if got := svc.TranslateNotifications(context.Background(), "es", in); got[0].EventTitle != "[es] Concert" {
 		t.Errorf("second call should hit cache, got %q", got[0].EventTitle)
+	}
+}
+
+// Taiga #395: the reminders and the recommendations say the translated title and schedule, in the language of the user.
+func TestTranslateNotifications_TranslatesTitleAndScheduleAndWritesTheText(t *testing.T) {
+	repo, client := &fakeRepo{}, &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
+	in := []notification_model.Notification{{
+		ID:            1,
+		TypeName:      "Recordatori",
+		Action:        notification_model.ActionReminder,
+		Event:         pgtype.Int4{Int32: 10, Valid: true},
+		EventTitle:    "Concert de Jazz",
+		EventSchedule: "Dissabte, de 18 a 20 h",
+		Text:          "Concert de Jazz comença aviat. No hi faltis!",
+	}}
+
+	got := svc.TranslateNotifications(context.Background(), "es", in)
+	if got[0].EventTitle != "[es] Concert de Jazz" || got[0].EventSchedule != "[es] Dissabte, de 18 a 20 h" {
+		t.Errorf("event fields = %q / %q", got[0].EventTitle, got[0].EventSchedule)
+	}
+	if want := "[es] Concert de Jazz empieza pronto. ¡No te lo pierdas! Horario: [es] Dissabte, de 18 a 20 h"; got[0].Text != want {
+		t.Errorf("text = %q, want %q", got[0].Text, want)
+	}
+	if client.Calls() != 1 || client.LastBatch() != 2 {
+		t.Errorf("calls = %d, lastBatch = %d, want 1 call with title and schedule", client.Calls(), client.LastBatch())
+	}
+	row := repo.data[10]
+	if row.Title != "[es] Concert de Jazz" || row.Schedule != "[es] Dissabte, de 18 a 20 h" ||
+		row.SourceHash != notificationSourceHash("Concert de Jazz", "Dissabte, de 18 a 20 h") {
+		t.Errorf("cached row = %+v", row)
+	}
+
+	// Catalan does not call the translator but also says the schedule.
+	ca := svc.TranslateNotifications(context.Background(), "ca", in)
+	if want := "Concert de Jazz comença aviat. No hi faltis! Horari: Dissabte, de 18 a 20 h"; ca[0].Text != want {
+		t.Errorf("ca text = %q, want %q", ca[0].Text, want)
+	}
+	if client.Calls() != 1 {
+		t.Errorf("catalan called the translator: calls = %d", client.Calls())
+	}
+}
+
+// A Gencat event warmed at ingestion has a full cached row: the inbox reads its title and schedule without waiting.
+func TestTranslateNotifications_ReadsTitleAndScheduleFromTheFullEventCache(t *testing.T) {
+	full := fullEvent(42)
+	repo := &fakeRepo{data: map[int]translation_repository.Translation{
+		42: {Title: "[en] Títol", Description: "[en] Descripció", Schedule: "[en] De dimarts a diumenge, de 10 a 19 h", SourceHash: sourceHash(&full)},
+	}}
+	client := &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
+
+	got := svc.TranslateNotifications(context.Background(), "en", []notification_model.Notification{{
+		ID: 1, TypeName: "Recomanacio", Event: pgtype.Int4{Int32: 42, Valid: true}, EventTitle: full.Title, EventSchedule: full.Schedule,
+	}})
+	if want := "[en] Títol might interest you, take a look! Schedule: [en] De dimarts a diumenge, de 10 a 19 h"; got[0].Text != want {
+		t.Errorf("text = %q, want %q", got[0].Text, want)
+	}
+	if client.Calls() != 0 || repo.Saved() != 0 {
+		t.Errorf("calls = %d, saved = %d, want a cache hit", client.Calls(), repo.Saved())
+	}
+}
+
+// A row that only has the title (an older notification or the interest test) gets the schedule merged in, keeping
+// its fields and its SourceHash.
+func TestTranslateNotifications_MergesTheScheduleIntoAPartialRow(t *testing.T) {
+	q := event(5, "Exposició", "Obres de Miró")
+	repo := &fakeRepo{data: map[int]translation_repository.Translation{
+		5: {Title: "[en] Exposició", Description: "[en] Obres de Miró", SourceHash: questionSourceHash(q.Title, q.Description)},
+	}}
+	client := &translate_client.FakeClient{}
+	svc := NewTranslationService(repo, client)
+
+	got := svc.TranslateNotifications(context.Background(), "en", []notification_model.Notification{{
+		ID: 1, TypeName: "Recordatori", Event: pgtype.Int4{Int32: 5, Valid: true}, EventTitle: q.Title, EventSchedule: "Dijous a les 19 h",
+	}})
+	if got[0].EventTitle != "[en] Exposició" || got[0].EventSchedule != "[en] Dijous a les 19 h" {
+		t.Errorf("event fields = %q / %q", got[0].EventTitle, got[0].EventSchedule)
+	}
+	if client.LastBatch() != 1 {
+		t.Errorf("lastBatch = %d, want only the schedule translated", client.LastBatch())
+	}
+	row := repo.data[5]
+	if row.Description != "[en] Obres de Miró" || row.Schedule != "[en] Dijous a les 19 h" || row.SourceHash != questionSourceHash(q.Title, q.Description) {
+		t.Errorf("merged row = %+v", row)
+	}
+}
+
+// A row cached by a notification is a partial translation: TranslateEvent uses its title and schedule while the
+// translator is down.
+func TestTranslateEvent_UsesTheNotificationRowAsPartialTranslation(t *testing.T) {
+	ev := fullEvent(8)
+	repo := &fakeRepo{data: map[int]translation_repository.Translation{
+		8: {Title: "[es] Títol", Schedule: "[es] Horari", SourceHash: notificationSourceHash(ev.Title, ev.Schedule)},
+	}}
+	svc := NewTranslationService(repo, &translate_client.FakeClient{Err: errors.New("translator down")})
+
+	got := svc.TranslateEvent(context.Background(), "es", ev)
+	if got.Title != "[es] Títol" || got.Schedule != "[es] Horari" || got.Description != ev.Description {
+		t.Errorf("got = %+v", got)
+	}
+}
+
+// The push waits longer than a request (pushTranslateTimeout), so a slow translator still writes it in the language
+// of the user, while the inbox falls back to Catalan and fills the cache in the background.
+func TestTranslateNotificationsForPush_WaitsLongerThanTheInbox(t *testing.T) {
+	oldInbox, oldPush := translateTimeout, pushTranslateTimeout
+	translateTimeout, pushTranslateTimeout = 20*time.Millisecond, 2*time.Second
+	defer func() { translateTimeout, pushTranslateTimeout = oldInbox, oldPush }()
+
+	in := []notification_model.Notification{{
+		ID: 1, TypeName: "Cancelacio", Event: pgtype.Int4{Int32: 3, Valid: true}, EventTitle: "Taller", Text: "Taller s'ha cancel·lat.",
+	}}
+
+	inboxSvc := NewTranslationService(&fakeRepo{}, &translate_client.FakeClient{Delay: 200 * time.Millisecond})
+	inbox := inboxSvc.TranslateNotifications(context.Background(), "en", in)
+	if inbox[0].Text != "Taller has been cancelled." {
+		t.Errorf("inbox text = %q, want the fixed text in English with the original title", inbox[0].Text)
+	}
+	inboxSvc.waitBackground()
+
+	repo := &fakeRepo{}
+	pushSvc := NewTranslationService(repo, &translate_client.FakeClient{Delay: 200 * time.Millisecond})
+	push := pushSvc.TranslateNotificationsForPush(context.Background(), "en", in)
+	if push[0].Text != "[en] Taller has been cancelled." || repo.Saved() != 1 {
+		t.Errorf("push text = %q, saved = %d", push[0].Text, repo.Saved())
 	}
 }

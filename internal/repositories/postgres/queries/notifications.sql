@@ -13,7 +13,8 @@ SELECT
     COALESCE(nt.name, '')::varchar AS type_name,
     COALESCE(fu.username, '')::varchar AS friend_username,
     COALESCE(fu.name, '')::varchar AS friend_name,
-    COALESCE(e.title, '')::varchar AS event_title
+    COALESCE(e.title, '')::varchar AS event_title,
+    COALESCE(e.schedule, '')::varchar AS event_schedule
 FROM notifications n
 LEFT JOIN notificationtypes nt ON nt.id = n.type
 LEFT JOIN users fu ON fu.id = n.friend
@@ -35,7 +36,8 @@ SELECT
     COALESCE(nt.name, '')::varchar AS type_name,
     COALESCE(fu.username, '')::varchar AS friend_username,
     COALESCE(fu.name, '')::varchar AS friend_name,
-    COALESCE(e.title, '')::varchar AS event_title
+    COALESCE(e.title, '')::varchar AS event_title,
+    COALESCE(e.schedule, '')::varchar AS event_schedule
 FROM notifications n
 LEFT JOIN notificationtypes nt ON nt.id = n.type
 LEFT JOIN users fu ON fu.id = n.friend

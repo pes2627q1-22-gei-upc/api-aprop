@@ -353,6 +353,7 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 				FriendUsername:   "maria",
 				FriendName:       "Maria Vila",
 				EventTitle:       "Concert de Jazz",
+				EventSchedule:    "Dissabte a les 20 h",
 				Text:             "maria s'ha apuntat a Concert de Jazz",
 			},
 			2: {
@@ -395,7 +396,7 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 		return req.WithContext(auth_middleware.ContextWithUser(req.Context(), firebase_client.User{UID: "firebase-uid-1"}))
 	}
 
-	t.Run("GET /notifications/{id}?lang=es translates event-title and preserves structured fields", func(t *testing.T) {
+	t.Run("GET /notifications/{id}?lang=es translates event-title and event-schedule, writes the text in es and preserves structured fields", func(t *testing.T) {
 		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
 		mux := http.NewServeMux()
 		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
@@ -414,7 +415,8 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 		}
 		if got.TypeName != "Social" || got.Action != notification_model.ActionFriendSignup ||
 			got.FriendUsername != "maria" || got.FriendName != "Maria Vila" ||
-			got.EventTitle != "[es] Concert de Jazz" || got.Text != "maria s'ha apuntat a Concert de Jazz" {
+			got.EventTitle != "[es] Concert de Jazz" || got.EventSchedule != "[es] Dissabte a les 20 h" ||
+			got.Text != "maria se ha apuntado a [es] Concert de Jazz" {
 			t.Errorf("unexpected notification: %+v", got)
 		}
 	})
@@ -444,7 +446,7 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 		}
 	})
 
-	t.Run("GET /notifications/user/{id}?lang=en translates event-title and leaves friend-only untouched", func(t *testing.T) {
+	t.Run("GET /notifications/user/{id}?lang=en translates event-title and writes the fixed texts in en", func(t *testing.T) {
 		tr := translation_service.NewTranslationService(&fakeTranslationRepo{}, &translate_client.FakeClient{})
 		mux := http.NewServeMux()
 		NewNotificationHandler(&fakeNotificationService{notifications: makeNotifs()}).
@@ -467,7 +469,8 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 		if got[0].EventTitle != "[en] Concert de Jazz" || got[0].Action != notification_model.ActionFriendSignup {
 			t.Errorf("got[0] = %+v", got[0])
 		}
-		if got[1].EventTitle != "" || got[1].Action != notification_model.ActionFriendAccepted {
+		if got[1].EventTitle != "" || got[1].Action != notification_model.ActionFriendAccepted ||
+			got[1].Text != "maria accepted your friend request" {
 			t.Errorf("got[1] = %+v", got[1])
 		}
 		if got[2].EventTitle != "[en] Concert de Jazz" ||
@@ -476,7 +479,7 @@ func TestNotificationStructuredFieldsAndLangTranslation(t *testing.T) {
 			t.Errorf("got[2] (Administracio) = %+v", got[2])
 		}
 		if got[3].Action != notification_model.ActionLevelUp ||
-			got[3].Text != `Has assolit el nivell "Explorador/a". Enhorabona!` {
+			got[3].Text != `You reached the "Explorador/a" level. Congratulations!` {
 			t.Errorf("got[3] (Nivell) = %+v", got[3])
 		}
 	})
